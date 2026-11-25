@@ -7,25 +7,23 @@ TubeText saves the transcript of any YouTube video that has captions as a **Mark
 - No API keys, no account, free
 - Paste many links at once
 - Clickable timestamps that jump to that moment in the video
-- Works on Windows (also macOS/Linux)
+- Windows only for now
 
 > Status: v0.1.0 in development.
 
 ## Quick start (Windows)
 
 1. Install Python 3.10 or newer from [python.org](https://www.python.org/downloads/) (keep "tcl/tk and IDLE" ticked).
-2. Open PowerShell and run:
+2. Download or clone this repo, open PowerShell in its folder and run:
    ```powershell
-   pip install tubetext
+   pip install .
    ```
-   *(Until it's on PyPI: clone this repo, then `pip install .` inside it.)*
+   *(Installing from PyPI: coming soon.)*
 3. Start it:
    ```powershell
    tubetext
    ```
 4. Paste links, pick a folder and format, click **Get transcripts**.
-
-Optional: `tubetext --create-shortcut` puts a TubeText icon on your Desktop.
 
 ## Command line
 ```powershell
@@ -45,7 +43,7 @@ Each file starts with the title, channel, link, upload date, length and language
 ## Keeping it working
 YouTube changes things often. If transcripts stop downloading, update first:
 ```powershell
-pip install -U tubetext yt-dlp youtube-transcript-api
+pip install -U yt-dlp youtube-transcript-api
 ```
 
 ## Known limits

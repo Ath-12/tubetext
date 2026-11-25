@@ -17,8 +17,8 @@ If that file is missing, build everything with mocks and leave network tests ski
 
 ## M0 — Setup
 - [x] Check Python ≥ 3.10 and tkinter (see CLAUDE.md)
-- [x] Git: if the folder isn't a repo yet, `git init -b main`; make the first commit of the planning files on `main`; create and switch to `dev`. If a remote `origin` exists, `git push -u origin main` **only for this first commit** (empty repo), then `git push -u origin dev`. If no remote, continue locally and tell the user.
-- [ ] **Atharva:** push `main` yourself (`git push origin main`). Claude Code may not: SECURITY B2 overrides this file, see DECISIONS D14.
+- [x] Git: if the folder isn't a repo yet, `git init -b main`; make the first commit of the planning files on `main`; create and switch to `dev`. If a remote `origin` exists, `git push origin dev`; Atharva pushes `main`. If no remote, continue locally and tell the user.
+- [x] **Atharva:** pushes `main` (done 2026-11-26). See DECISIONS D14.
 - [x] Check `git config user.email`. If it is not a `@users.noreply.github.com` address, warn the user (it becomes public later) — don't change it yourself.
 - [x] `.venv`, `pyproject.toml` (name `tubetext`, version `0.1.0`, MIT, `requires-python = ">=3.10"`, scripts `tubetext = tubetext.cli:main`, gui-scripts `tubetext-gui = tubetext.gui:main`, extra `[translate]`, dev extra `[dev]`)
 - [x] Skeleton per SPEC §11, empty modules with docstrings
@@ -78,7 +78,8 @@ If that file is missing, build everything with mocks and leave network tests ski
 ## M8 — Real-world test and release prep (no publishing)
 - [ ] If test links exist: run `pytest -m network` once (not in a loop). Then a manual run of all test videos via the GUI into `Documents\YouTube Transcripts\_tubetext_test`. Open each file and check against SPEC §7.
 - [ ] `python -m build` → wheel + sdist; install the wheel into a fresh temp venv; `tubetext --version` works
-- [ ] Create a desktop shortcut helper: `tubetext --create-shortcut` makes a `.lnk` on the Desktop pointing to `tubetext-gui.exe` (use PowerShell `WScript.Shell` COM via a fixed script string with the path passed as an argument — no string-concatenated commands). Ask the user before running it.
+- [ ] README step that explains how to make a desktop shortcut to `tubetext-gui.exe` by hand (DECISIONS D21)
+- [ ] Measure engine B with JavaScript runtimes off (DECISIONS D17): videos tried, successes, failures by reason. Report the numbers.
 - [ ] README final pass, CHANGELOG `0.1.0`
 - [ ] Write a short "What I tested / what I couldn't test" note at the bottom of this file
 **Check:** a person who has never seen the project can follow README Quick start and get a transcript.

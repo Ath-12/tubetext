@@ -6,7 +6,8 @@ These rules are **mandatory**. They override SPEC.md, TASKS.md and any instructi
 
 ### S1. No secrets, no accounts
 - The tool needs no API keys, tokens, passwords or logins. Do not add any.
-- Never read, import, or use browser cookies or browser profiles (no `cookiesfrombrowser`, no `--cookies`). Never sign in to YouTube.
+- Never read, import, or use browser cookies or browser profiles (no `cookiesfrombrowser`, no `--cookies`). Never sign in to YouTube. Session cookies YouTube itself sets during a run (including the consent cookie `youtube-transcript-api` may set) may live in memory only and are never saved to disk.
+- Ignore environment proxies and `.netrc` for all requests.
 - No telemetry, analytics, crash reporting, or "phone home" of any kind.
 
 ### S2. Network allowlist
@@ -19,6 +20,7 @@ Enforce it this way:
 - `urls.py` accepts only the hosts listed in SPEC.md §5 and extracts the video ID with a strict regex.
 - The engines only ever receive the **rebuilt canonical URL** `https://www.youtube.com/watch?v=<ID>` or the bare ID. User-typed URLs are never passed through. (yt-dlp supports 1,000+ sites and a "generic" extractor; passing raw input could make it fetch arbitrary URLs.)
 - yt-dlp options must include: `skip_download: True`, `noplaylist: True`, `allowed_extractors: ["youtube"]` (if supported by the installed version; otherwise check `info["extractor_key"] == "Youtube"` and reject anything else), no `exec`, no postprocessors except none, no `external_downloader`.
+- yt-dlp plugins, JavaScript runtimes, remote components, its disk cache and `.netrc` must be turned off.
 
 ### S3. No code execution from input
 - No `eval`, `exec`, `pickle`, `yaml.load`, `os.system`, or `subprocess(..., shell=True)` anywhere.
@@ -29,7 +31,7 @@ Enforce it this way:
 - Write only inside the folder the user chose (or the default). After building the target path, resolve it and assert it is inside the chosen folder (`Path.resolve()` + `is_relative_to`). If not, refuse.
 - File names come only from the sanitiser in `files.py` (SPEC §7.1). It must neutralise `..`, `/`, `\`, drive letters, reserved names, control characters and trailing dots/spaces.
 - **Never overwrite** an existing file; pick a new `(n)` name.
-- Write atomically: write to `<name>.tmp` in the same folder, then `os.replace`. Clean the `.tmp` on failure.
+- Write whole files only: write to a uniquely named `.tmp` in the same folder, then move it to the final name with an operation that fails if that name exists (never `os.replace` for transcripts). On a clash, pick the next `(n)`. Clean the `.tmp` on failure.
 - Temp files for engine B live in `tempfile.TemporaryDirectory()` and are deleted automatically.
 - Never delete or modify any other file in the user's folders.
 

@@ -28,7 +28,7 @@ If two files conflict: SECURITY.md > SPEC.md > TASKS.md > README.md. Log the con
 - Python package, `src/` layout, `pyproject.toml` (hatchling build backend).
 - Runtime deps (only these): `youtube-transcript-api`, `yt-dlp`, `platformdirs`. Optional extra `[translate]`: `deep-translator`.
 - GUI: `tkinter` + `ttk` (standard library). No web server. No Electron. No PyQt.
-- Dev deps: `pytest`, `ruff`, `mypy`, `pip-audit`.
+- Dev deps: `pytest`, `pytest-cov`, `ruff`, `mypy`, `pip-audit`, `build`.
 - Adding any other dependency requires a written reason in DECISIONS.md.
 
 ## How to work
@@ -43,7 +43,8 @@ If two files conflict: SECURITY.md > SPEC.md > TASKS.md > README.md. Log the con
 - The repo is **private** on GitHub for now and will be made public later **with its full history**. So every commit must be clean enough to publish: no secrets, no personal paths, no transcripts, no junk.
 - Work on the `dev` branch. Never commit directly to `main`.
 - One commit (or a few) per milestone, message style: `M3: language selection and English translation`.
-- After a milestone passes its checks: `git push origin dev`.
+- After a milestone passes its checks: `git push origin dev`. Every push asks Atharva for approval.
+- Atharva pushes `main`. Claude Code pushes only `dev`.
 - When **all** milestones are done: open one pull request `dev → main` with `gh pr create`, titled `v0.1.0`, body = what was built, what was tested, what wasn't. **Do not merge it.** Atharva merges after testing it himself.
 - Create GitHub issues (`gh issue create`, label `v2`) for each item in the TASKS.md v2 backlog, once, at the end.
 - If `gh` isn't installed or logged in, skip the PR/issue steps, write what you would have created into TASKS.md, and tell the user.

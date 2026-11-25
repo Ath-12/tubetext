@@ -82,7 +82,7 @@ Needed: title, channel name, channel URL, upload date, duration, video URL.
 - **Engine A: `youtube-transcript-api`** (fast, light). Use `YouTubeTranscriptApi().list(video_id)` then pick tracks (6.3) and `.fetch()`.
 - **Engine B: `yt-dlp`** — used when engine A raises `PoTokenRequired`, returns an empty transcript, or fails with an unexpected error. Download only the subtitle track (never media) in `json3` format to a temp folder, parse, delete temp files.
 - Do **not** fall back on these, they're final: video unavailable / private / removed, age-restricted, members-only, no captions at all. Report them.
-- **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop.
+- **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop. A block or 429 while fetching the English translation counts as an IP block too, not as "translation unavailable"; the original is still saved.
 
 ### 6.3 Choosing the language tracks
 Definitions:
@@ -126,9 +126,9 @@ upload_date: "2026-03-14"
 duration: "18:42"
 language: "hi"
 language_name: "Hindi"
-transcript_source: "auto-generated"   # manual | auto-generated | youtube-translated | machine-translated
-translated_from: null                 # e.g. "hi" on the English file
-companion_file: "How Transformers Work [abc123DEF45].en.md"   # or null
+transcript_source: "auto-generated"
+translated_from: null
+companion_file: "How Transformers Work [abc123DEF45].en.md"
 fetched_at: "2026-11-25T14:03:00+05:30"
 tool: "tubetext 0.1.0"
 ---
@@ -147,7 +147,8 @@ tool: "tubetext 0.1.0"
 
 [00:31](https://www.youtube.com/watch?v=abc123DEF45&t=31s) next paragraph …
 ```
-- All YAML values written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
+- `transcript_source` is one of: manual, auto-generated, youtube-translated, machine-translated. `translated_from` is e.g. "hi" on the English file. No comments in the real output.
+- All YAML values, except `null`, written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
 - **Timestamps ON:** group caption segments into paragraphs of about 30 seconds (setting `paragraph_seconds`, default 30), breaking at the first segment that crosses the limit. Each paragraph starts with a clickable timestamp. Use `h:mm:ss` for videos ≥ 1 hour.
 - **Timestamps OFF:** same paragraphs, no timestamps.
 - Clean text: decode HTML entities, remove `[Music]`/`[Applause]`-style tags only if they're the whole segment, collapse whitespace, join auto-caption fragments with single spaces. Never invent or correct words.
@@ -172,7 +173,7 @@ Fetched: 2026-11-25 14:03 by tubetext 0.1.0
 UTF-8 **with** BOM for `.txt` (so old Notepad shows Hindi correctly), UTF-8 **without** BOM for `.md`. Windows line endings are not required; use `\n`.
 
 ## 8. Settings (remembered)
-Stored as JSON at `platformdirs.user_config_dir("tubetext")/config.json` (on Windows: `%LOCALAPPDATA%\tubetext\…`).
+Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/config.json` (on Windows: `%LOCALAPPDATA%\tubetext\config.json`).
 ```json
 {
   "default_folder": "C:\\Users\\<you>\\Documents\\YouTube Transcripts",
@@ -195,7 +196,7 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext")/config.json` (on Win
 - Stop button finishes the current video, then stops cleanly.
 
 ## 10. Logging
-Rotating log at `platformdirs.user_log_dir("tubetext")/tubetext.log` (1 MB × 3). Log engine used, errors with tracebacks, timings. Never log transcript text. GUI has no log viewer in v0.1.0; README says where the log is.
+Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext.log` (1 MB × 3). Log engine used, errors with tracebacks, timings. Never log transcript text. GUI has no log viewer in v0.1.0; README says where the log is.
 
 ## 11. Project layout
 ```
