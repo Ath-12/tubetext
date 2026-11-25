@@ -4,9 +4,11 @@ The icons are drawn in code, so the repository holds no image files.
 """
 
 import contextlib
+import ctypes
 import functools
 import logging
 import math
+import sys
 import tkinter as tk
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -91,6 +93,8 @@ GLYPHS: dict[str, tuple[tuple[Stroke, ...], tuple[Point, ...]]] = {
 
 def system_theme() -> str:
     """Return "dark" if Windows apps are set to dark mode, else "light"."""
+    if sys.platform != "win32":
+        return "light"
     try:
         import winreg
 
@@ -150,10 +154,9 @@ def _load_sun_valley(root: tk.Tk, attempts: int = 3) -> bool:
 
 def dark_title_bar(window: tk.Misc, dark: bool) -> None:
     """Ask Windows to draw the title bar dark too (Windows 10 2004 and later)."""
-    windll = getattr(__import__("ctypes"), "windll", None)
+    windll = getattr(ctypes, "windll", None)
     if windll is None:
         return
-    ctypes = __import__("ctypes")
     with contextlib.suppress(AttributeError, OSError, tk.TclError):
         window.update_idletasks()
         handle = windll.user32.GetParent(window.winfo_id())
@@ -163,7 +166,7 @@ def dark_title_bar(window: tk.Misc, dark: bool) -> None:
 
 def taskbar_identity() -> None:
     """Let the taskbar show TubeText's own icon instead of Python's."""
-    windll = getattr(__import__("ctypes"), "windll", None)
+    windll = getattr(ctypes, "windll", None)
     if windll is not None:
         with contextlib.suppress(AttributeError, OSError):
             windll.shell32.SetCurrentProcessExplicitAppUserModelID("TubeText.App")

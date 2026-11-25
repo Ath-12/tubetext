@@ -1,1 +1,369 @@
-"""Tests for security."""
+"""Security tests: the rules of SECURITY.md, checked end to end."""
+
+import ast
+import json
+import re
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+import requests
+
+from tests.conftest import ID, NOW, FakeEngine, make_meta, make_track, segments
+from tubetext import cli
+from tubetext.core.config import Settings
+from tubetext.core.engines import EngineA
+from tubetext.core.errors import FetchError
+from tubetext.core.files import FileSafetyError, build_path, check_inside
+from tubetext.core.models import Segment, Status, Track, VideoMeta
+from tubetext.core.network import YouTubeSession
+from tubetext.core.pipeline import BatchOptions, Services, process_video
+from tubetext.core.ytdlp import YtDlpClient
+
+SOURCE = Path(__file__).parent.parent / "src" / "tubetext"
+EVIL_LINKS = [
+    "javascript:alert(1)",
+    "file:///C:/Windows/win.ini",
+    f"https://youtube.com.evil.com/watch?v={ID}",
+    f"https://evil.com/?v={ID}",
+    f"https://evil.com/youtube.com/watch?v={ID}",
+    f"https://youtube.com@evil.com/watch?v={ID}",
+    "https://www.youtube.com/redirect?q=https://evil.com",
+    "ftp://youtube.com/x",
+    "https://youtube.com:8080/watch?v=" + ID,
+    "\\\\server\\share\\x",
+]
+
+
+# ---- S2: nothing but a video ID reaches the engines
+
+
+class Recorder(FakeEngine):
+    """An engine that records exactly what it was given."""
+
+    def list_tracks(self, video_id: str) -> tuple[Track, ...]:
+        self.calls.append(video_id)
+        return (make_track("en", "English"),)
+
+
+def test_bad_links_never_reach_the_engines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = Recorder()
+    asked_for_details: list[str] = []
+
+    def metadata(video_id: str) -> VideoMeta:
+        asked_for_details.append(video_id)
+        return make_meta(video_id)
+
+    def factory(_settings: Settings) -> Services:
+        return Services(metadata, (engine,), lambda: NOW, wait=lambda *_: None)
+
+    monkeypatch.setattr(cli, "config_path", lambda: tmp_path / "config.json")
+    monkeypatch.setattr(cli, "log_path", lambda: tmp_path / "log" / "tubetext.log")
+    links = [*EVIL_LINKS, f"https://youtu.be/{ID}?si=x"]
+    assert cli.main([*links, "-o", str(tmp_path / "out")], factory) == 1
+    assert engine.calls == [ID]
+    assert asked_for_details == [ID]
+    _close_log()
+
+
+def test_ytdlp_only_ever_gets_the_rebuilt_address() -> None:
+    seen: list[str] = []
+
+    class Fake:
+        def extract_info(self, url: str, download: bool) -> Any:
+            seen.append(url)
+            return {"id": ID, "extractor_key": "Youtube", "title": "T"}
+
+    client = YtDlpClient()
+    client._ydl = Fake()
+    client.info(ID)
+    assert seen == [f"https://www.youtube.com/watch?v={ID}"]
+
+
+@pytest.mark.parametrize("bad", ["", "../../etc", f"https://evil.com/?v={ID}", ID + "x"])
+def test_ytdlp_refuses_anything_but_an_id(bad: str) -> None:
+    client = YtDlpClient()
+    client._ydl = object()  # would fail if it were ever used
+    with pytest.raises(Exception, match="video ID"):
+        client.info(bad)
+
+
+def test_ytdlp_refuses_answers_for_other_sites() -> None:
+    class Generic:
+        def extract_info(self, url: str, download: bool) -> Any:
+            return {"id": ID, "extractor_key": "Generic", "title": "T"}
+
+    client = YtDlpClient()
+    client._ydl = Generic()
+    with pytest.raises(FetchError):
+        client.info(ID)
+
+
+def test_engine_a_gets_the_bare_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = EngineA(requests.Session())
+    seen: list[str] = []
+    monkeypatch.setattr(engine._api, "list", lambda video_id: seen.append(video_id) or [])
+    with pytest.raises(FetchError):
+        engine.list_tracks(ID)
+    assert seen == [ID]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.com/",
+        "http://www.youtube.com/",
+        "https://translate.google.com/",
+        "https://www.youtube.com.evil.com/",
+        "https://user@www.youtube.com/",
+    ],
+)
+def test_our_session_only_talks_to_youtube(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(
+        requests.Session, "send", lambda _self, request, **_kw: sent.append(request.url)
+    )
+    with pytest.raises(FetchError):
+        YouTubeSession().get(url)
+    assert sent == []
+
+
+def test_redirects_are_checked_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = YouTubeSession()
+    prepared = requests.Request("GET", "https://evil.com/after-redirect").prepare()
+    monkeypatch.setattr(requests.Session, "send", lambda *_args, **_kw: pytest.fail("sent"))
+    with pytest.raises(FetchError):
+        session.send(prepared)
+
+
+# ---- S4: files only inside the chosen folder
+
+
+HOSTILE_TITLES = [
+    "../../../../Windows/System32/evil",
+    "..\\..\\..\\evil",
+    "C:\\Windows\\evil",
+    "\\\\server\\share\\evil",
+    "CON",
+    "nul.txt",
+    "evil\u202e\u202dgpj.exe",
+    "\x00\x1b[31m",
+    "/" * 300,
+    "a" * 1000,
+]
+
+
+@pytest.mark.parametrize("title", HOSTILE_TITLES)
+def test_hostile_titles_stay_in_the_folder(tmp_path: Path, title: str) -> None:
+    folder = tmp_path / "out"
+    services = Services(
+        lambda video_id: replace(make_meta(video_id), title=title),
+        (FakeEngine([make_track("hi", "Hindi", generated=True, english="Hi")]),),
+        lambda: NOW,
+    )
+    result = process_video(ID, BatchOptions(folder), services)
+    assert result.status is Status.SAVED
+    assert len(result.files) == 2
+    for path in result.files:
+        assert path.parent == folder.resolve()
+        assert path.name.endswith((f"[{ID}].hi.md", f"[{ID}].en.md"))
+        assert "\u202e" not in path.name
+    assert sorted(path.name for path in tmp_path.rglob("*")) == sorted(
+        [path.name for path in result.files] + ["out"]
+    )
+
+
+def test_bad_ids_and_languages_cannot_build_paths(tmp_path: Path) -> None:
+    with pytest.raises(FileSafetyError):
+        build_path(tmp_path, "T", "..\\..\\x", "en", "md")
+    assert build_path(tmp_path, "T", ID, "..\\..\\x", "md").parent == tmp_path.resolve()
+    with pytest.raises(FileSafetyError):
+        check_inside(tmp_path / ".." / "x.md", tmp_path)
+
+
+def test_existing_files_are_never_overwritten(tmp_path: Path) -> None:
+    services = Services(make_meta, (FakeEngine([make_track("en", "English")]),), lambda: NOW)
+    first = process_video(ID, BatchOptions(tmp_path), services)
+    original = first.files[0].read_bytes()
+    for _ in range(3):
+        process_video(ID, BatchOptions(tmp_path, force=True), services)
+    assert first.files[0].read_bytes() == original
+    assert len(list(tmp_path.iterdir())) == 4
+
+
+# ---- S5: untrusted text can't change the file's structure
+
+
+def test_title_cannot_create_front_matter(tmp_path: Path) -> None:
+    evil = 'Hack"\n---\ntitle: fake\nvideo_url: "https://evil.com"\n---\n# Owned'
+    services = Services(
+        lambda video_id: replace(make_meta(video_id), title=evil, channel=evil),
+        (FakeEngine([make_track("en", "English")]),),
+        lambda: NOW,
+    )
+    text = process_video(ID, BatchOptions(tmp_path), services).files[0].read_text("utf-8")
+    lines = text.split("\n")
+    end = lines.index("---", 1)
+    values = {}
+    for line in lines[1:end]:
+        key, value = line.split(": ", 1)
+        values[key] = json.loads(value)
+    assert values["video_url"] == f"https://www.youtube.com/watch?v={ID}"
+    assert "\n" not in values["title"]
+    assert lines.count("---") == 2
+    assert [line for line in lines if line.startswith("# ")] == [f"# {values['title']}"]
+
+
+def test_captions_cannot_inject_markdown(tmp_path: Path) -> None:
+    attacks = [
+        "# Heading",
+        "## Another",
+        "> quote",
+        "---",
+        "```",
+        "<script>alert(1)</script>",
+        "<img src=x onerror=alert(1)>",
+        "![tracker](https://evil.com/pixel.png)",
+        "[click](javascript:alert(1))",
+        "[ref]: https://evil.com",
+        "1. list",
+        "- list",
+        "| table |",
+    ]
+    track = Track(
+        "en",
+        "English",
+        False,
+        lambda: tuple(Segment(index * 40.0, text) for index, text in enumerate(attacks)),
+    )
+    services = Services(make_meta, (FakeEngine([track]),), lambda: NOW)
+    options = BatchOptions(tmp_path, timestamps=False)
+    text = process_video(ID, options, services).files[0].read_text("utf-8")
+    body = text.split("## Transcript\n", 1)[1]
+    for line in filter(None, body.split("\n")):
+        assert line[0] not in "#>-`<|[", line
+        assert not re.match(r"\d+[.)]", line), line  # "1\." is the escaped form
+        assert not line.startswith("!["), line  # "!\[" is the escaped, harmless form
+    assert "<script" not in text and "<img" not in text
+    assert "](https://evil.com" not in text
+    assert "](javascript:" not in text
+
+
+def test_control_characters_are_removed(tmp_path: Path) -> None:
+    track = make_track("en", "English", text="bell\x07 escape\x1b[2J null\x00 end")
+    services = Services(make_meta, (FakeEngine([track]),), lambda: NOW)
+    for file_format in ("md", "txt"):
+        options = BatchOptions(tmp_path, file_format)
+        data = process_video(ID, options, services).files[0].read_bytes()
+        assert not any(byte < 32 and byte not in (10,) for byte in data)
+
+
+def test_every_file_names_its_source(tmp_path: Path) -> None:
+    services = Services(make_meta, (FakeEngine([make_track("en", "English")]),), lambda: NOW)
+    for file_format in ("md", "txt"):
+        path = process_video(ID, BatchOptions(tmp_path, file_format), services).files[0]
+        assert f"https://www.youtube.com/watch?v={ID}" in path.read_text("utf-8-sig")
+
+
+# ---- S3 and S1: no code execution, no secrets, no cookies
+
+
+FORBIDDEN_CALLS = {"eval", "exec", "compile", "__import__", "breakpoint", "input"}
+FORBIDDEN_MODULES = {"pickle", "marshal", "shelve", "subprocess", "yaml", "dill"}
+FORBIDDEN_ATTRIBUTES = {"system", "popen", "spawnl", "spawnv", "execv", "execl", "load_cookies"}
+FORBIDDEN_TEXT = ("shell=True", "--cookies", "cookies_from_browser")
+COOKIE_SETTING = re.compile(r'"cookie(?:file|sfrombrowser)":(?!\s*None\b)')
+
+
+def _sources() -> list[Path]:
+    files = sorted(SOURCE.rglob("*.py"))
+    assert len(files) > 15
+    return files
+
+
+@pytest.mark.parametrize("path", _sources(), ids=lambda path: path.name)
+def test_no_dangerous_code(path: Path) -> None:
+    text = path.read_text("utf-8")
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            assert node.func.id not in FORBIDDEN_CALLS, f"{path.name}:{node.lineno}"
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in FORBIDDEN_ATTRIBUTES, f"{path.name}:{node.lineno}"
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            names = [alias.name for alias in node.names]
+            module = getattr(node, "module", None) or ""
+            for name in [module, *names]:
+                assert name.split(".")[0] not in FORBIDDEN_MODULES, f"{path.name}:{node.lineno}"
+    for snippet in FORBIDDEN_TEXT:
+        assert snippet not in text, f"{path.name}: {snippet}"
+    assert not COOKIE_SETTING.search(text), f"{path.name}: cookie settings must stay None"
+
+
+def test_the_only_program_started_is_explorer() -> None:
+    users = [path.name for path in _sources() if "startfile" in path.read_text("utf-8")]
+    assert users == ["gui.py"]
+    gui_text = (SOURCE / "gui.py").read_text("utf-8")
+    assert "folder.is_dir()" in gui_text
+
+
+def test_ytdlp_never_reads_cookies_or_runs_programs() -> None:
+    options = __import__("tubetext.core.ytdlp", fromlist=["options"]).options
+    settings = options(object())
+    assert settings["cookiefile"] is None
+    assert settings["cookiesfrombrowser"] is None
+    assert settings["js_runtimes"] == {}
+    assert settings["remote_components"] == set()
+    assert settings["postprocessors"] == []
+    assert settings["allowed_extractors"] == ["youtube"]
+    assert "external_downloader" not in settings
+    assert "exec" not in settings
+
+
+def test_no_secrets_or_personal_paths_in_the_repository() -> None:
+    root = SOURCE.parent.parent
+    tracked = [
+        path
+        for folder in ("src", "tests", ".github")
+        for path in (root / folder).rglob("*")
+        if path.is_file() and path.suffix in {".py", ".md", ".json", ".yml", ".toml", ".txt"}
+    ]
+    tracked += [path for path in root.glob("*.*") if path.suffix in {".md", ".toml"}]
+    # Built from pieces, so this file doesn't match its own patterns.
+    secrets = re.compile(
+        "|".join(
+            (
+                "gh" + "p_[A-Za-z0-9]{20,}",
+                "github" + "_pat_",
+                "AK" + "IA[A-Z0-9]{16}",
+                "PRIVATE" + " KEY-----",
+                "@gm" + r"ail\.com",
+                r"(?i:[a-z]:[\\/]+us" + r"ers[\\/]+(?!<)[a-z0-9])",  # a real user folder
+            )
+        )
+    )
+    for path in tracked:
+        if path.name in {"PROMPTS.md", "PR_v0.1.0.md"} or "output" in path.parts:
+            continue
+        found = secrets.search(path.read_text("utf-8", errors="replace"))
+        assert found is None, f"{path}: {found}"
+
+
+def _close_log() -> None:
+    logger = __import__("logging").getLogger("tubetext")
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    logger.propagate = True
+
+
+def test_english_text_alone_is_never_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    words = "the words of the video"
+    track = Track("hi", "Hindi", True, lambda: segments(words), lambda: segments(words))
+    services = Services(make_meta, (FakeEngine([track]),), lambda: NOW)
+    with caplog.at_level("DEBUG", "tubetext"):
+        process_video(ID, BatchOptions(tmp_path), services)
+    assert words not in caplog.text

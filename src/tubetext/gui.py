@@ -5,6 +5,7 @@ sends events through a queue that the window reads every 100 ms (SPEC 4.1).
 """
 
 import contextlib
+import ctypes
 import logging
 import os
 import queue
@@ -544,7 +545,7 @@ def _work(
 
 def _sharp_on_windows() -> None:
     """Ask Windows not to blur the window on high-resolution screens (per-monitor aware)."""
-    windll = getattr(__import__("ctypes"), "windll", None)
+    windll = getattr(ctypes, "windll", None)
     if windll is not None:
         with contextlib.suppress(AttributeError, OSError):
             windll.shcore.SetProcessDpiAwareness(2)

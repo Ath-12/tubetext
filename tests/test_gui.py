@@ -3,6 +3,7 @@
 import contextlib
 import gc
 import os
+import sys
 import threading
 import time
 import tkinter as tk
@@ -333,6 +334,7 @@ def test_both_themes(root: tk.Toplevel, tmp_path: Path, theme: str) -> None:
     root.destroy()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 def test_system_theme_reads_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     import winreg
 

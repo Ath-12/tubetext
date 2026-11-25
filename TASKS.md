@@ -69,11 +69,11 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** launch with `tubetext`; paste 3 links (mocked engine via env var `TUBETEXT_FAKE_ENGINE=1` for demo/testing only, documented, off by default); files appear; Stop works; closing the window mid-run exits cleanly.
 
 ## M7 — Hardening and CI
-- [ ] `test_security.py`: path traversal, front-matter injection, markdown injection, non-YouTube URL never reaches engines (assert with mocks), no `shell=True`/`eval`/`exec` in `src/` (grep test)
-- [ ] `pip-audit` clean
-- [ ] `.github/workflows/ci.yml`: ruff, mypy, pytest -m "not network", pip-audit; `permissions: contents: read`. **While the repo is private** (to save free Actions minutes): trigger only on `pull_request` to `main` and `workflow_dispatch`; matrix = Windows/Python 3.12 + Ubuntu/Python 3.10 + Ubuntu/3.13. Add a comment in the file: "When public: add push trigger and full matrix 3.10–3.13 on Windows + Ubuntu."
-- [ ] `.github/dependabot.yml` (pip + github-actions, weekly)
-- [ ] Coverage ≥ 85% on `core/`
+- [x] `test_security.py`: path traversal, front-matter injection, markdown injection, non-YouTube URL never reaches engines (assert with mocks), no `shell=True`/`eval`/`exec` in `src/` (grep test)
+- [x] `pip-audit` clean
+- [x] `.github/workflows/ci.yml`: ruff, mypy, pytest -m "not network", pip-audit; `permissions: contents: read`. **While the repo is private** (to save free Actions minutes): trigger only on `pull_request` to `main` and `workflow_dispatch`; matrix = Windows/Python 3.12 + Ubuntu/Python 3.10 + Ubuntu/3.13. Add a comment in the file: "When public: add push trigger and full matrix 3.10–3.13 on Windows + Ubuntu."
+- [x] `.github/dependabot.yml` (pip + github-actions, weekly)
+- [x] Coverage ≥ 85% on `core/`
 **Check:** all green locally.
 
 ## M8 — Real-world test and release prep (no publishing)
@@ -119,3 +119,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 2026-11-26 · Atharva's Hindi retest: Hindi saved in Devanagari, translation refused again. Added the English auto-dub as a source (D41) and the blocked-details stop (D42) · next: M6
 - 2026-11-26 · M6 built: window, demo mode, 18 window tests; checked by photographing the demo window · next: Atharva tests the window, then M7
 - 2026-11-26 · Real test passed (2 videos). Windows 11 look (sv-ttk), demo banner and `_demo` folder; checked with screenshots, light and dark; no YouTube requests · next: Atharva approves the look, then M7
+- 2026-11-26 · M7 done: 53 security tests, CI and Dependabot files, coverage gate 85 % (core at 99.8 %), pip-audit clean · CI itself has not run yet: it runs on the pull request or when started by hand · next: M8

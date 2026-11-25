@@ -51,6 +51,8 @@
 | D47 | If Tk can't read the theme file, retry twice, then fall back to the plain look | In tests Tk sometimes failed to read the file right after reading the dark-mode setting; a retry was needed in 2 of 3 test runs. Never reproduced in a fresh process. The window must never fail to open because of its looks. |
 | D48 | Icons are drawn in code and cached; no image files in the repository | Nothing binary to review; sizes follow the screen scale. |
 | D49 | Demo mode shows a banner and writes only to `<folder>\_demo`, in the window and the command line | Atharva tested demo files as real ones by mistake. |
+| D50 | Security tests read the source code itself (Python's own parser) and fail on `eval`, `exec`, dynamic imports, `subprocess`, `pickle`, `os.system`, `shell=True` or cookie settings | Checked by feeding the test 8 bad snippets: all were caught. Complements ruff's own security rules. |
+| D51 | CI: checkout without saved credentials; coverage gate `--cov-fail-under=85` on `core/`; window tests skip where there is no screen (Linux runners) | Least privilege; the coverage rule from SPEC §12 is enforced, not just measured. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
