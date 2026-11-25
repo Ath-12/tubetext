@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable, Iterable, Sequence
 from typing import TypeVar
 
-from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.errors import ErrorKind, FetchError, TranslationRefusedError
 from tubetext.core.models import Segment, SegmentLoader, Source, Track, Transcript
 
 _log = logging.getLogger("tubetext.languages")
@@ -60,22 +60,25 @@ def get_english(
     load_segments: SegmentLoader,
     track_loaders: Iterable[TrackLoader],
     translator: Translator | None,
+    use_youtube: bool = True,
 ) -> Transcript | None:
     """Return an English version of a non-English original, or None (SPEC 6.3).
 
-    Each loader gives one engine's tracks. An IP block is raised, not hidden
-    (DECISIONS D23); any other failure moves on to the next possibility.
+    Each loader gives one engine's tracks. With ``use_youtube`` off, YouTube's own
+    translations are not asked for; human-made English tracks still are. A refused
+    translation raises TranslationRefusedError, a refused normal track FetchError.
+    Any other failure moves on to the next possibility.
     """
     for load_tracks in track_loaders:
-        tracks = _attempt(load_tracks) or ()
+        tracks = _attempt(load_tracks, refusable=True) or ()
         manual = choose_manual_english(tracks)
         if manual is not None:
             text = _attempt(manual.fetch)
             if text:
                 return Transcript(manual.language, manual.language_name, Source.MANUAL, text)
-        loader = _youtube_translation(tracks, original)
+        loader = _youtube_translation(tracks, original) if use_youtube else None
         if loader is not None:
-            text = _attempt(loader)
+            text = _attempt(loader, refusable=True)
             if text:
                 return _translated(original, Source.YOUTUBE_TRANSLATED, text)
     if translator is not None:
@@ -129,12 +132,14 @@ def _translated(original: Track, source: Source, text: tuple[Segment, ...]) -> T
     return Transcript("en", ENGLISH_NAME, source, text, original.language, original.language_name)
 
 
-def _attempt(action: Callable[[], _T]) -> _T | None:
-    """Run one possibility. Failures are logged; only an IP block is passed on."""
+def _attempt(action: Callable[[], _T], refusable: bool = False) -> _T | None:
+    """Run one possibility. Failures are logged; only blocks are passed on."""
     try:
         return action()
     except FetchError as error:
         if error.kind is ErrorKind.BLOCKED:
+            if refusable:
+                raise TranslationRefusedError from error
             raise
         _log.warning("no English from this source", exc_info=True)
         return None

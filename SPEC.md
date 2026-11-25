@@ -84,7 +84,8 @@ Needed: title, channel name, channel URL, upload date, duration, video URL.
 - **Engine A: `youtube-transcript-api`** (fast, light). Use `YouTubeTranscriptApi().list(video_id)` then pick tracks (6.3) and `.fetch()`.
 - **Engine B: `yt-dlp`** — used when engine A raises `PoTokenRequired`, returns an empty transcript, or fails with an unexpected error. Download only the subtitle track (never media) in `json3` format to a temp folder, parse, delete temp files.
 - Do **not** fall back on these, they're final: video unavailable / private / removed, age-restricted, members-only, no captions at all. Report them.
-- **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop. A block or 429 while fetching the English translation counts as an IP block too, not as "translation unavailable"; the original is still saved.
+- **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop. 
+- **Translation refused** (a block or 429 only while asking for YouTube's translation): save the original, say that YouTube is refusing translations right now, and ask for no more YouTube translations in this batch. It does not count towards the IP-block stop. Human-made English tracks are still saved. No automatic retry: running the same links later fetches only the English.
 
 ### 6.3 Choosing the language tracks
 Definitions:

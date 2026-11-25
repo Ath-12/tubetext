@@ -129,8 +129,9 @@ def test_blocked_translation_is_not_hidden(tmp_path: Path) -> None:
     second = FakeEngine([HINDI_AUTO])
     result = run(tmp_path, FakeEngine([track]), second, translator=lambda text: text)
     assert result.status is Status.PARTIAL
-    assert result.blocked
-    assert "temporarily blocking" in result.message
+    assert result.english_refused
+    assert not result.blocked
+    assert "refusing translations" in result.message
     assert languages(result) == ["hi.md"]
     assert second.calls == []  # no more requests after a block
 

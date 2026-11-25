@@ -84,6 +84,7 @@ class Result:
     message: str = ""
     blocked: bool = False
     used_network: bool = True
+    english_refused: bool = False
 
 
 @dataclass(frozen=True)

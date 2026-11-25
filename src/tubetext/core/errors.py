@@ -24,6 +24,10 @@ BLOCKED_MESSAGE = (
     "Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again."
 )
 NO_ENGLISH_MESSAGE = "English translation not available for this video."
+ENGLISH_REFUSED_MESSAGE = (
+    "YouTube is refusing translations right now, so there is no English version yet. "
+    "Run this again in an hour or so: only the English version will be fetched."
+)
 
 _MESSAGES = {
     ErrorKind.UNAVAILABLE: "This video is unavailable or has been removed.",
@@ -102,6 +106,10 @@ class FetchError(Exception):
     def can_fall_back(self) -> bool:
         """Whether the other engine may succeed where this one failed."""
         return self.kind in _FALLBACK_KINDS
+
+
+class TranslationRefusedError(Exception):
+    """YouTube refused a translation. Normal captions may still work (DECISIONS D38)."""
 
 
 def classify_text(text: str) -> ErrorKind:

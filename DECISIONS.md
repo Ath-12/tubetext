@@ -39,9 +39,8 @@
 | D35 | An English file counts as complete without asking YouTube only if its header says it has no companion | Otherwise it may be the translation of an original that is missing. |
 | D36 | The log lists which caption languages YouTube offered (no caption text) | Needed to find out why a wrong language was picked. |
 | D37 | No `gh`; Atharva opens the PR from `PR_v0.1.0.md`; no GitHub issues | Atharva's decision, 2026-11-26. |
+| D38 | (Q7, approved; replaces D23) A refused translation stops only further YouTube translations in that batch. No automatic retry | In the first real test translations got 429 while captions kept working. A later run fetches only the missing English (D34). |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
 - Q6: with several auto-generated tracks (YouTube auto-dubbing), the first one is taken as the spoken language, which may be a dub. Evidence from the 2026-11-26 test: Arabic for an English channel, English for a Hindi channel. Proposed: prefer the audio language YouTube reports as original; confirm with the new log line first.
-- Q7: three blocked English versions in a row stop the batch (D23), although captions still worked in the test. Proposed: after the first such block, skip English for the rest of the batch and keep saving originals.
-- Q8: captions whose script doesn't fit their label (English text labelled Tamil). Proposed: detect it offline and warn, or prefer the auto-generated track.

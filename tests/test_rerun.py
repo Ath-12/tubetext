@@ -110,7 +110,7 @@ def test_english_still_missing(run: World) -> None:
     run(HINDI_ONLY)
     result = run(make_track("hi", "Hindi", generated=True, english=ErrorKind.BLOCKED))
     assert result.status is Status.PARTIAL
-    assert result.blocked
+    assert result.english_refused
     assert run.files() == [f"{NAME}.hi.md"]
 
 

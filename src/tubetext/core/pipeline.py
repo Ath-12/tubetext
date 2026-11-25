@@ -5,7 +5,7 @@ import random
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -13,7 +13,14 @@ from pathlib import Path
 from tubetext.core import formatters
 from tubetext.core.config import MAX_BATCH, Settings
 from tubetext.core.engines import Engine, EngineA, EngineB
-from tubetext.core.errors import BLOCKED_MESSAGE, NO_ENGLISH_MESSAGE, ErrorKind, FetchError
+from tubetext.core.errors import (
+    BLOCKED_MESSAGE,
+    ENGLISH_REFUSED_MESSAGE,
+    NO_ENGLISH_MESSAGE,
+    ErrorKind,
+    FetchError,
+    TranslationRefusedError,
+)
 from tubetext.core.files import FileSafetyError, file_language, find_saved, write_files
 from tubetext.core.languages import (
     Translator,
@@ -62,6 +69,7 @@ class BatchOptions:
     paragraph_seconds: int = 30
     delay_seconds: tuple[float, float] = (2.0, 4.0)
     force: bool = False
+    use_youtube_translation: bool = True
 
 
 @dataclass(frozen=True)
@@ -84,6 +92,16 @@ class _Original:
     track: Track
     load: SegmentLoader
     other_engines: tuple[Engine, ...]
+
+
+@dataclass(frozen=True)
+class _English:
+    """The English version, or why there is none."""
+
+    transcript: Transcript | None
+    message: str = ""
+    blocked: bool = False
+    refused: bool = False
 
 
 def default_services(settings: Settings) -> Services:
@@ -113,7 +131,8 @@ def process_batch(
 ) -> BatchResult:
     """Save the transcripts of all videos, one after the other.
 
-    Setting ``stop`` ends the batch after the current video.
+    Setting ``stop`` ends the batch after the current video. Once YouTube refuses a
+    translation, no more are asked for in this batch; captions are still saved.
     """
     if len(video_ids) > MAX_BATCH:
         raise ValueError(f"more than {MAX_BATCH} videos")
@@ -126,6 +145,8 @@ def process_batch(
         result = process_video(video_id, options, services)
         results.append(result)
         on_event(VideoFinished(index, total, result))
+        if result.english_refused:
+            options = replace(options, use_youtube_translation=False)
         if result.used_network:
             blocked_in_a_row = blocked_in_a_row + 1 if result.blocked else 0
         left = tuple(video_ids[index:])
@@ -183,20 +204,26 @@ def _process(video_id: str, options: BatchOptions, services: Services) -> Result
     if existing is None:
         source = Source.AUTO if track.is_generated else Source.MANUAL
         new.append(Transcript(track.language, track.language_name, source, original.load()))
-    message, blocked = "", False
+    english = _English(None)
     if options.save_english and not is_english(track.language) and ENGLISH_FILE not in saved:
-        english, blocked = _fetch_english(video_id, original, services)
-        if english is not None:
-            new.append(english)
-        else:
-            message = f"No English version: {BLOCKED_MESSAGE}" if blocked else NO_ENGLISH_MESSAGE
-    if not new:
-        files = tuple(saved.values())
-        status = Status.PARTIAL if message else Status.SKIPPED
-        return Result(video_id, status, files, message, blocked)
-    companion = existing if existing is not None else saved.get(ENGLISH_FILE)
-    files = _save(meta, new, options, services.now(), companion)
-    return Result(video_id, Status.PARTIAL if message else Status.SAVED, files, message, blocked)
+        english = _fetch_english(video_id, original, options, services)
+        if english.transcript is not None:
+            new.append(english.transcript)
+    files = tuple(saved.values())
+    if new:
+        companion = existing if existing is not None else saved.get(ENGLISH_FILE)
+        files = _save(meta, new, options, services.now(), companion)
+    status = Status.SAVED if new else Status.SKIPPED
+    if english.message:
+        status = Status.PARTIAL
+    return Result(
+        video_id,
+        status,
+        files,
+        english.message,
+        blocked=english.blocked,
+        english_refused=english.refused,
+    )
 
 
 def _nothing_missing(saved: Mapping[str, Path], save_english: bool) -> bool:
@@ -250,17 +277,25 @@ def _describe(tracks: Sequence[Track], meta: VideoMeta) -> str:
 
 
 def _fetch_english(
-    video_id: str, original: _Original, services: Services
-) -> tuple[Transcript | None, bool]:
-    """Return the English version, if any, and whether YouTube blocked the request."""
+    video_id: str, original: _Original, options: BatchOptions, services: Services
+) -> _English:
+    """Return the English version, or why there is none."""
     loaders: list[Callable[[], tuple[Track, ...]]] = [lambda: original.tracks]
     loaders += [partial(engine.list_tracks, video_id) for engine in original.other_engines]
+    use_youtube = options.use_youtube_translation
     try:
-        english = get_english(original.track, original.load, loaders, services.translator)
+        transcript = get_english(
+            original.track, original.load, loaders, services.translator, use_youtube
+        )
+    except TranslationRefusedError:
+        _log.warning("%s: translation refused", video_id, exc_info=True)
+        return _English(None, ENGLISH_REFUSED_MESSAGE, refused=True)
     except FetchError:
         _log.warning("%s: blocked while fetching English", video_id, exc_info=True)
-        return None, True
-    return english, False
+        return _English(None, f"No English version: {BLOCKED_MESSAGE}", blocked=True)
+    if transcript is not None:
+        return _English(transcript)
+    return _English(None, NO_ENGLISH_MESSAGE if use_youtube else ENGLISH_REFUSED_MESSAGE)
 
 
 def _save(

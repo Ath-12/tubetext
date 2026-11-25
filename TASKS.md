@@ -105,6 +105,7 @@ If that file is missing, build everything with mocks and leave network tests ski
 7. Optional AI summary at the top of each file (user's own API key, off by default)
 8. Windows installer / single `.exe` (PyInstaller) so non-Python users can use it
 9. Publish to PyPI via Trusted Publishing
+10. Warn when a track's language uses a non-Latin script but the text is almost all Latin letters (e.g. English text uploaded as Tamil)
 
 ---
 
