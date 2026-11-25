@@ -27,9 +27,9 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** `tubetext --version` prints `0.1.0`; ruff/mypy/pytest pass on the skeleton.
 
 ## M1 — URL parsing and safe files
-- [ ] `urls.py` per SPEC §5 (+ playlist message, dedupe)
-- [ ] `files.py`: sanitiser, unique-path picker, atomic writer, inside-folder check (SECURITY S4)
-- [ ] Tests: ≥ 25 URL cases (valid and malicious: `javascript:`, `file://`, `youtube.com.evil.com`, `evil.com/?v=dQw4w9WgXcQ`, IDs of wrong length, unicode lookalikes); ≥ 15 file-name cases (reserved names, `..\..\x`, 300-char titles, emoji, Hindi, all-illegal title → falls back to video ID)
+- [x] `urls.py` per SPEC §5 (+ playlist message, dedupe)
+- [x] `files.py`: sanitiser, unique-path picker, atomic writer, inside-folder check (SECURITY S4)
+- [x] Tests: ≥ 25 URL cases (valid and malicious: `javascript:`, `file://`, `youtube.com.evil.com`, `evil.com/?v=dQw4w9WgXcQ`, IDs of wrong length, unicode lookalikes); ≥ 15 file-name cases (reserved names, `..\..\x`, 300-char titles, emoji, Hindi, all-illegal title → falls back to video ID)
 **Check:** all pass; nothing outside the temp test folder is created.
 
 ## M2 — Engine A + metadata + formatters (single English video)
