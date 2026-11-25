@@ -1,0 +1,233 @@
+# SPEC.md — TubeText v0.1.0
+
+## 1. Problem
+Getting a YouTube transcript today means: open the video → open the transcript panel → copy → paste into a file → save in the right folder. If the captions are in Hindi (or any other language), translate it as well. This is repeated for every video.
+
+## 2. Goal
+Paste one or many YouTube links → pick a folder (or use the default) → pick Markdown or Text → click one button → get one transcript file per video (plus an English file when the video is not in English), saved in that folder.
+
+No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
+
+## 3. Non-goals for v0.1.0 (go in the v2 backlog, TASKS.md)
+- Playlists and channels
+- Transcribing videos with no captions (local Whisper speech-to-text)
+- Driving a real browser (Playwright) as a last-resort fallback
+- PDF output
+- AI summaries
+- Hosting it on a server (YouTube blocks most cloud IPs; this tool is local by design)
+
+## 4. Users and front-ends
+One shared core engine, two front-ends:
+
+### 4.1 Desktop window (main way to use it)
+Launched with `tubetext` (no arguments) or from a desktop shortcut. A single small window, top to bottom:
+
+1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). A **Paste** button next to it pastes from the clipboard.
+2. **Save to** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
+3. **Format** — two radio buttons: **Markdown (.md)** (default) and **Text (.txt)**.
+4. **Options** (checkboxes, remembered between runs):
+   - Include timestamps — default ON
+   - Also save an English version when the video is not in English — default ON
+5. **Get transcripts** button. Disabled while running; becomes **Stop** during a run.
+6. **Progress area** — one line per video: ⏳ working / ✅ saved (file name) / ⚠️ saved original only (reason) / ❌ failed (plain-English reason). A progress bar "3 of 7".
+7. **Open folder** button — opens the output folder in Explorer when done.
+
+The window must never freeze: work runs in a background thread and sends updates to the UI through a `queue.Queue` polled with `after()`.
+
+Look: clean, native `ttk` theme, readable 10–11pt font, minimum width ~640px, resizable. No splash screens, no extra settings screens.
+
+### 4.2 Command line
+```
+tubetext                                  # opens the window
+tubetext URL [URL ...] [options]          # runs without a window
+tubetext --file links.txt [options]       # one link per line; lines starting with # are ignored
+
+Options:
+  -o, --out DIR          output folder (default: saved default folder)
+  -f, --format md|txt    default: md
+  --no-timestamps
+  --no-english           do not create the English version
+  --version
+```
+Exit code 0 = all saved, 1 = some failed, 2 = bad input. Prints one line per video and a summary.
+
+Also install a console-less launcher `tubetext-gui` (pyproject `[project.gui-scripts]`) so the desktop shortcut opens no black console window.
+
+## 5. Input handling
+Accept these link forms and extract the 11-character video ID (`[A-Za-z0-9_-]{11}`):
+- `youtube.com/watch?v=ID` (with or without `www.`, `m.`, `music.`; extra params like `&t=`, `&list=`, `&si=` ignored)
+- `youtu.be/ID`
+- `youtube.com/shorts/ID`, `/live/ID`, `/embed/ID`, `/v/ID`
+- `youtube-nocookie.com/embed/ID`
+- A bare 11-character ID
+- With or without `http(s)://`
+
+Rejected input gets a clear message: "Not a YouTube video link: …". Playlist-only links (`/playlist?list=`) get: "Playlists aren't supported yet — paste the individual video links."
+
+After parsing, **rebuild a canonical URL from the ID** (`https://www.youtube.com/watch?v=ID`) and only ever pass that to the engines (see SECURITY.md S2).
+
+Duplicate IDs in one batch are processed once.
+
+Batch limit: 50 videos per run (setting `max_batch`). More than that → message asking to split.
+
+## 6. Fetching
+
+### 6.1 Metadata (per video)
+Needed: title, channel name, channel URL, upload date, duration, video URL.
+- First: `yt-dlp` as a Python library, `extract_info(url, download=False)` with `skip_download=True`, `quiet=True`, `noplaylist=True`. Reuse this result for the caption list in engine B.
+- If yt-dlp fails: YouTube oEmbed (`https://www.youtube.com/oembed?url=<canonical>&format=json`) gives title, channel name, channel URL. Upload date and duration are then "unknown".
+- If both fail: use the video ID as the title and continue to the transcript anyway.
+
+### 6.2 Transcript — engine order
+- **Engine A: `youtube-transcript-api`** (fast, light). Use `YouTubeTranscriptApi().list(video_id)` then pick tracks (6.3) and `.fetch()`.
+- **Engine B: `yt-dlp`** — used when engine A raises `PoTokenRequired`, returns an empty transcript, or fails with an unexpected error. Download only the subtitle track (never media) in `json3` format to a temp folder, parse, delete temp files.
+- Do **not** fall back on these, they're final: video unavailable / private / removed, age-restricted, members-only, no captions at all. Report them.
+- **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop.
+
+### 6.3 Choosing the language tracks
+Definitions:
+- **Spoken language** = the language of YouTube's auto-generated (speech-recognition) track, if one exists. This is the best signal of what is actually spoken.
+- **Original track** = pick in this order:
+  1. a manual (human-made) track in the spoken language
+  2. the auto-generated track
+  3. if there is no auto-generated track: the first manual track (prefer one marked as the default)
+- **English track** (only if the original isn't English and the English option is on), in this order:
+  1. a manual English track (`en`, `en-US`, `en-GB`, …)
+  2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track)
+  3. if the optional `[translate]` extra is installed and the user enabled it in config: `deep-translator` GoogleTranslator, in chunks ≤ 4,500 chars, keeping segment timestamps
+  4. otherwise: save the original only, mark ⚠️ "English translation not available for this video".
+
+If the original is English, save one file only.
+
+Edge case (record in README "Known limits"): sometimes YouTube's speech recognition labels the language wrongly, so the "original" captions are nonsense. The tool cannot fix that in v0.1.0 (Whisper in v2 can).
+
+## 7. Output
+
+### 7.1 File names
+```
+<Title> [<video_id>].<lang>.<ext>
+e.g.  How Transformers Work [abc123DEF45].hi.md
+      How Transformers Work [abc123DEF45].en.md
+```
+- Title sanitised for Windows: remove `<>:"/\|?*` and control characters, collapse whitespace, strip trailing dots/spaces, avoid reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`), cut to 100 characters on a word boundary.
+- Keep full path under 240 characters; shorten the title further if needed.
+- The video ID in the name makes the same video easy to spot and different videos with the same title never clash.
+- **If the file already exists, never overwrite.** Save as `… [id].hi (2).md`, `(3)`, etc.
+
+### 7.2 Markdown format
+```markdown
+---
+title: "How Transformers Work"
+video_url: "https://www.youtube.com/watch?v=abc123DEF45"
+video_id: "abc123DEF45"
+channel: "Some Channel"
+channel_url: "https://www.youtube.com/@somechannel"
+upload_date: "2026-03-14"
+duration: "18:42"
+language: "hi"
+language_name: "Hindi"
+transcript_source: "auto-generated"   # manual | auto-generated | youtube-translated | machine-translated
+translated_from: null                 # e.g. "hi" on the English file
+companion_file: "How Transformers Work [abc123DEF45].en.md"   # or null
+fetched_at: "2026-11-25T14:03:00+05:30"
+tool: "tubetext 0.1.0"
+---
+
+# How Transformers Work
+
+**Channel:** [Some Channel](https://www.youtube.com/@somechannel)
+**Video:** https://www.youtube.com/watch?v=abc123DEF45
+**Uploaded:** 2026-03-14 · **Length:** 18:42 · **Language:** Hindi (auto-generated captions)
+
+> Note: this is an English translation of the Hindi captions. The original is in `How Transformers Work [abc123DEF45].hi.md`. Where meaning differs, trust the original.   ← only on translated files
+
+## Transcript
+
+[00:00](https://www.youtube.com/watch?v=abc123DEF45&t=0s) text of the first ~30 seconds joined into one paragraph …
+
+[00:31](https://www.youtube.com/watch?v=abc123DEF45&t=31s) next paragraph …
+```
+- All YAML values written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
+- **Timestamps ON:** group caption segments into paragraphs of about 30 seconds (setting `paragraph_seconds`, default 30), breaking at the first segment that crosses the limit. Each paragraph starts with a clickable timestamp. Use `h:mm:ss` for videos ≥ 1 hour.
+- **Timestamps OFF:** same paragraphs, no timestamps.
+- Clean text: decode HTML entities, remove `[Music]`/`[Applause]`-style tags only if they're the whole segment, collapse whitespace, join auto-caption fragments with single spaces. Never invent or correct words.
+
+### 7.3 Text format
+Same information, plain text:
+```
+Title: How Transformers Work
+Channel: Some Channel (https://www.youtube.com/@somechannel)
+Video: https://www.youtube.com/watch?v=abc123DEF45
+Uploaded: 2026-03-14   Length: 18:42
+Language: Hindi (auto-generated captions)
+Fetched: 2026-11-25 14:03 by tubetext 0.1.0
+----------------------------------------
+
+[00:00] text …
+
+[00:31] text …
+```
+
+### 7.4 Encoding
+UTF-8 **with** BOM for `.txt` (so old Notepad shows Hindi correctly), UTF-8 **without** BOM for `.md`. Windows line endings are not required; use `\n`.
+
+## 8. Settings (remembered)
+Stored as JSON at `platformdirs.user_config_dir("tubetext")/config.json` (on Windows: `%LOCALAPPDATA%\tubetext\…`).
+```json
+{
+  "default_folder": "C:\\Users\\<you>\\Documents\\YouTube Transcripts",
+  "format": "md",
+  "timestamps": true,
+  "save_english": true,
+  "paragraph_seconds": 30,
+  "delay_seconds": [2, 4],
+  "max_batch": 50,
+  "use_google_translate_fallback": false
+}
+```
+- First run: default folder = `Documents\YouTube Transcripts` (create it).
+- Invalid or corrupted config → back it up as `config.json.bak`, use defaults, show a one-line notice.
+
+## 9. Politeness and reliability
+- Process videos one at a time, waiting a random 2–4 s between videos.
+- Network timeouts: 20 s per request.
+- One video failing never stops the batch (except the IP-block rule in 6.2).
+- Stop button finishes the current video, then stops cleanly.
+
+## 10. Logging
+Rotating log at `platformdirs.user_log_dir("tubetext")/tubetext.log` (1 MB × 3). Log engine used, errors with tracebacks, timings. Never log transcript text. GUI has no log viewer in v0.1.0; README says where the log is.
+
+## 11. Project layout
+```
+tubetext/
+├─ pyproject.toml
+├─ README.md  LICENSE  SECURITY.md  SPEC.md  TASKS.md  DECISIONS.md  CHANGELOG.md  CLAUDE.md
+├─ .gitignore
+├─ .github/workflows/ci.yml
+├─ .github/dependabot.yml
+├─ src/tubetext/
+│  ├─ __init__.py          # __version__
+│  ├─ __main__.py          # python -m tubetext
+│  ├─ cli.py               # argparse front-end; no args → launch GUI
+│  ├─ gui.py               # tkinter front-end
+│  └─ core/
+│     ├─ models.py         # dataclasses: VideoMeta, Segment, Transcript, Result
+│     ├─ urls.py           # parse/validate links → video IDs
+│     ├─ metadata.py       # yt-dlp info + oEmbed fallback
+│     ├─ engines.py        # engine A, engine B, common interface
+│     ├─ languages.py      # track selection + translation logic
+│     ├─ formatters.py     # markdown / text rendering
+│     ├─ files.py          # safe names, unique paths, atomic writes
+│     ├─ config.py         # load/save settings
+│     ├─ errors.py         # error types + plain-English messages
+│     └─ pipeline.py       # process_batch(): ties it all together, emits progress events
+└─ tests/
+   ├─ test_urls.py  test_files.py  test_formatters.py  test_languages.py
+   ├─ test_pipeline.py  test_config.py  test_security.py
+   └─ test_network.py      # @pytest.mark.network, real videos
+```
+
+## 12. Quality bar
+- `ruff` clean, `mypy --strict` clean on `src/tubetext/core`.
+- Unit-test coverage ≥ 85% on `core/`.
+- Handles: 5-second Short, 3-hour video, Hindi, Spanish, Japanese titles, emoji in titles, titles that are only illegal characters, a folder path with spaces and non-English characters.

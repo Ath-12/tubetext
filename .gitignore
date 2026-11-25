@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Tool output / local data — never commit
+tests/output/
+*.tmp
+*.log
+config.json
+config.json.bak
+_tubetext_test/
+
+# Secrets (none should exist, but just in case)
+.env
+.env.*
+*.pem
+*.key
+
+# Personal files
+PROMPTS.md
+test_links.local.txt
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS / editors
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
