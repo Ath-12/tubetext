@@ -40,7 +40,9 @@
 | D36 | The log lists which caption languages YouTube offered (no caption text) | Needed to find out why a wrong language was picked. |
 | D37 | No `gh`; Atharva opens the PR from `PR_v0.1.0.md`; no GitHub issues | Atharva's decision, 2026-11-26. |
 | D38 | (Q7, approved; replaces D23) A refused translation stops only further YouTube translations in that batch. No automatic retry | In the first real test translations got 429 while captions kept working. A later run fetches only the missing English (D34). |
+| D39 | (Q6) The original audio mark decides the spoken language; several auto tracks without a mark are an error, not a guess (changes D29) | Proven by track lists YouTube returned on 2026-11-26 (`tests/fixtures`): a Hindi video lists its English dub first, an English video lists 20 dubs. yt-dlp adds `-orig` to every auto track. A wrong file would be kept by later runs (D34). |
+| D40 | Fixtures keep only language fields | YouTube's caption addresses contain the IP address and signatures of whoever asked. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
-- Q6: with several auto-generated tracks (YouTube auto-dubbing), the first one is taken as the spoken language, which may be a dub. Evidence from the 2026-11-26 test: Arabic for an English channel, English for a Hindi channel. Proposed: prefer the audio language YouTube reports as original; confirm with the new log line first.
+-

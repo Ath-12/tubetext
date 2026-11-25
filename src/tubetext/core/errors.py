@@ -16,6 +16,7 @@ class ErrorKind(Enum):
     NETWORK = "network"
     PO_TOKEN = "po-token"  # noqa: S105 - the name of an error, not a secret
     EMPTY = "empty"
+    UNCLEAR_LANGUAGE = "unclear-language"
     UNKNOWN = "unknown"
 
 
@@ -40,6 +41,10 @@ _MESSAGES = {
     ErrorKind.NETWORK: "YouTube can't be reached. Check your internet connection and try again.",
     ErrorKind.PO_TOKEN: "YouTube didn't give out the captions of this video.",
     ErrorKind.EMPTY: "YouTube returned an empty transcript. Try again later.",
+    ErrorKind.UNCLEAR_LANGUAGE: (
+        "This video is dubbed and YouTube didn't say which language is the original. "
+        "Try again later."
+    ),
     ErrorKind.UNKNOWN: "Something unexpected went wrong. The log file has the details.",
 }
 

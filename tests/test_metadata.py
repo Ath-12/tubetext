@@ -92,13 +92,19 @@ def test_full_details_from_ytdlp() -> None:
             uploader_url="https://www.youtube.com/@c",
             upload_date="20260314",
             duration=5,
-            language="hi",
+            language="en-US",  # not trusted: only the "original" mark counts
+            formats=[
+                {"language": "en-US", "language_preference": -1},
+                {"language": "hi", "language_preference": 10},
+                {"language": None, "language_preference": 10},
+                "odd",
+            ],
             live_status="not_live",
         )
     )
     meta = get_metadata(ID, ytdlp, FakeSession(FakeResponse()))
     assert (meta.title, meta.channel, meta.upload_date) == ("T", "C", "2026-03-14")
-    assert (meta.duration, meta.spoken_language, meta.is_live) == (5, "hi", False)
+    assert (meta.duration, meta.original_audio, meta.is_live) == (5, "hi", False)
     assert fake.urls == [URL]
     ytdlp.info(ID)
     assert fake.urls == [URL]  # remembered, not asked twice

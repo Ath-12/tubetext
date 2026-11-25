@@ -252,7 +252,7 @@ def _fetch_original(
         try:
             tracks = engine.list_tracks(video_id)
             _log.info("%s: %s offers %s", video_id, engine.name, _describe(tracks, meta))
-            track = choose_original(tracks, meta.spoken_language)
+            track = choose_original(tracks, meta.original_audio)
             load = track.fetch
             if file_language(track.language) not in saved:
                 load = partial(_same, track.fetch())
@@ -273,7 +273,7 @@ def _same(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
 def _describe(tracks: Sequence[Track], meta: VideoMeta) -> str:
     """List the caption languages for the log. No caption text."""
     kinds = [f"{track.language}{'(auto)' if track.is_generated else ''}" for track in tracks]
-    return f"{', '.join(kinds)}; audio language: {meta.spoken_language}"
+    return f"{', '.join(kinds)}; original audio: {meta.original_audio}"
 
 
 def _fetch_english(

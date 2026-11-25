@@ -89,11 +89,12 @@ Needed: title, channel name, channel URL, upload date, duration, video URL.
 
 ### 6.3 Choosing the language tracks
 Definitions:
-- **Spoken language** = the language of YouTube's auto-generated (speech-recognition) track, if one exists. This is the best signal of what is actually spoken.
+- **Spoken language** = the language of the audio that YouTube marks as original (yt-dlp: `language_preference` 10). If there is no such mark: the language of the auto-generated track, if there is exactly one. Dubbed videos have one auto-generated track per dub, so the first one, or yt-dlp's `-orig` suffix, says nothing (DECISIONS D39).
 - **Original track** = pick in this order:
   1. a manual (human-made) track in the spoken language
-  2. the auto-generated track
+  2. the auto-generated track in the spoken language
   3. if there is no auto-generated track: the first manual track (prefer one marked as the default)
+  4. several auto-generated tracks and no usable mark: don't guess; report that the original language is unclear
 - **English track** (only if the original isn't English and the English option is on), in this order:
   1. a manual English track (`en`, `en-US`, `en-GB`, …)
   2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track)

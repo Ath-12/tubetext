@@ -34,20 +34,25 @@ def is_english(code: str) -> bool:
     return base_language(code) == "en"
 
 
-def choose_original(tracks: Sequence[Track], spoken_hint: str | None = None) -> Track:
+def choose_original(tracks: Sequence[Track], original_audio: str | None = None) -> Track:
     """Pick the original track (SPEC 6.3). ``tracks`` must not be empty.
 
-    The auto-generated track shows which language is spoken. Without one, the
-    audio language YouTube reports (``spoken_hint``) is the next best signal.
+    ``original_audio`` is the language YouTube marks as the original audio. Dubbed
+    videos have an auto-generated track for every dub, so without that mark only a
+    single auto-generated track tells which language is spoken. With several, picking
+    one would be a guess, and FetchError is raised instead.
     """
-    generated = next((track for track in tracks if track.is_generated), None)
-    spoken = generated.language if generated else spoken_hint
     manual = [track for track in tracks if not track.is_generated]
-    if spoken is not None:
-        match = _find_language(manual, spoken)
+    generated = [track for track in tracks if track.is_generated]
+    if original_audio is not None:
+        match = _find_language(manual, original_audio) or _find_language(generated, original_audio)
         if match is not None:
             return match
-    return generated or manual[0]
+    if len(generated) > 1:
+        raise FetchError(ErrorKind.UNCLEAR_LANGUAGE, f"original audio: {original_audio}")
+    if generated:
+        return _find_language(manual, generated[0].language) or generated[0]
+    return manual[0]
 
 
 def choose_manual_english(tracks: Sequence[Track]) -> Track | None:

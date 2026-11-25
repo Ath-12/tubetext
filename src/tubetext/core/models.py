@@ -59,7 +59,7 @@ class VideoMeta:
     upload_date: str | None = None
     duration: int | None = None
     is_live: bool = False
-    spoken_language: str | None = None
+    original_audio: str | None = None
 
 
 @dataclass(frozen=True)

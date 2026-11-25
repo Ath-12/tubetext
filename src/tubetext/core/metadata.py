@@ -14,6 +14,7 @@ from tubetext.core.ytdlp import Info, YtDlpClient
 _log = logging.getLogger("tubetext.metadata")
 OEMBED_URL = "https://www.youtube.com/oembed"
 _LIVE_STATES = {"is_live", "is_upcoming"}
+ORIGINAL_AUDIO = 10  # yt-dlp's language_preference for audio labelled "original"
 
 
 def get_metadata(video_id: str, ytdlp: YtDlpClient, session: requests.Session) -> VideoMeta:
@@ -44,7 +45,7 @@ def _from_info(video_id: str, info: Info) -> VideoMeta | None:
         upload_date=_date(info.get("upload_date")),
         duration=_duration(info.get("duration")),
         is_live=info.get("live_status") in _LIVE_STATES,
-        spoken_language=_text(info.get("language")),
+        original_audio=_original_audio(info.get("formats")),
     )
 
 
@@ -58,6 +59,16 @@ def _from_oembed(video_id: str, session: requests.Session) -> VideoMeta:
         raise ValueError("oEmbed gave no title")
     channel, channel_url = _text(data.get("author_name")), _text(data.get("author_url"))
     return VideoMeta(video_id, title, channel, channel_url)
+
+
+def _original_audio(formats: Any) -> str | None:  # noqa: ANN401 - untrusted input
+    """Return the language of the audio YouTube marks as original, if it is clear."""
+    languages = {
+        _text(item.get("language"))
+        for item in (formats if isinstance(formats, list) else ())
+        if isinstance(item, dict) and item.get("language_preference") == ORIGINAL_AUDIO
+    } - {None}
+    return languages.pop() if len(languages) == 1 else None
 
 
 def _text(value: Any) -> str | None:  # noqa: ANN401 - untrusted input

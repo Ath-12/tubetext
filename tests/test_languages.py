@@ -60,11 +60,29 @@ MANUAL = {code: make_track(code, code) for code in ("hi", "en", "en-GB", "pt-BR"
         ([MANUAL["es"], MANUAL["en"]], None, MANUAL["es"]),
         ([MANUAL["en"], MANUAL["es"]], "es", MANUAL["es"]),
         ([MANUAL["en"], MANUAL["es"]], "ja", MANUAL["en"]),
-        ([MANUAL["es"], AUTO["hi"]], "es", AUTO["hi"]),
+        ([MANUAL["es"], AUTO["hi"]], "es", MANUAL["es"]),
+        ([AUTO["en"], AUTO["hi"]], "hi", AUTO["hi"]),
+        ([AUTO["en"], AUTO["hi"], MANUAL["hi"]], "hi", MANUAL["hi"]),
+        ([AUTO["hi"], AUTO["en"]], "en-US", AUTO["en"]),
+        ([AUTO["hi"], MANUAL["en"]], "ja", AUTO["hi"]),
     ],
 )
 def test_choose_original(tracks: list[Track], hint: str | None, expected: Track) -> None:
     assert choose_original(tracks, hint) is expected
+
+
+@pytest.mark.parametrize("hint", [None, "ja"])
+def test_several_auto_tracks_are_never_guessed(tmp_path: Path, hint: str | None) -> None:
+    tracks = [AUTO["en"], AUTO["hi"]]
+    with pytest.raises(FetchError) as error:
+        choose_original(tracks, hint)
+    assert error.value.kind is ErrorKind.UNCLEAR_LANGUAGE
+    second = FakeEngine(tracks)
+    result = run(tmp_path, FakeEngine(tracks), second)
+    assert result.status is Status.FAILED
+    assert "didn't say which language" in result.message
+    assert second.calls == []
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_english_only(tmp_path: Path) -> None:

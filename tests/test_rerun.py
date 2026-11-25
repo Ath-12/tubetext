@@ -218,4 +218,4 @@ def test_skipped_videos_need_no_pause_and_do_not_hide_blocks(tmp_path: Path) -> 
 def test_log_lists_languages(run: World, caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO, "tubetext"):
         run(make_track("en", "English"), HINDI)
-    assert "fake offers en, hi(auto); audio language: None" in caplog.text
+    assert "fake offers en, hi(auto); original audio: None" in caplog.text
