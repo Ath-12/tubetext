@@ -1,6 +1,8 @@
 """Process a batch of videos and emit progress events."""
 
 import logging
+import random
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -9,10 +11,17 @@ from functools import partial
 from pathlib import Path
 
 from tubetext.core import formatters
+from tubetext.core.config import MAX_BATCH, Settings
 from tubetext.core.engines import Engine, EngineA, EngineB
 from tubetext.core.errors import BLOCKED_MESSAGE, NO_ENGLISH_MESSAGE, ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError, write_files
-from tubetext.core.languages import Translator, choose_original, get_english, is_english
+from tubetext.core.languages import (
+    Translator,
+    choose_original,
+    get_english,
+    google_translator,
+    is_english,
+)
 from tubetext.core.metadata import get_metadata
 from tubetext.core.models import (
     BatchResult,
@@ -34,6 +43,7 @@ from tubetext.core.ytdlp import YtDlpClient
 _log = logging.getLogger("tubetext.pipeline")
 
 MAX_BLOCKED_IN_A_ROW = 3
+STOPPED_MESSAGE = "Stopped."
 
 EventHandler = Callable[[Event], None]
 
@@ -47,6 +57,7 @@ class BatchOptions:
     timestamps: bool = True
     save_english: bool = True
     paragraph_seconds: int = 30
+    delay_seconds: tuple[float, float] = (2.0, 4.0)
 
 
 @dataclass(frozen=True)
@@ -58,6 +69,7 @@ class Services:
     now: Callable[[], datetime]
     translator: Translator | None = None
     close: Callable[[], None] = lambda: None
+    wait: Callable[[threading.Event, float], object] = threading.Event.wait
 
 
 @dataclass(frozen=True)
@@ -70,9 +82,10 @@ class _Original:
     other_engines: tuple[Engine, ...]
 
 
-def default_services() -> Services:
+def default_services(settings: Settings) -> Services:
     """Return the services that talk to the real YouTube."""
     session, ytdlp = YouTubeSession(), YtDlpClient()
+    use_google = settings.use_google_translate_fallback
 
     def close() -> None:
         session.close()
@@ -82,14 +95,25 @@ def default_services() -> Services:
         metadata=lambda video_id: get_metadata(video_id, ytdlp, session),
         engines=(EngineA(session), EngineB(ytdlp)),
         now=lambda: datetime.now().astimezone(),
+        translator=google_translator(time.sleep) if use_google else None,
         close=close,
     )
 
 
 def process_batch(
-    video_ids: Sequence[str], options: BatchOptions, services: Services, on_event: EventHandler
+    video_ids: Sequence[str],
+    options: BatchOptions,
+    services: Services,
+    on_event: EventHandler,
+    stop: threading.Event | None = None,
 ) -> BatchResult:
-    """Save the transcripts of all videos, one after the other."""
+    """Save the transcripts of all videos, one after the other.
+
+    Setting ``stop`` ends the batch after the current video.
+    """
+    if len(video_ids) > MAX_BATCH:
+        raise ValueError(f"more than {MAX_BATCH} videos")
+    stop = stop or threading.Event()
     results: list[Result] = []
     blocked_in_a_row = 0
     total = len(video_ids)
@@ -100,10 +124,22 @@ def process_batch(
         on_event(VideoFinished(index, total, result))
         blocked_in_a_row = blocked_in_a_row + 1 if result.blocked else 0
         left = tuple(video_ids[index:])
-        if blocked_in_a_row >= MAX_BLOCKED_IN_A_ROW and left:
-            on_event(BatchStopped(BLOCKED_MESSAGE, left))
+        if not left:
+            break
+        reason = BLOCKED_MESSAGE if blocked_in_a_row >= MAX_BLOCKED_IN_A_ROW else None
+        if reason is None:
+            if not stop.is_set():
+                services.wait(stop, _delay(options.delay_seconds))
+            reason = STOPPED_MESSAGE if stop.is_set() else None
+        if reason is not None:
+            on_event(BatchStopped(reason, left))
             return BatchResult(tuple(results), left)
     return BatchResult(tuple(results))
+
+
+def _delay(limits: tuple[float, float]) -> float:
+    """Return a random pause, so requests don't look like an attack (SECURITY S6)."""
+    return random.uniform(*limits)  # noqa: S311 - not used for security
 
 
 def process_video(video_id: str, options: BatchOptions, services: Services) -> Result:

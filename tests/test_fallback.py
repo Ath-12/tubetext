@@ -14,7 +14,7 @@ VIDEO_IDS = [f"video{number:06}" for number in range(6)]
 
 
 def services(*engines: FakeEngine) -> Services:
-    return Services(metadata=make_meta, engines=engines, now=lambda: NOW)
+    return Services(metadata=make_meta, engines=engines, now=lambda: NOW, wait=lambda *_: None)
 
 
 @pytest.mark.parametrize("kind", [ErrorKind.PO_TOKEN, ErrorKind.EMPTY, ErrorKind.UNKNOWN])

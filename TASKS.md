@@ -55,9 +55,9 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** mocked tests for every error type and for A-fails-B-succeeds.
 
 ## M5 — Batch, CLI complete, settings
-- [ ] Multi-link input, `--file links.txt`, 50 cap, random 2–4 s delay (mock time in tests), stop flag
-- [ ] `config.py` per SPEC §8 incl. corrupted-config recovery
-- [ ] CLI summary + exit codes
+- [x] Multi-link input, `--file links.txt`, 50 cap, random 2–4 s delay (mock time in tests), stop flag
+- [x] `config.py` per SPEC §8 incl. corrupted-config recovery
+- [x] CLI summary + exit codes
 **Check:** batch of 5 mocked videos with 1 failure → 4 files, exit code 1, clear summary.
 
 ## M6 — Desktop window
@@ -110,3 +110,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 ## Session log
 (Claude Code: one line per session — date · finished · next · problems)
 - 2026-11-26 · M0 done (Python 3.13.6, tkinter OK, all checks pass) · next: M1 · `gh` not installed, so M9 needs it; `main` not pushed (D14); read the open questions in DECISIONS.md
+- 2026-11-26 · M1–M5 done, 342 offline tests pass, not tested against real YouTube yet · next: Atharva tests 3 CLI commands, then M6 · history was rewritten to remove the test links and the GitHub repo recreated

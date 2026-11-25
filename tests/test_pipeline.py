@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import ID, NOW, FakeEngine, make_meta, make_track
+from tubetext.core.config import Settings
 from tubetext.core.errors import ErrorKind
 from tubetext.core.models import Event, Status, VideoFinished, VideoStarted
 from tubetext.core.pipeline import (
@@ -86,7 +87,8 @@ def test_crash_becomes_a_plain_message(tmp_path: Path) -> None:
 
 
 def test_default_services_can_be_built_and_closed() -> None:
-    real = default_services()
+    real = default_services(Settings())
+    assert real.translator is None
     assert real.engines[0].name == "youtube-transcript-api"
     assert real.now().tzinfo is not None
     real.close()
