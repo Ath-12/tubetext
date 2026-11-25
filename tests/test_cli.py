@@ -135,7 +135,7 @@ def test_missing_english_is_a_warning_not_a_failure(
     assert run(VIDEO_IDS[0], "-o", str(run.out)) == 0
     output = capsys.readouterr().out
     assert "WARNING: How Transformers Work [video000000].hi.md - English translation not" in output
-    assert "Done: 0 saved, 1 saved without English." in output
+    assert "Done: 0 saved, 1 without English." in output
 
 
 def test_link_file(run: Runner, tmp_path: Path) -> None:
@@ -232,3 +232,19 @@ def test_core_refuses_more_than_fifty(tmp_path: Path) -> None:
     services = Services(make_meta, (FailingEngine(),), lambda: NOW)
     with pytest.raises(ValueError, match="more than 50"):
         process_batch(["x"] * 51, BatchOptions(tmp_path), services, lambda _event: None)
+
+
+def test_second_run_skips_and_force_saves_again(
+    run: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = (*VIDEO_IDS[:2], "-o", str(run.out))
+    assert run(*arguments) == 0
+    capsys.readouterr()
+    run.waits.clear()
+    assert run(*arguments) == 0
+    output = capsys.readouterr().out
+    assert "[1/2] ALREADY SAVED: How Transformers Work [video000000].en.md" in output
+    assert "Done: 0 saved, 2 already saved." in output
+    assert run.waits == []
+    assert run(*arguments, "--force") == 0
+    assert len(run.files()) == 4

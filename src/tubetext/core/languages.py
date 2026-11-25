@@ -24,6 +24,11 @@ def base_language(code: str) -> str:
     return code.split("-")[0].lower()
 
 
+def short_code(code: str) -> str:
+    """Return the code used in file names: any English becomes ``en`` (DECISIONS D33)."""
+    return "en" if is_english(code) else code
+
+
 def is_english(code: str) -> bool:
     """Return True for any kind of English."""
     return base_language(code) == "en"
@@ -52,7 +57,7 @@ def choose_manual_english(tracks: Sequence[Track]) -> Track | None:
 
 def get_english(
     original: Track,
-    segments: tuple[Segment, ...],
+    load_segments: SegmentLoader,
     track_loaders: Iterable[TrackLoader],
     translator: Translator | None,
 ) -> Transcript | None:
@@ -74,7 +79,7 @@ def get_english(
             if text:
                 return _translated(original, Source.YOUTUBE_TRANSLATED, text)
     if translator is not None:
-        text = _attempt(lambda: translator(segments))
+        text = _attempt(lambda: translator(load_segments()))
         if text:
             return _translated(original, Source.MACHINE_TRANSLATED, text)
     return None

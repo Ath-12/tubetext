@@ -14,11 +14,13 @@ from datetime import datetime
 from urllib.parse import quote, urlsplit
 
 from tubetext import __version__
+from tubetext.core.languages import short_code
 from tubetext.core.models import UNKNOWN, Segment, Source, Transcript, VideoMeta
 from tubetext.core.urls import canonical_url
 
 FORMATS = ("md", "txt")
 TOOL = f"tubetext {__version__}"
+TEXT_RULE = "-" * 40
 
 _NOISE = re.compile(r"\[[^\[\]]*\]")
 _BIDI_OVERRIDES = re.compile("[‪-‮⁦-⁩]")
@@ -111,12 +113,26 @@ def render_text(document: Document) -> str:
         )
     elif document.companion:
         lines.append(f"Companion file: {document.companion}")
-    lines += ["-" * 40, ""]
+    lines += [TEXT_RULE, ""]
     hours = _needs_hours(document)
     for paragraph in paragraphs(transcript.segments, document.paragraph_seconds):
         prefix = f"[{timestamp(int(paragraph.start), hours)}] " if document.timestamps else ""
         lines += [prefix + paragraph.text, ""]
     return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def names_companion(content: str) -> bool | None:
+    """Tell from a saved file whether it belongs to a pair; None if unclear."""
+    lines = content.split("\n")
+    if lines[0] == "---" and "---" in lines[1:]:
+        header = lines[1 : lines.index("---", 1)]
+        if "companion_file: null" in header:
+            return False
+        return True if any(line.startswith("companion_file: ") for line in header) else None
+    if lines[0].startswith("Title: ") and TEXT_RULE in lines:
+        header = lines[: lines.index(TEXT_RULE)]
+        return any(line.startswith(("Companion file: ", "Note: ")) for line in header)
+    return None
 
 
 def paragraphs(segments: Sequence[Segment], seconds: int) -> list[Paragraph]:
@@ -203,7 +219,8 @@ def _front_matter(document: Document) -> str:
         ("channel_url", safe_channel_url(meta.channel_url)),
         ("upload_date", meta.upload_date or UNKNOWN),
         ("duration", _length(meta)),
-        ("language", single_line(transcript.language)),
+        ("language", single_line(short_code(transcript.language))),
+        ("language_code", single_line(transcript.language)),
         ("language_name", single_line(transcript.language_name)),
         ("transcript_source", transcript.source.value),
         ("translated_from", transcript.translated_from),

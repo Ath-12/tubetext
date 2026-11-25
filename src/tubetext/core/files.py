@@ -12,6 +12,8 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from tubetext.core.languages import short_code
+
 MAX_TITLE = 100
 MAX_PATH = 239
 MAX_COPIES = 999
@@ -42,13 +44,42 @@ def sanitize_title(title: str, video_id: str) -> str:
     return text
 
 
+def file_language(code: str) -> str:
+    """Return the language part of a file name."""
+    return short_code(code) if _LANGUAGE.fullmatch(code) else "und"
+
+
+def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
+    """Return the files already saved for a video, by language.
+
+    The title is ignored, because it can change. Of several copies, the one
+    with the lowest number counts.
+    """
+    pattern = re.compile(
+        rf".+ \[{re.escape(video_id)}\]\.([A-Za-z0-9-]{{1,35}})(?: \((\d{{1,3}})\))?"
+        rf"\.{re.escape(extension)}"
+    )
+    found: dict[str, tuple[int, Path]] = {}
+    try:
+        paths = sorted(path for path in folder.iterdir() if path.is_file())
+    except OSError:
+        return {}
+    for path in paths:
+        match = pattern.fullmatch(path.name)
+        if match:
+            language, copy = file_language(match[1]), int(match[2] or 1)
+            if language not in found or copy < found[language][0]:
+                found[language] = (copy, path)
+    return {language: path for language, (_copy, path) in found.items()}
+
+
 def build_path(
     folder: Path, title: str, video_id: str, language: str, extension: str, copy: int = 1
 ) -> Path:
     """Return the target path, inside ``folder`` and short enough for Windows."""
     if not _VIDEO_ID.fullmatch(video_id) or extension not in _EXTENSIONS:
         raise FileSafetyError("The file name could not be built safely.")
-    language = language if _LANGUAGE.fullmatch(language) else "und"
+    language = file_language(language)
     number = f" ({copy})" if copy > 1 else ""
     ending = f" [{video_id}].{language}{number}.{extension}"
     root = folder.resolve()

@@ -28,8 +28,9 @@ Launched with `tubetext` (no arguments) or from a desktop shortcut. A single sma
 4. **Options** (checkboxes, remembered between runs):
    - Include timestamps — default ON
    - Also save an English version when the video is not in English — default ON
+   - Save again even if it exists — default OFF, not remembered between runs
 5. **Get transcripts** button. Disabled while running; becomes **Stop** during a run.
-6. **Progress area** — one line per video: ⏳ working / ✅ saved (file name) / ⚠️ saved original only (reason) / ❌ failed (plain-English reason). A progress bar "3 of 7".
+6. **Progress area** — one line per video: ⏳ working / ✅ saved (file name) / ✅ already saved / ⚠️ saved original only (reason) / ❌ failed (plain-English reason). A progress bar "3 of 7".
 7. **Open folder** button — opens the output folder in Explorer when done.
 
 The window must never freeze: work runs in a background thread and sends updates to the UI through a `queue.Queue` polled with `after()`.
@@ -47,9 +48,10 @@ Options:
   -f, --format md|txt    default: md
   --no-timestamps
   --no-english           do not create the English version
+  --force                save again even if the file already exists
   --version
 ```
-Exit code 0 = all saved, 1 = some failed, 2 = bad input. Prints one line per video and a summary.
+Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
 
 Also install a console-less launcher `tubetext-gui` (pyproject `[project.gui-scripts]`) so the desktop shortcut opens no black console window.
 
@@ -112,7 +114,10 @@ e.g.  How Transformers Work [abc123DEF45].hi.md
 - Title sanitised for Windows: remove `<>:"/\|?*` and control characters, collapse whitespace, strip trailing dots/spaces, avoid reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`), cut to 100 characters on a word boundary.
 - Keep full path under 240 characters; shorten the title further if needed.
 - The video ID in the name makes the same video easy to spot and different videos with the same title never clash.
-- **If the file already exists, never overwrite.** Save as `… [id].hi (2).md`, `(3)`, etc.
+- Any kind of English (`en-US`, `en-GB`, …) is `en` in file names. Other codes stay as they are.
+- **Re-runs:** if the file for that video + language + format is already in the folder, skip it ("already saved") and fetch only what is missing, e.g. the English version. The title is ignored when looking, and numbered copies count. If nothing is missing, YouTube is not contacted and there is no pause. Options such as timestamps don't matter: use `--force` to save again with other options.
+- An already saved file is never changed. So if the English version is added later, it names the original as its companion, but the original still says `companion_file: null`.
+- **`--force` / "Save again even if it exists":** fetch everything again. Still never overwrite: save as `… [id].hi (2).md`, `(3)`, etc.
 
 ### 7.2 Markdown format
 ```markdown
@@ -125,6 +130,7 @@ channel_url: "https://www.youtube.com/@somechannel"
 upload_date: "2026-03-14"
 duration: "18:42"
 language: "hi"
+language_code: "hi"
 language_name: "Hindi"
 transcript_source: "auto-generated"
 translated_from: null
@@ -147,6 +153,7 @@ tool: "tubetext 0.1.0"
 
 [00:31](https://www.youtube.com/watch?v=abc123DEF45&t=31s) next paragraph …
 ```
+- `language` is the code from the file name; `language_code` is YouTube's full code, e.g. `en-US`.
 - `transcript_source` is one of: manual, auto-generated, youtube-translated, machine-translated. `translated_from` is e.g. "hi" on the English file. No comments in the real output.
 - All YAML values, except `null`, written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
 - **Timestamps ON:** group caption segments into paragraphs of about 30 seconds (setting `paragraph_seconds`, default 30), breaking at the first segment that crosses the limit. Each paragraph starts with a clickable timestamp. Use `h:mm:ss` for videos ≥ 1 hour.

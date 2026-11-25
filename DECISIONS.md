@@ -34,6 +34,14 @@
 | D30 | `[text](link)` and `![image](link)` in captions, titles and channel names are escaped too | An image link could load a tracker when the file is opened. |
 | D31 | If the first engine has no English, the second engine is asked too; a YouTube translation must come from exactly the original track | Fewer missing English files, at the cost of at most one more caption request. |
 | D32 | Engine B reads caption files into memory, without a temp folder | Same request, but nothing touches the disk, so there is nothing to clean up. Only `www.youtube.com/api/timedtext` addresses are allowed, up to 20 MB. |
+| D33 | Any English code becomes `en` in file names and `language`; the full code is in `language_code`. Other languages keep their code | Atharva's decision. `zh-Hans`/`zh-Hant` or `pt`/`pt-BR` are really different texts, so they are not merged. |
+| D34 | Re-runs skip what is already saved and fetch only what is missing; `--force` gives numbered copies (replaces part of D8) | Atharva's decision. Fewer requests to YouTube and no clutter. Existing files are still never changed. |
+| D35 | An English file counts as complete without asking YouTube only if its header says it has no companion | Otherwise it may be the translation of an original that is missing. |
+| D36 | The log lists which caption languages YouTube offered (no caption text) | Needed to find out why a wrong language was picked. |
+| D37 | No `gh`; Atharva opens the PR from `PR_v0.1.0.md`; no GitHub issues | Atharva's decision, 2026-11-26. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
+- Q6: with several auto-generated tracks (YouTube auto-dubbing), the first one is taken as the spoken language, which may be a dub. Evidence from the 2026-11-26 test: Arabic for an English channel, English for a Hindi channel. Proposed: prefer the audio language YouTube reports as original; confirm with the new log line first.
+- Q7: three blocked English versions in a row stop the batch (D23), although captions still worked in the test. Proposed: after the first such block, skip English for the rest of the batch and keep saving originals.
+- Q8: captions whose script doesn't fit their label (English text labelled Tamil). Proposed: detect it offline and warn, or prefer the auto-generated track.

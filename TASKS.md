@@ -64,6 +64,7 @@ If that file is missing, build everything with mocks and leave network tests ski
 - [ ] `gui.py` per SPEC §4.1: links box + Paste, folder + Browse + make-default, format radios, two option checkboxes, Get/Stop button, per-video status list, progress bar, Open folder
 - [ ] Background thread + queue; window never freezes
 - [ ] Remembers last settings
+- [ ] Checkbox "Save again even if it exists" (off, not remembered; DECISIONS D34)
 - [ ] Friendly empty-state hints ("Paste one or more YouTube links, one per line")
 **Check:** launch with `tubetext`; paste 3 links (mocked engine via env var `TUBETEXT_FAKE_ENGINE=1` for demo/testing only, documented, off by default); files appear; Stop works; closing the window mid-run exits cleanly.
 
@@ -88,9 +89,9 @@ If that file is missing, build everything with mocks and leave network tests ski
 
 ## M9 — Hand-off on GitHub
 - [ ] All checks green, everything pushed to `dev`
-- [ ] PR `dev → main` titled `v0.1.0` (see CLAUDE.md) — do not merge
-- [ ] One GitHub issue per v2 backlog item, label `v2`
-**Check:** Atharva can see the PR and the issues on GitHub.
+- [ ] Write the PR title and description into `PR_v0.1.0.md` (gitignored). Atharva opens the PR.
+- [ ] v2 backlog in this file is up to date (no GitHub issues)
+**Check:** Atharva can open the PR by copying `PR_v0.1.0.md`.
 
 ---
 
@@ -111,3 +112,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 (Claude Code: one line per session — date · finished · next · problems)
 - 2026-11-26 · M0 done (Python 3.13.6, tkinter OK, all checks pass) · next: M1 · `gh` not installed, so M9 needs it; `main` not pushed (D14); read the open questions in DECISIONS.md
 - 2026-11-26 · M1–M5 done, 342 offline tests pass, not tested against real YouTube yet · next: Atharva tests 3 CLI commands, then M6 · history was rewritten to remove the test links and the GitHub repo recreated
+- 2026-11-26 · Atharva's first real test: captions work; English was blocked (429) both times it was asked for; language choice is suspect (Q6–Q8). Added re-run skipping, `--force`, English codes; `gh` removed · next: answers to Q6–Q8 and the retry question, Hindi retest, then M6

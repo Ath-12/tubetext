@@ -4,7 +4,7 @@ import logging
 import random
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -14,7 +14,7 @@ from tubetext.core import formatters
 from tubetext.core.config import MAX_BATCH, Settings
 from tubetext.core.engines import Engine, EngineA, EngineB
 from tubetext.core.errors import BLOCKED_MESSAGE, NO_ENGLISH_MESSAGE, ErrorKind, FetchError
-from tubetext.core.files import FileSafetyError, write_files
+from tubetext.core.files import FileSafetyError, file_language, find_saved, write_files
 from tubetext.core.languages import (
     Translator,
     choose_original,
@@ -29,6 +29,7 @@ from tubetext.core.models import (
     Event,
     Result,
     Segment,
+    SegmentLoader,
     Source,
     Status,
     Track,
@@ -44,6 +45,8 @@ _log = logging.getLogger("tubetext.pipeline")
 
 MAX_BLOCKED_IN_A_ROW = 3
 STOPPED_MESSAGE = "Stopped."
+ENGLISH_FILE = "en"
+HEADER_CHARACTERS = 4000
 
 EventHandler = Callable[[Event], None]
 
@@ -58,6 +61,7 @@ class BatchOptions:
     save_english: bool = True
     paragraph_seconds: int = 30
     delay_seconds: tuple[float, float] = (2.0, 4.0)
+    force: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,11 +78,11 @@ class Services:
 
 @dataclass(frozen=True)
 class _Original:
-    """The original track with its text, and the engines not used yet."""
+    """The original track, how to get its text, and the engines not used yet."""
 
     tracks: tuple[Track, ...]
     track: Track
-    segments: tuple[Segment, ...]
+    load: SegmentLoader
     other_engines: tuple[Engine, ...]
 
 
@@ -122,13 +126,14 @@ def process_batch(
         result = process_video(video_id, options, services)
         results.append(result)
         on_event(VideoFinished(index, total, result))
-        blocked_in_a_row = blocked_in_a_row + 1 if result.blocked else 0
+        if result.used_network:
+            blocked_in_a_row = blocked_in_a_row + 1 if result.blocked else 0
         left = tuple(video_ids[index:])
         if not left:
             break
         reason = BLOCKED_MESSAGE if blocked_in_a_row >= MAX_BLOCKED_IN_A_ROW else None
         if reason is None:
-            if not stop.is_set():
+            if result.used_network and not stop.is_set():
                 services.wait(stop, _delay(options.delay_seconds))
             reason = STOPPED_MESSAGE if stop.is_set() else None
         if reason is not None:
@@ -163,43 +168,85 @@ def process_video(video_id: str, options: BatchOptions, services: Services) -> R
 
 
 def _process(video_id: str, options: BatchOptions, services: Services) -> Result:
+    folder, file_format = options.folder, options.file_format
+    saved = {} if options.force else find_saved(folder, video_id, file_format)
+    if _nothing_missing(saved, options.save_english):
+        files = tuple(saved.values())
+        return Result(video_id, Status.SKIPPED, files, used_network=False)
     meta = services.metadata(video_id)
     if meta.is_live:
         raise FetchError(ErrorKind.LIVE)
-    original = _fetch_original(video_id, meta, services.engines)
-    transcript = Transcript(
-        language=original.track.language,
-        language_name=original.track.language_name,
-        source=Source.AUTO if original.track.is_generated else Source.MANUAL,
-        segments=original.segments,
-    )
-    if not options.save_english or is_english(original.track.language):
-        files = _save(meta, [transcript], options, services.now())
-        return Result(video_id, Status.SAVED, files)
-    english, blocked = _fetch_english(video_id, original, services)
-    if english is not None:
-        files = _save(meta, [transcript, english], options, services.now())
-        return Result(video_id, Status.SAVED, files)
-    files = _save(meta, [transcript], options, services.now())
-    message = f"No English version: {BLOCKED_MESSAGE}" if blocked else NO_ENGLISH_MESSAGE
-    return Result(video_id, Status.PARTIAL, files, message, blocked)
+    original = _fetch_original(video_id, meta, services.engines, saved)
+    track = original.track
+    existing = saved.get(file_language(track.language))
+    new: list[Transcript] = []
+    if existing is None:
+        source = Source.AUTO if track.is_generated else Source.MANUAL
+        new.append(Transcript(track.language, track.language_name, source, original.load()))
+    message, blocked = "", False
+    if options.save_english and not is_english(track.language) and ENGLISH_FILE not in saved:
+        english, blocked = _fetch_english(video_id, original, services)
+        if english is not None:
+            new.append(english)
+        else:
+            message = f"No English version: {BLOCKED_MESSAGE}" if blocked else NO_ENGLISH_MESSAGE
+    if not new:
+        files = tuple(saved.values())
+        status = Status.PARTIAL if message else Status.SKIPPED
+        return Result(video_id, status, files, message, blocked)
+    companion = existing if existing is not None else saved.get(ENGLISH_FILE)
+    files = _save(meta, new, options, services.now(), companion)
+    return Result(video_id, Status.PARTIAL if message else Status.SAVED, files, message, blocked)
 
 
-def _fetch_original(video_id: str, meta: VideoMeta, engines: Sequence[Engine]) -> _Original:
-    """Try the engines in order until one gives the original text."""
+def _nothing_missing(saved: Mapping[str, Path], save_english: bool) -> bool:
+    """Tell, without asking YouTube, whether a video is completely saved."""
+    others = [language for language in saved if language != ENGLISH_FILE]
+    if others:
+        return not save_english or ENGLISH_FILE in saved
+    if ENGLISH_FILE not in saved:
+        return False
+    # Only English: complete if it was saved on its own, i.e. the video is in English.
+    try:
+        with saved[ENGLISH_FILE].open(encoding="utf-8-sig") as stream:
+            return formatters.names_companion(stream.read(HEADER_CHARACTERS)) is False
+    except (OSError, UnicodeError):
+        return False
+
+
+def _fetch_original(
+    video_id: str, meta: VideoMeta, engines: Sequence[Engine], saved: Mapping[str, Path]
+) -> _Original:
+    """Try the engines in order until one gives the original.
+
+    Its text is only downloaded if that file isn't saved yet.
+    """
     for position, engine in enumerate(engines, start=1):
         try:
             tracks = engine.list_tracks(video_id)
+            _log.info("%s: %s offers %s", video_id, engine.name, _describe(tracks, meta))
             track = choose_original(tracks, meta.spoken_language)
-            segments = track.fetch()
+            load = track.fetch
+            if file_language(track.language) not in saved:
+                load = partial(_same, track.fetch())
         except FetchError as error:
             if position == len(engines) or not error.can_fall_back:
                 raise
             _log.warning("%s: %s failed: %s", video_id, engine.name, error, exc_info=True)
         else:
             _log.info("%s: captions from %s", video_id, engine.name)
-            return _Original(tracks, track, segments, tuple(engines[position:]))
+            return _Original(tracks, track, load, tuple(engines[position:]))
     raise FetchError(ErrorKind.UNKNOWN, "no engines")
+
+
+def _same(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
+    return segments
+
+
+def _describe(tracks: Sequence[Track], meta: VideoMeta) -> str:
+    """List the caption languages for the log. No caption text."""
+    kinds = [f"{track.language}{'(auto)' if track.is_generated else ''}" for track in tracks]
+    return f"{', '.join(kinds)}; audio language: {meta.spoken_language}"
 
 
 def _fetch_english(
@@ -209,7 +256,7 @@ def _fetch_english(
     loaders: list[Callable[[], tuple[Track, ...]]] = [lambda: original.tracks]
     loaders += [partial(engine.list_tracks, video_id) for engine in original.other_engines]
     try:
-        english = get_english(original.track, original.segments, loaders, services.translator)
+        english = get_english(original.track, original.load, loaders, services.translator)
     except FetchError:
         _log.warning("%s: blocked while fetching English", video_id, exc_info=True)
         return None, True
@@ -217,12 +264,18 @@ def _fetch_english(
 
 
 def _save(
-    meta: VideoMeta, transcripts: Sequence[Transcript], options: BatchOptions, now: datetime
+    meta: VideoMeta,
+    transcripts: Sequence[Transcript],
+    options: BatchOptions,
+    now: datetime,
+    saved_companion: Path | None,
 ) -> tuple[Path, ...]:
     """Write one file per transcript, each naming the other as its companion."""
 
     def render(names: tuple[str, ...]) -> list[bytes]:
-        companions = [None] if len(names) == 1 else list(reversed(names))
+        companions: list[str | None] = list(reversed(names))
+        if len(names) == 1:
+            companions = [saved_companion.name if saved_companion else None]
         return [
             formatters.render(
                 formatters.Document(

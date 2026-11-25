@@ -17,7 +17,12 @@ EXIT_OK = 0
 EXIT_SOME_FAILED = 1
 EXIT_BAD_INPUT = 2
 
-_LABELS = {Status.SAVED: "SAVED", Status.PARTIAL: "WARNING", Status.FAILED: "FAILED"}
+_LABELS = {
+    Status.SAVED: "SAVED",
+    Status.SKIPPED: "ALREADY SAVED",
+    Status.PARTIAL: "WARNING",
+    Status.FAILED: "FAILED",
+}
 
 ServicesFactory = Callable[[Settings], Services]
 
@@ -39,6 +44,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-f", "--format", choices=FORMATS, default="md", help="default: md")
     parser.add_argument("--no-timestamps", action="store_true", help="leave out the timestamps")
     parser.add_argument("--no-english", action="store_true", help="don't create an English version")
+    parser.add_argument(
+        "--force", action="store_true", help="save again even if the file already exists"
+    )
     parser.add_argument("--version", action="version", version=__version__)
     return parser
 
@@ -106,6 +114,7 @@ def _options(arguments: argparse.Namespace, settings: Settings) -> BatchOptions:
         save_english=not arguments.no_english,
         paragraph_seconds=settings.paragraph_seconds,
         delay_seconds=settings.delay_seconds,
+        force=arguments.force,
     )
 
 
@@ -141,7 +150,8 @@ def _print_summary(batch: BatchResult, bad_links: int) -> None:
     statuses = [result.status for result in batch.results]
     parts = [f"{statuses.count(Status.SAVED)} saved"]
     for count, label in (
-        (statuses.count(Status.PARTIAL), "saved without English"),
+        (statuses.count(Status.SKIPPED), "already saved"),
+        (statuses.count(Status.PARTIAL), "without English"),
         (statuses.count(Status.FAILED), "failed"),
         (len(batch.not_processed), "not processed"),
         (bad_links, "bad links"),

@@ -7,6 +7,7 @@ channel_url: "https://www.youtube.com/@somechannel"
 upload_date: "2026-03-14"
 duration: "18:42"
 language: "hi"
+language_code: "hi"
 language_name: "Hindi"
 transcript_source: "auto-generated"
 translated_from: null

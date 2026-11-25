@@ -45,9 +45,8 @@ If two files conflict: SECURITY.md > SPEC.md > TASKS.md > README.md. Log the con
 - One commit (or a few) per milestone, message style: `M3: language selection and English translation`.
 - After a milestone passes its checks: `git push origin dev`. Every push asks Atharva for approval.
 - Atharva pushes `main`. Claude Code pushes only `dev`.
-- When **all** milestones are done: open one pull request `dev → main` with `gh pr create`, titled `v0.1.0`, body = what was built, what was tested, what wasn't. **Do not merge it.** Atharva merges after testing it himself.
-- Create GitHub issues (`gh issue create`, label `v2`) for each item in the TASKS.md v2 backlog, once, at the end.
-- If `gh` isn't installed or logged in, skip the PR/issue steps, write what you would have created into TASKS.md, and tell the user.
+- When **all** milestones are done: write the pull request title (`v0.1.0`) and description (what was built, what was tested, what wasn't) into `PR_v0.1.0.md` (gitignored). Atharva opens and merges the PR `dev → main`.
+- No `gh` commands: the GitHub CLI is not used. The v2 backlog stays in TASKS.md; no GitHub issues.
 
 ## Sessions and handoff
 You may be cut off by session or usage limits at any moment. So:

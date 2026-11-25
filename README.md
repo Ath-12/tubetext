@@ -31,6 +31,7 @@ tubetext "https://youtu.be/VIDEO_ID"                     # uses your default fol
 tubetext URL1 URL2 -o "D:\Notes\Videos" -f txt
 tubetext --file links.txt --no-timestamps
 tubetext --no-english URL                               # original language only
+tubetext --force URL                                    # save again even if it exists
 ```
 
 ## What you get
@@ -39,6 +40,8 @@ How Transformers Work [abc123DEF45].hi.md   ← original (Hindi)
 How Transformers Work [abc123DEF45].en.md   ← English version
 ```
 Each file starts with the title, channel, link, upload date, length and language, then the transcript in ~30-second paragraphs with timestamps.
+
+Running the same link again skips what is already saved and fetches only what is missing, such as an English version that wasn't available before. With `--force`, everything is saved again as a numbered copy. Existing files are never overwritten.
 
 ## Keeping it working
 YouTube changes things often. If transcripts stop downloading, update first:
@@ -51,6 +54,7 @@ pip install -U yt-dlp youtube-transcript-api
 - Private, members-only and age-restricted videos aren't supported.
 - English versions are machine translations. When meaning matters, check the original file.
 - Sometimes YouTube's automatic captions detect the wrong language; then the captions themselves are wrong and TubeText can't fix that.
+- Sometimes a channel uploads captions under the wrong language (for example English text labelled Tamil). TubeText saves what YouTube labels.
 - If you fetch a lot in a short time, YouTube may temporarily block your connection. Wait 30–60 minutes or switch networks.
 - Doesn't work on cloud servers (YouTube blocks most of them). Run it on your own computer.
 

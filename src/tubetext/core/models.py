@@ -21,6 +21,7 @@ class Status(str, Enum):
     """The outcome for one video."""
 
     SAVED = "saved"
+    SKIPPED = "already saved"
     PARTIAL = "partial"
     FAILED = "failed"
 
@@ -82,6 +83,7 @@ class Result:
     files: tuple[Path, ...] = ()
     message: str = ""
     blocked: bool = False
+    used_network: bool = True
 
 
 @dataclass(frozen=True)

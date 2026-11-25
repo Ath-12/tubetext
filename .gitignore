@@ -29,6 +29,7 @@ _tubetext_test/
 # Personal files
 PROMPTS.md
 test_links.local.txt
+PR_v0.1.0.md
 
 # Claude Code local settings
 .claude/settings.local.json
