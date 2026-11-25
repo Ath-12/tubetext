@@ -46,6 +46,7 @@ DEMO_BANNER = (
     "DEMO MODE  ·  Made-up videos, nothing is downloaded. "
     f'Files go to a "{services.DEMO_FOLDER}" folder inside the folder below.'
 )
+GOOGLE_OPTION = "Use Google Translate if YouTube refuses (sends the captions to Google)"
 POLL_MS = 100
 CRASH_MESSAGE = FetchError(ErrorKind.UNKNOWN).message
 GAP = 16  # space between sections, in pixels at 100 %
@@ -129,6 +130,7 @@ class App:
         self.timestamps = tk.BooleanVar(value=settings.timestamps)
         self.save_english = tk.BooleanVar(value=settings.save_english)
         self.force = tk.BooleanVar(value=False)
+        self.use_google = tk.BooleanVar(value=settings.use_google_translate)
         self.counter = tk.StringVar(value="")
         self.message = tk.StringVar(value=notice or "")
 
@@ -272,6 +274,7 @@ class App:
         options = [
             ("Include timestamps", self.timestamps),
             ("Also save an English version when the video is not in English", self.save_english),
+            (GOOGLE_OPTION, self.use_google),
             ("Save again even if it exists", self.force),
         ]
         for number, (text, variable) in enumerate(options, start=1):
@@ -432,6 +435,7 @@ class App:
             "format": self.file_format.get(),
             "timestamps": self.timestamps.get(),
             "save_english": self.save_english.get(),
+            "use_google_translate": self.use_google.get(),
         }
         if self.make_default.get():
             changes["default_folder"] = self.folder.get()

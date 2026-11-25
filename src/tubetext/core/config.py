@@ -47,7 +47,7 @@ class Settings:
     paragraph_seconds: int = 30
     delay_seconds: tuple[float, float] = (2.0, 4.0)
     max_batch: int = MAX_BATCH
-    use_google_translate_fallback: bool = False
+    use_google_translate: bool = True
 
     def __post_init__(self) -> None:
         """Refuse values that make no sense or break a safety limit."""
@@ -59,7 +59,7 @@ class Settings:
             _is_int(self.paragraph_seconds) and 5 <= self.paragraph_seconds <= 600,
             _is_delay(self.delay_seconds),
             _is_int(self.max_batch) and 1 <= self.max_batch <= MAX_BATCH,
-            isinstance(self.use_google_translate_fallback, bool),
+            isinstance(self.use_google_translate, bool),
         )
         if not all(checks):
             raise ValueError("invalid settings")

@@ -118,7 +118,7 @@ def test_google_can_fill_in_the_english_later(run: World) -> None:
     run(HINDI_ONLY)
     seen: list[tuple[Segment, ...]] = []
 
-    def translate(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
+    def translate(segments: tuple[Segment, ...], _language: str) -> tuple[Segment, ...]:
         seen.append(segments)
         return segments
 

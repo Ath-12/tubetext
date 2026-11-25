@@ -28,6 +28,7 @@ Launched with `tubetext` (no arguments) or from a desktop shortcut. A single sma
 4. **Options** (checkboxes, remembered between runs):
    - Include timestamps — default ON
    - Also save an English version when the video is not in English — default ON
+   - Use Google Translate if YouTube refuses (sends the captions to Google) — default ON
    - Save again even if it exists — default OFF, not remembered between runs
 5. **Get transcripts** button. Disabled while running; becomes **Stop** during a run.
 6. **Progress area** — one line per video: ⏳ working / ✅ saved (file name) / ✅ already saved / ⚠️ saved original only (reason) / ❌ failed (plain-English reason). A progress bar "3 of 7".
@@ -50,6 +51,7 @@ Options:
   -f, --format md|txt    default: md
   --no-timestamps
   --no-english           do not create the English version
+  --no-google            don't send captions to Google Translate
   --force                save again even if the file already exists
   --version
 ```
@@ -102,7 +104,7 @@ Definitions:
   1. a manual English track (`en`, `en-US`, `en-GB`, …)
   2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track). In practice YouTube refused every such request so far, so treat it as unreliable.
   3. YouTube's English auto-dub: an auto-generated English track next to a non-English original can only be the captions of the English dub. `transcript_source: "auto-dubbed"`, `translated_from` = the original language, and the note says it is the captions of a machine-translated dub.
-  4. if the optional `[translate]` extra is installed and the user enabled it in config: `deep-translator` GoogleTranslator, in chunks ≤ 4,500 chars, keeping segment timestamps
+  4. Google Translate (on by default; off with the window's checkbox or `--no-google`): our own small client for Google's public, unofficial endpoint `translate.googleapis.com/translate_a/single`. Text in the request body (POST), whole ~30 s paragraphs, at most 4,500 characters and a 1 s pause per request, the locked session (20 s timeout, only that host). `transcript_source: "machine-translated"`, `translated_by: "google"`. If Google refuses or answers in a new format: warn, save the original, and don't ask Google again in this batch.
   5. otherwise: save the original only, mark ⚠️ "English translation not available for this video".
 
 If the original is English, save one file only.
@@ -159,6 +161,7 @@ tool: "tubetext 0.1.0"
 
 [00:31](https://www.youtube.com/watch?v=abc123DEF45&t=31s) next paragraph …
 ```
+- `translated_by` is `"youtube"` (YouTube's translation or auto-dub), `"google"`, or `null` for originals and human-made captions.
 - `language` is the code from the file name; `language_code` is YouTube's full code, e.g. `en-US`.
 - `transcript_source` is one of: manual, auto-generated, youtube-translated, auto-dubbed, machine-translated. `translated_from` is e.g. "hi" on the English file. No comments in the real output.
 - All YAML values, except `null`, written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
@@ -196,7 +199,7 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/con
   "paragraph_seconds": 30,
   "delay_seconds": [2, 4],
   "max_batch": 50,
-  "use_google_translate_fallback": false
+  "use_google_translate": true
 }
 ```
 - First run: default folder = `Documents\YouTube Transcripts` (create it).

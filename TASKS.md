@@ -44,7 +44,7 @@ If that file is missing, build everything with mocks and leave network tests ski
 ## M3 — Languages and translation
 - [x] `languages.py` track selection per SPEC §6.3
 - [x] Two-file output with `companion_file`, `translated_from`, translation note
-- [x] Optional deep-translator fallback behind config flag, chunked
+- [x] Optional deep-translator fallback behind config flag, chunked (later replaced by our own Google client, on by default: D54, D55)
 **Check:** mocked tests for: English only; Hindi auto + YouTube translation; Hindi manual + English manual; translation unavailable → ⚠️ original only; Spanish manual without auto track.
 
 ## M4 — Engine B (yt-dlp) and error handling
@@ -106,6 +106,7 @@ If that file is missing, build everything with mocks and leave network tests ski
 8. Windows installer / single `.exe` (PyInstaller) so non-Python users can use it
 9. Publish to PyPI via Trusted Publishing
 10. Warn when a track's language uses a non-Latin script but the text is almost all Latin letters (e.g. English text uploaded as Tamil)
+11. Offline translator option (e.g. Argos Translate) as a no-network fallback, so English never depends on Google
 
 ---
 
@@ -153,3 +154,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 2026-11-26 · Real test passed (2 videos). Windows 11 look (sv-ttk), demo banner and `_demo` folder; checked with screenshots, light and dark; no YouTube requests · next: Atharva approves the look, then M7
 - 2026-11-26 · M7 done: 53 security tests, CI and Dependabot files, coverage gate 85 % (core at 99.8 %), pip-audit clean · CI itself has not run yet: it runs on the pull request or when started by hand · next: M8
 - 2026-11-26 · M8 done: real tests passed without a block; found and fixed two bugs (pasted notes read as links; the dub's language code) · next: M9 (Atharva opens the PR)
+- 2026-11-26 · Own Google Translate client (D55), on by default (D54); deep-translator removed · next: the one Google test, then M9

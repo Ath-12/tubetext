@@ -14,7 +14,7 @@
 | D10 | MIT license | Short, permissive, standard for small tools; compatible with both deps (MIT, Unlicense). |
 | D11 | Name `tubetext` (free on PyPI as of 2026-11-25) | Short, says what it does. Re-check before publishing. |
 | D12 | Local-only, no server | YouTube blocks most cloud/datacenter IPs for transcript requests; home internet works. |
-| D13 | Google-Translate fallback is optional and off by default | YouTube's own translation is preferred. The fallback sends text to Google; the user should opt in. |
+| D13 | (Replaced by D54) Google-Translate fallback is optional and off by default | YouTube's own translation is preferred. The fallback sends text to Google; the user should opt in. |
 | D14 | Conflict: TASKS M0 says push `main` once, SECURITY B2 says never push anything but `dev`. Claude Code pushes only `dev`. | SECURITY.md wins by its own rule. Atharva pushes `main`. |
 | D15 | `.gitattributes` forces LF line endings | Output uses `\n` (SPEC §7.4); golden-file tests would otherwise differ between Windows and Linux. |
 | D16 | The version lives only in `src/tubetext/__init__.py`; `pyproject.toml` reads it | One place to change, so the two can't disagree. |
@@ -55,6 +55,10 @@
 | D51 | CI: checkout without saved credentials; coverage gate `--cov-fail-under=85` on `core/`; window tests skip where there is no screen (Linux runners) | Least privilege; the coverage rule from SPEC §12 is enforced, not just measured. |
 | D52 | Lines starting with `#` are ignored in pasted text too, not only in `--file` | Found in M8: pasting a links file sent the note `no_captions` (11 characters, so shaped like a video ID) to YouTube. Still possible: a bare 11-character word on its own line counts as an ID. |
 | D53 | The dub's `language_code` keeps YouTube's code (e.g. `en-US`); `language` and the file name say `en` | Found in M8: the full code was lost. |
+| D54 | (Reverses D13) Google Translate is on by default, as the last English source; off with a remembered checkbox or `--no-google` | Atharva's decision: YouTube refused every translation, and English is the core feature. The captions are public and Google already serves the video. README and the checkbox say the text is sent to Google. |
+| D55 | Our own ~40-line Google client instead of `deep-translator`; the `[translate]` extra is gone | deep-translator: pip-audit finding PYSEC-2022-252 (account takeover, malicious release in 2022), no release since 2023, text in the address, no timeout. Ours: locked session, text in the body, no new dependency. Still an unofficial endpoint that may stop working. |
+| D56 | The setting is now `use_google_translate`; the old `use_google_translate_fallback` is ignored | Saved settings from before held `false` for the old key, which would have silently kept the new default off. |
+| D57 | Google gets whole ~30 s paragraphs, not single caption lines | More context, so better English, and fewer requests; the timestamps are those of the paragraphs. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

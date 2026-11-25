@@ -16,6 +16,7 @@ class ErrorKind(Enum):
     NETWORK = "network"
     PO_TOKEN = "po-token"  # noqa: S105 - the name of an error, not a secret
     EMPTY = "empty"
+    TRANSLATOR = "translator"
     UNCLEAR_LANGUAGE = "unclear-language"
     UNKNOWN = "unknown"
 
@@ -25,6 +26,10 @@ BLOCKED_MESSAGE = (
     "Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again."
 )
 NO_ENGLISH_MESSAGE = "English translation not available for this video."
+GOOGLE_REFUSED_MESSAGE = (
+    "Google Translate isn't answering right now, so there is no English version yet. "
+    "Run this again later: only the English version will be fetched."
+)
 ENGLISH_REFUSED_MESSAGE = (
     "YouTube is refusing translations right now, so there is no English version yet. "
     "Run this again in an hour or so: only the English version will be fetched."
@@ -41,6 +46,7 @@ _MESSAGES = {
     ErrorKind.NETWORK: "YouTube can't be reached. Check your internet connection and try again.",
     ErrorKind.PO_TOKEN: "YouTube didn't give out the captions of this video.",
     ErrorKind.EMPTY: "YouTube returned an empty transcript. Try again later.",
+    ErrorKind.TRANSLATOR: "Google Translate didn't answer.",
     ErrorKind.UNCLEAR_LANGUAGE: (
         "This video is dubbed and YouTube didn't say which language is the original. "
         "Try again later."

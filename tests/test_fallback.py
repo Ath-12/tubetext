@@ -158,3 +158,19 @@ def test_block_on_the_last_video_has_nothing_to_stop(tmp_path: Path) -> None:
     engine = ScriptedEngine({3, 4, 5})
     batch = process_batch(VIDEO_IDS, BatchOptions(tmp_path), services(engine), lambda _event: None)
     assert len(batch.results) == 6
+
+
+def test_google_refusal_pauses_google_for_the_batch(tmp_path: Path) -> None:
+    asked: list[str] = []
+
+    def refuse(_text: tuple[Segment, ...], _language: str) -> tuple[Segment, ...]:
+        asked.append("google")
+        raise FetchError(ErrorKind.TRANSLATOR, "HTTP 429")
+
+    engine = FakeEngine([make_track("hi", "Hindi", generated=True)])
+    services_ = Services(make_meta, (engine,), lambda: NOW, translator=refuse, wait=lambda *_: None)
+    batch = process_batch(VIDEO_IDS, BatchOptions(tmp_path), services_, lambda _event: None)
+    assert asked == ["google"]
+    assert [result.status for result in batch.results] == [Status.PARTIAL] * 6
+    assert batch.not_processed == ()
+    assert all("Google Translate isn't answering" in result.message for result in batch.results)

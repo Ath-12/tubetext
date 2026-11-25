@@ -88,7 +88,8 @@ def test_crash_becomes_a_plain_message(tmp_path: Path) -> None:
 
 def test_default_services_can_be_built_and_closed() -> None:
     real = default_services(Settings())
-    assert real.translator is None
+    assert real.translator is not None  # Google is on by default (D54)
+    assert default_services(Settings(use_google_translate=False)).translator is None
     assert real.engines[0].name == "youtube-transcript-api"
     assert real.now().tzinfo is not None
     real.close()

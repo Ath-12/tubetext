@@ -19,7 +19,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-translate = ["deep-translator>=1.11"]
 dev = [
     "build>=1.2",
     "mypy>=1.11",
@@ -71,5 +70,5 @@ markers = ["network: talks to the real YouTube; run only when asked"]
 
 [[tool.mypy.overrides]]
 # These libraries ship without type hints.
-module = ["yt_dlp.*", "deep_translator.*"]
+module = ["yt_dlp.*"]
 ignore_missing_imports = true

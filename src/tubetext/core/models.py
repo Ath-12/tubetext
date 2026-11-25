@@ -86,6 +86,7 @@ class Result:
     blocked: bool = False
     used_network: bool = True
     english_refused: bool = False
+    google_refused: bool = False
 
 
 @dataclass(frozen=True)

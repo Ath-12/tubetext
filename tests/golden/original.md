@@ -11,6 +11,7 @@ language_code: "hi"
 language_name: "Hindi"
 transcript_source: "auto-generated"
 translated_from: null
+translated_by: null
 companion_file: "How Transformers Work [dQw4w9WgXcQ].en.md"
 fetched_at: "2026-11-25T14:03:00+05:30"
 tool: "tubetext 0.1.0"

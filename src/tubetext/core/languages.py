@@ -1,8 +1,6 @@
 """Choose caption tracks and handle translation."""
 
-import importlib
 import logging
-import os
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
@@ -12,10 +10,9 @@ from tubetext.core.models import Segment, SegmentLoader, Source, Track, Transcri
 
 _log = logging.getLogger("tubetext.languages")
 ENGLISH_NAME = "English"
-MAX_CHUNK = 4500
-CHUNK_PAUSE_SECONDS = 1.0
 
-Translator = Callable[[tuple[Segment, ...]], tuple[Segment, ...]]
+# (original segments, original language) -> English segments; raises FetchError
+Translator = Callable[[tuple[Segment, ...], str], tuple[Segment, ...]]
 TrackLoader = Callable[[], tuple[Track, ...]]
 _T = TypeVar("_T")
 
@@ -67,6 +64,7 @@ class EnglishResult:
 
     transcript: Transcript | None
     refused: bool = False
+    google_refused: bool = False
 
 
 def get_english(
@@ -75,14 +73,15 @@ def get_english(
     track_loaders: Iterable[TrackLoader],
     translator: Translator | None,
     use_youtube: bool = True,
+    use_google: bool = True,
 ) -> EnglishResult:
     """Find an English version of a non-English original (SPEC 6.3).
 
     Order: human-made English, YouTube's translation, YouTube's English auto-dub,
-    then the optional Google translator. Each loader gives one engine's tracks.
-    With ``use_youtube`` off, or once YouTube refuses, no translation is asked for.
-    A blocked normal caption request raises FetchError; any other failure moves
-    on to the next possibility.
+    then Google Translate (unless turned off). Each loader gives one engine's tracks.
+    With ``use_youtube`` off, or once YouTube refuses, YouTube is not asked to
+    translate; with ``use_google`` off, Google isn't either. A blocked normal caption
+    request raises FetchError; any other failure moves on to the next possibility.
     """
     refused = False
     listed: list[tuple[Track, ...]] = []
@@ -121,11 +120,19 @@ def get_english(
                 original.language_name,
             )
             return EnglishResult(dubbed, refused)
-    if translator is not None:
-        text = _attempt(lambda: translator(load_segments()))
-        if text:
-            return EnglishResult(_translated(original, Source.MACHINE_TRANSLATED, text), refused)
-    return EnglishResult(None, refused)
+    if translator is None or not use_google:
+        return EnglishResult(None, refused)
+    source = _attempt(load_segments)  # from YouTube: a block here is a real block
+    if not source:
+        return EnglishResult(None, refused)
+    try:
+        text = translator(source, original.language)
+    except FetchError:
+        _log.warning("Google Translate failed", exc_info=True)
+        return EnglishResult(None, refused, google_refused=True)
+    if not text:
+        return EnglishResult(None, refused)
+    return EnglishResult(_translated(original, Source.MACHINE_TRANSLATED, text), refused)
 
 
 def english_dub(tracks: Sequence[Track], original: Track) -> Track | None:
@@ -138,30 +145,6 @@ def english_dub(tracks: Sequence[Track], original: Track) -> Track | None:
         return None
     dubs = [track for track in tracks if track.is_generated and is_english(track.language)]
     return dubs[0] if dubs else None
-
-
-def google_translator(wait: Callable[[float], object]) -> Translator | None:
-    """Return the optional Google translator, or None if it isn't installed.
-
-    Only used when the user turned it on. It sends the captions to Google.
-    """
-    os.environ["NETRC"] = os.devnull  # deep-translator's requests must not read .netrc
-    try:
-        module = importlib.import_module("deep_translator")
-    except ImportError:
-        _log.warning("the translate extra is not installed")
-        return None
-    service = module.GoogleTranslator(source="auto", target="en", proxies={"http": "", "https": ""})
-
-    def translate(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
-        result: list[Segment] = []
-        for position, chunk in enumerate(_chunks(segments)):
-            if position:
-                wait(CHUNK_PAUSE_SECONDS)
-            result += _translate_chunk(service.translate, chunk)
-        return tuple(result)
-
-    return translate
 
 
 def _find_language(tracks: Sequence[Track], code: str) -> Track | None:
@@ -193,32 +176,3 @@ def _attempt(action: Callable[[], _T]) -> _T | None:
             raise
         _log.warning("no English from this source", exc_info=True)
         return None
-
-
-def _translate_chunk(translate: Callable[[str], object], chunk: Sequence[Segment]) -> list[Segment]:
-    """Translate one chunk, one line per segment, so the timestamps still fit."""
-    try:
-        answer = translate("\n".join(segment.text for segment in chunk))
-    except Exception as error:
-        # "from None": the library's error text contains the captions, which must not be logged.
-        raise FetchError(ErrorKind.UNKNOWN, f"Google: {type(error).__name__}") from None
-    lines = answer.split("\n") if isinstance(answer, str) else []
-    if len(lines) != len(chunk):
-        raise FetchError(ErrorKind.UNKNOWN, "Google changed the number of lines")
-    return [Segment(segment.start, line) for segment, line in zip(chunk, lines, strict=True)]
-
-
-def _chunks(segments: Sequence[Segment]) -> list[list[Segment]]:
-    """Split into chunks of at most MAX_CHUNK characters; each segment on one line."""
-    chunks: list[list[Segment]] = []
-    size = 0
-    for segment in segments:
-        text = " ".join(segment.text.split())[: MAX_CHUNK - 1]
-        if not text:
-            continue
-        if not chunks or size + len(text) + 1 > MAX_CHUNK:
-            chunks.append([])
-            size = 0
-        chunks[-1].append(Segment(segment.start, text))
-        size += len(text) + 1
-    return chunks

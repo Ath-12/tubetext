@@ -405,3 +405,26 @@ def test_other_theme_errors_are_not_hidden(
     monkeypatch.setattr(look.sv_ttk, "set_theme", broken)
     with pytest.raises(tk.TclError):
         look.apply_theme(main_window, "light")
+
+
+def test_google_checkbox_is_remembered(make_app: Callable[..., App], tmp_path: Path) -> None:
+    app = make_app()
+    assert app.use_google.get() is True
+    checkbox_texts = [str(child.cget("text")) for child in _all_children(app.root)]
+    assert gui.GOOGLE_OPTION in checkbox_texts
+    assert "sends the captions to Google" in gui.GOOGLE_OPTION
+    app.use_google.set(False)
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    saved, _notice = load_settings(tmp_path / "config.json")
+    assert saved.use_google_translate is False
+
+
+def _all_children(widget: tk.Misc) -> list[tk.Misc]:
+    found = []
+    for child in widget.winfo_children():
+        if "text" in child.keys():  # noqa: SIM118 - a Tk widget, not a dict
+            found.append(child)
+        found += _all_children(child)
+    return found

@@ -1,10 +1,7 @@
 """Tests for languages."""
 
-import sys
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,10 +9,8 @@ import pytest
 from tests.conftest import ID, NOW, FakeEngine, make_meta, make_track, segments
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.languages import (
-    MAX_CHUNK,
     choose_original,
     english_dub,
-    google_translator,
     is_english,
 )
 from tubetext.core.models import Result, Segment, Status, Track
@@ -156,7 +151,7 @@ def test_refused_translation_is_reported(tmp_path: Path) -> None:
 
 def test_refused_translation_then_google(tmp_path: Path) -> None:
     track = make_track("hi", "Hindi", generated=True, english=ErrorKind.BLOCKED)
-    result = run(tmp_path, FakeEngine([track]), translator=lambda _text: segments("G"))
+    result = run(tmp_path, FakeEngine([track]), translator=lambda _text, _language: segments("G"))
     assert result.status is Status.SAVED
     assert result.english_refused
     assert 'transcript_source: "machine-translated"' in result.files[1].read_text("utf-8")
@@ -172,7 +167,7 @@ def test_english_dub_after_a_refused_translation(tmp_path: Path) -> None:
         tmp_path,
         FakeEngine([DUB, hindi]),
         metadata=lambda _video_id: services_meta,
-        translator=lambda _text: segments("Google should not be needed"),
+        translator=lambda _text, _language: segments("Google should not be needed"),
     )
     assert result.status is Status.SAVED
     assert result.english_refused
@@ -248,65 +243,55 @@ def test_second_engine_failing_is_not_fatal(tmp_path: Path) -> None:
 
 def test_google_is_the_last_choice(tmp_path: Path) -> None:
     result = run(
-        tmp_path, FakeEngine([HINDI_MANUAL]), translator=lambda _text: segments("Google English")
+        tmp_path,
+        FakeEngine([HINDI_MANUAL]),
+        translator=lambda _text, _language: segments("Google English"),
     )
     english = result.files[1].read_text("utf-8")
     assert 'transcript_source: "machine-translated"' in english
     assert "Google English" in english
 
 
-def install_google(
-    monkeypatch: pytest.MonkeyPatch, answer: Callable[[str], Any]
-) -> list[dict[str, Any]]:
-    created: list[dict[str, Any]] = []
+def test_google_gets_the_original_language(tmp_path: Path) -> None:
+    seen: list[str] = []
 
-    class FakeGoogle:
-        def __init__(self, **kwargs: Any) -> None:
-            created.append(kwargs)
+    def translate(text: tuple[Segment, ...], language: str) -> tuple[Segment, ...]:
+        seen.append(language)
+        return segments("English")
 
-        def translate(self, text: str) -> Any:
-            assert len(text) <= MAX_CHUNK
-            return answer(text)
-
-    monkeypatch.setitem(
-        sys.modules, "deep_translator", SimpleNamespace(GoogleTranslator=FakeGoogle)
-    )
-    return created
+    result = run(tmp_path, FakeEngine([HINDI_MANUAL]), translator=translate)
+    english = result.files[1].read_text("utf-8")
+    assert seen == ["hi"]
+    assert 'translated_by: "google"' in english
+    assert "translated by Google Translate from Hindi" in english
 
 
-def test_google_translates_in_chunks_and_keeps_times(monkeypatch: pytest.MonkeyPatch) -> None:
-    created = install_google(monkeypatch, str.upper)
-    waits: list[float] = []
-    translate = google_translator(waits.append)
-    assert translate is not None
-    source = (*(Segment(float(i), "word " * 100) for i in range(30)), Segment(99.0, " \n "))
-    result = translate(source)
-    assert [segment.start for segment in result] == [float(i) for i in range(30)]
-    assert result[0].text.startswith("WORD WORD")
-    assert waits  # more than one chunk, with a pause between them
-    assert created == [{"source": "auto", "target": "en", "proxies": {"http": "", "https": ""}}]
+def test_google_refusal_is_reported_and_not_an_ip_block(tmp_path: Path) -> None:
+    def refuse(_text: tuple[Segment, ...], _language: str) -> tuple[Segment, ...]:
+        raise FetchError(ErrorKind.TRANSLATOR, "HTTP 429")
+
+    result = run(tmp_path, FakeEngine([HINDI_MANUAL]), translator=refuse)
+    assert result.status is Status.PARTIAL
+    assert result.google_refused
+    assert not result.blocked
+    assert "Google Translate isn't answering" in result.message
+    assert languages(result) == ["hi.md"]
 
 
-@pytest.mark.parametrize("answer", ["one line only", None])
-def test_google_answer_that_does_not_fit(monkeypatch: pytest.MonkeyPatch, answer: Any) -> None:
-    install_google(monkeypatch, lambda _text: answer)
-    translate = google_translator(lambda _seconds: None)
-    assert translate is not None
-    with pytest.raises(FetchError):
-        translate(segments("a", "b"))
+def test_google_switched_off_is_not_asked(tmp_path: Path) -> None:
+    def never(_text: tuple[Segment, ...], _language: str) -> tuple[Segment, ...]:
+        raise AssertionError("Google was asked")
+
+    result = run(tmp_path, FakeEngine([HINDI_MANUAL]))
+    assert result.message == "English translation not available for this video."
+    services = Services(make_meta, (FakeEngine([HINDI_MANUAL]),), lambda: NOW, translator=never)
+    options = replace(BatchOptions(tmp_path / "off"), use_google_translation=False)
+    assert process_video(ID, options, services).status is Status.PARTIAL
 
 
-def test_google_errors_are_wrapped(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(_text: str) -> str:
-        raise RuntimeError("no")
-
-    install_google(monkeypatch, fail)
-    translate = google_translator(lambda _seconds: None)
-    assert translate is not None
-    with pytest.raises(FetchError):
-        translate(segments("a"))
-
-
-def test_google_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "deep_translator", None)
-    assert google_translator(lambda _seconds: None) is None
+def test_blocked_original_download_for_google_is_a_real_block(tmp_path: Path) -> None:
+    """Rerun with the original saved: its text comes from YouTube just for Google."""
+    run(tmp_path, FakeEngine([HINDI_MANUAL]), save_english=False)
+    blocked = make_track("hi", "Hindi", error=ErrorKind.BLOCKED)
+    result = run(tmp_path, FakeEngine([blocked]), translator=lambda _t, _l: segments("never"))
+    assert result.blocked

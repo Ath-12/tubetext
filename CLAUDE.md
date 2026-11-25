@@ -26,7 +26,7 @@ If two files conflict: SECURITY.md > SPEC.md > TASKS.md > README.md. Log the con
 
 ## Stack (fixed — see DECISIONS.md)
 - Python package, `src/` layout, `pyproject.toml` (hatchling build backend).
-- Runtime deps (only these): `youtube-transcript-api`, `yt-dlp`, `platformdirs`, `sv-ttk` (window theme, D46). Optional extra `[translate]`: `deep-translator`.
+- Runtime deps (only these): `youtube-transcript-api`, `yt-dlp`, `platformdirs`, `sv-ttk` (window theme, D46). No optional extras: Google Translate is our own small client (D55).
 - GUI: `tkinter` + `ttk` (standard library) with the `sv-ttk` Windows 11 theme. No web server. No Electron. No PyQt.
 - Dev deps: `pytest`, `pytest-cov`, `ruff`, `mypy`, `pip-audit`, `build`.
 - Adding any other dependency requires a written reason in DECISIONS.md.

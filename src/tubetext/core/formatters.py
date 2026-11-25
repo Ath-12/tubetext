@@ -221,6 +221,7 @@ def _front_matter(document: Document) -> str:
         ("language_name", single_line(transcript.language_name)),
         ("transcript_source", transcript.source.value),
         ("translated_from", transcript.translated_from),
+        ("translated_by", _translated_by(transcript)),
         ("companion_file", document.companion),
         ("fetched_at", document.fetched_at.isoformat(timespec="seconds")),
         ("tool", TOOL),
@@ -260,6 +261,15 @@ def _original_name(transcript: Transcript) -> str:
     return single_line(transcript.translated_from_name or transcript.translated_from or UNKNOWN)
 
 
+def _translated_by(transcript: Transcript) -> str | None:
+    """Who made the English text: "youtube", "google", or None for an original."""
+    if transcript.source is Source.MACHINE_TRANSLATED:
+        return "google"
+    if transcript.source in {Source.YOUTUBE_TRANSLATED, Source.AUTO_DUBBED}:
+        return "youtube"
+    return None
+
+
 def _what_this_is(transcript: Transcript) -> str:
     """Say in one sentence what a translated file is."""
     original = _original_name(transcript)
@@ -280,6 +290,8 @@ def _language_label(transcript: Transcript) -> str:
         Source.AUTO_DUBBED: (
             f"captions of YouTube's auto-dub, translated from {_original_name(transcript)}"
         ),
-        Source.MACHINE_TRANSLATED: f"translated by Google from {_original_name(transcript)}",
+        Source.MACHINE_TRANSLATED: (
+            f"translated by Google Translate from {_original_name(transcript)}"
+        ),
     }
     return f"{single_line(transcript.language_name)} ({notes[transcript.source]})"

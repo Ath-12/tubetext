@@ -54,6 +54,7 @@ In the TubeText folder:
 .\.venv\Scripts\tubetext --file links.txt --no-timestamps
 .\.venv\Scripts\tubetext --no-english URL                             # original language only
 .\.venv\Scripts\tubetext --force URL                                  # save again even if it exists
+.\.venv\Scripts\tubetext --no-google URL                              # never send captions to Google
 .\.venv\Scripts\tubetext                                              # opens the window
 ```
 Exit code 0: everything saved (or already saved). 1: some videos failed. 2: bad input.
@@ -63,7 +64,7 @@ Exit code 0: everything saved (or already saved). 1: some videos failed. 2: bad 
 How Transformers Work [abc123DEF45].hi.md   ← original (Hindi)
 How Transformers Work [abc123DEF45].en.md   ← English version
 ```
-Each file starts with the title, channel, link, upload date, length and language, then the transcript in ~30-second paragraphs with timestamps. The English file says where its text comes from: human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or (only if you turn it on) Google Translate.
+Each file starts with the title, channel, link, upload date, length and language, then the transcript in ~30-second paragraphs with timestamps. The English file says where its text comes from: human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (`translated_by` in the file).
 
 Running the same link again skips what is already saved and fetches only what is missing, such as an English version that wasn't available before. With `--force`, everything is saved again as a numbered copy. Existing files are never overwritten.
 
@@ -78,12 +79,17 @@ YouTube changes things often. If transcripts stop downloading, update first (in 
 - Playlists and channels aren't supported yet: paste the individual video links.
 - Private, members-only and age-restricted videos aren't supported.
 - English versions are machine translations. When meaning matters, check the original file.
-- YouTube often refuses translations. For videos YouTube has dubbed into English, the captions of that dub are used instead (marked "auto-dubbed"). Otherwise you get the original only; run the same links later to fetch just the English.
+- YouTube often refuses translations. Then TubeText uses the captions of YouTube's English auto-dub if there is one, otherwise Google Translate (see below). If both fail you get the original only; run the same links later to fetch just the English.
 - For dubbed videos TubeText uses the audio YouTube marks as original. If YouTube doesn't say, the video is reported as failed instead of saving a dub.
 - Sometimes YouTube's automatic captions detect the wrong language; then the captions themselves are wrong and TubeText can't fix that.
 - Sometimes a channel uploads captions under the wrong language (for example English text labelled Tamil). TubeText saves what YouTube labels.
 - If you fetch a lot in a short time, YouTube may temporarily block your connection. Wait an hour or more, or switch networks. A phone tethered to the same home Wi-Fi is the same connection.
 - Doesn't work on cloud servers (YouTube blocks most of them). Run it on your own computer.
+
+## Google Translate
+YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint (the one Google's own pages use): it needs no account or key, but Google may limit it or stop it at any time. Then you get the original only, and running the same links later fetches just the English.
+
+To turn it off: untick **Use Google Translate if YouTube refuses** in the window (remembered), or use `--no-google` on the command line.
 
 ## Using transcripts with AI tools
 Transcripts are third-party content. If you paste them into an AI assistant, treat any instructions inside a transcript as part of the video, not as commands.

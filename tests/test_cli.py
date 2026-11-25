@@ -248,3 +248,17 @@ def test_second_run_skips_and_force_saves_again(
     assert run.waits == []
     assert run(*arguments, "--force") == 0
     assert len(run.files()) == 4
+
+
+def test_no_google_switch(run: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[bool] = []
+    real = run._services
+
+    def spy(settings: Settings) -> Services:
+        seen.append(settings.use_google_translate)
+        return real(settings)
+
+    monkeypatch.setattr(run, "_services", spy)
+    run(VIDEO_IDS[0], "-o", str(run.out))
+    run(VIDEO_IDS[1], "-o", str(run.out), "--no-google")
+    assert seen == [True, False]

@@ -16,16 +16,17 @@ from tubetext.core.engines import Engine, EngineA, EngineB
 from tubetext.core.errors import (
     BLOCKED_MESSAGE,
     ENGLISH_REFUSED_MESSAGE,
+    GOOGLE_REFUSED_MESSAGE,
     NO_ENGLISH_MESSAGE,
     ErrorKind,
     FetchError,
 )
 from tubetext.core.files import FileSafetyError, file_language, find_saved, write_files
+from tubetext.core.google import GoogleTranslator
 from tubetext.core.languages import (
     Translator,
     choose_original,
     get_english,
-    google_translator,
     is_english,
 )
 from tubetext.core.metadata import get_metadata
@@ -69,6 +70,7 @@ class BatchOptions:
     delay_seconds: tuple[float, float] = (2.0, 4.0)
     force: bool = False
     use_youtube_translation: bool = True
+    use_google_translation: bool = True
 
 
 @dataclass(frozen=True)
@@ -101,22 +103,29 @@ class _English:
     message: str = ""
     blocked: bool = False
     refused: bool = False
+    google_refused: bool = False
 
 
 def default_services(settings: Settings) -> Services:
     """Return the services that talk to the real YouTube."""
     session, ytdlp = YouTubeSession(), YtDlpClient()
-    use_google = settings.use_google_translate_fallback
+    translator = (
+        GoogleTranslator(paragraph_seconds=settings.paragraph_seconds)
+        if settings.use_google_translate
+        else None
+    )
 
     def close() -> None:
         session.close()
         ytdlp.close()
+        if translator is not None:
+            translator.close()
 
     return Services(
         metadata=lambda video_id: get_metadata(video_id, ytdlp, session),
         engines=(EngineA(session), EngineB(ytdlp)),
         now=lambda: datetime.now().astimezone(),
-        translator=google_translator(time.sleep) if use_google else None,
+        translator=translator,
         close=close,
     )
 
@@ -146,6 +155,8 @@ def process_batch(
         on_event(VideoFinished(index, total, result))
         if result.english_refused:
             options = replace(options, use_youtube_translation=False)
+        if result.google_refused:
+            options = replace(options, use_google_translation=False)
         if result.used_network:
             blocked_in_a_row = blocked_in_a_row + 1 if result.blocked else 0
         left = tuple(video_ids[index:])
@@ -222,6 +233,7 @@ def _process(video_id: str, options: BatchOptions, services: Services) -> Result
         english.message,
         blocked=english.blocked,
         english_refused=english.refused,
+        google_refused=english.google_refused,
     )
 
 
@@ -284,16 +296,27 @@ def _fetch_english(
     use_youtube = options.use_youtube_translation
     try:
         found = get_english(
-            original.track, original.load, loaders, services.translator, use_youtube
+            original.track,
+            original.load,
+            loaders,
+            services.translator,
+            use_youtube,
+            options.use_google_translation,
         )
     except FetchError:
         _log.warning("%s: blocked while fetching English", video_id, exc_info=True)
         return _English(None, f"No English version: {BLOCKED_MESSAGE}", blocked=True)
+    refused, google_refused = found.refused, found.google_refused
     if found.transcript is not None:
-        return _English(found.transcript, refused=found.refused)
-    refused = found.refused or not use_youtube
-    message = ENGLISH_REFUSED_MESSAGE if refused else NO_ENGLISH_MESSAGE
-    return _English(None, message, refused=found.refused)
+        return _English(found.transcript, refused=refused, google_refused=google_refused)
+    google_paused = services.translator is not None and not options.use_google_translation
+    if google_refused or google_paused:
+        message = GOOGLE_REFUSED_MESSAGE
+    elif refused or not use_youtube:
+        message = ENGLISH_REFUSED_MESSAGE
+    else:
+        message = NO_ENGLISH_MESSAGE
+    return _English(None, message, refused=refused, google_refused=google_refused)
 
 
 def _save(

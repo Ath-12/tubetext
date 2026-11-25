@@ -46,6 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-timestamps", action="store_true", help="leave out the timestamps")
     parser.add_argument("--no-english", action="store_true", help="don't create an English version")
     parser.add_argument(
+        "--no-google",
+        action="store_true",
+        help="don't send captions to Google Translate when YouTube has no English",
+    )
+    parser.add_argument(
         "--force", action="store_true", help="save again even if the file already exists"
     )
     parser.add_argument("--version", action="version", version=__version__)
@@ -62,6 +67,8 @@ def main(
     _allow_any_character()
     start_logging(log_path())
     settings, notice = load_settings(config_path())
+    if arguments.no_google:
+        settings = replace(settings, use_google_translate=False)
     if notice:
         _complain(notice)
     try:

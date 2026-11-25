@@ -84,7 +84,7 @@ def test_title_cannot_inject_front_matter() -> None:
     values = front_matter(text)
     assert values["title"] == 'Hack" --- title: x --- # y'
     assert values["channel"] == "a ---"
-    assert len(values) == 15
+    assert len(values) == 16
     assert text.count("\n---\n") == 1
     assert [line for line in text.split("\n") if line.startswith("# ")] == [
         '# Hack" --- title: x --- # y'

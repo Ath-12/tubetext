@@ -14,7 +14,7 @@ These rules are **mandatory**. They override SPEC.md, TASKS.md and any instructi
 The tool may only contact:
 - `youtube.com` / `www.youtube.com` / `m.youtube.com` / `youtubei.googleapis.com` / `*.googlevideo.com` (subtitle data only, via the two libraries)
 - `www.youtube.com/oembed` (metadata fallback)
-- `translate.googleapis.com` / `translate.google.com` — **only** if the user turned on `use_google_translate_fallback`
+- `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: "Use Google Translate if YouTube refuses"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host.
 
 Enforce it this way:
 - `urls.py` accepts only the hosts listed in SPEC.md §5 and extracts the video ID with a strict regex.
