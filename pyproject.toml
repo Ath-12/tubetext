@@ -56,7 +56,7 @@ src = ["src", "tests"]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN", "D1", "S", "T20"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "D1"]
+"tests/**" = ["S101", "D1", "ANN401"]
 "src/tubetext/cli.py" = ["T20"]
 
 [tool.mypy]
@@ -67,3 +67,8 @@ strict = true
 testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = ["network: talks to the real YouTube; run only when asked"]
+
+[[tool.mypy.overrides]]
+# These libraries ship without type hints.
+module = ["yt_dlp.*", "deep_translator.*"]
+ignore_missing_imports = true

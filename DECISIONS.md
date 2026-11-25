@@ -28,6 +28,10 @@
 | D24 | Front matter: no comments, `null` unquoted | The SPEC example contradicted its own quoting rule. |
 | D25 | README is Windows-only and does not say `pip install tubetext` yet | Untested elsewhere, and the PyPI name isn't ours yet, so someone else could register it. |
 | D26 | Every `git push` by Claude Code asks for approval; `git config` stays denied | Atharva's decision, 2026-11-26. |
+| D27 | Extra core modules: `network.py` (our HTTP session with a host allowlist) and `ytdlp.py` (the only place that uses yt-dlp) | Keeps each security rule in one place that tests can check. |
+| D28 | `requests` is used directly | Already installed by `youtube-transcript-api`, which needs our own session for the 20 s timeout and host checks. Nothing new is installed. |
+| D29 | No auto-generated track: the audio language YouTube reports decides, then the first manual track | Neither library says which track is the default. |
+| D30 | `[text](link)` and `![image](link)` in captions, titles and channel names are escaped too | An image link could load a tracker when the file is opened. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

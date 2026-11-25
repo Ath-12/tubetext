@@ -1,0 +1,180 @@
+"""Tests for engines, errors and the network session."""
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import requests
+from youtube_transcript_api import (
+    AgeRestricted,
+    IpBlocked,
+    NotTranslatable,
+    PoTokenRequired,
+    RequestBlocked,
+    TranscriptsDisabled,
+    VideoUnavailable,
+    VideoUnplayable,
+)
+
+from tests.conftest import ID
+from tubetext.core.engines import EngineA
+from tubetext.core.errors import ErrorKind, FetchError, classify_text
+from tubetext.core.network import TIMEOUT_SECONDS, YouTubeSession, check_url
+
+
+class FakeTranscript:
+    """Stands in for a youtube-transcript-api track."""
+
+    def __init__(self, language: str, generated: bool, answer: Any, to: tuple[str, ...]) -> None:
+        self.language_code = language
+        self.language = "Hindi (auto-generated)"
+        self.is_generated = generated
+        self.answer = answer
+        self.translation_languages = [SimpleNamespace(language_code=code) for code in to]
+
+    def fetch(self) -> Any:
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return [SimpleNamespace(start=1.5, text=text) for text in self.answer]
+
+    def translate(self, code: str) -> "FakeTranscript":
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return FakeTranscript(code, True, ["hello"], ())
+
+
+def engine(monkeypatch: pytest.MonkeyPatch, answer: Any) -> EngineA:
+    result = EngineA(requests.Session())
+
+    def fake_list(_video_id: str) -> Any:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(result._api, "list", fake_list)
+    return result
+
+
+def test_tracks(monkeypatch: pytest.MonkeyPatch) -> None:
+    fakes = [
+        FakeTranscript("hi", True, ["a", "b"], ("fr", "en")),
+        FakeTranscript("hi", False, [], ()),
+    ]
+    auto, manual = engine(monkeypatch, fakes).list_tracks(ID)
+    assert (auto.language, auto.language_name, auto.is_generated) == ("hi", "Hindi", True)
+    assert [segment.text for segment in auto.fetch()] == ["a", "b"]
+    assert auto.fetch_english is not None
+    assert auto.fetch_english()[0].text == "hello"
+    assert manual.fetch_english is None
+    with pytest.raises(FetchError) as error:
+        manual.fetch()
+    assert error.value.kind is ErrorKind.EMPTY
+
+
+ERRORS: list[tuple[Exception, ErrorKind]] = [
+    (VideoUnavailable(ID), ErrorKind.UNAVAILABLE),
+    (VideoUnplayable(ID, "This video is private", []), ErrorKind.PRIVATE),
+    (VideoUnplayable(ID, "Join this channel to get access", []), ErrorKind.MEMBERS_ONLY),
+    (VideoUnplayable(ID, "This live event will begin in 2 hours.", []), ErrorKind.LIVE),
+    (VideoUnplayable(ID, "Something new", []), ErrorKind.UNKNOWN),
+    (AgeRestricted(ID), ErrorKind.AGE_RESTRICTED),
+    (TranscriptsDisabled(ID), ErrorKind.NO_CAPTIONS),
+    (RequestBlocked(ID), ErrorKind.BLOCKED),
+    (IpBlocked(ID), ErrorKind.BLOCKED),
+    (PoTokenRequired(ID), ErrorKind.PO_TOKEN),
+    (NotTranslatable(ID), ErrorKind.UNKNOWN),
+    (requests.ConnectionError("down"), ErrorKind.NETWORK),
+    (requests.Timeout("slow"), ErrorKind.NETWORK),
+    (FetchError(ErrorKind.BLOCKED), ErrorKind.BLOCKED),
+    (KeyError("new YouTube format"), ErrorKind.UNKNOWN),
+]
+
+
+@pytest.mark.parametrize(("raised", "kind"), ERRORS)
+def test_list_errors(monkeypatch: pytest.MonkeyPatch, raised: Exception, kind: ErrorKind) -> None:
+    with pytest.raises(FetchError) as error:
+        engine(monkeypatch, raised).list_tracks(ID)
+    assert error.value.kind is kind
+
+
+def test_fetch_and_translate_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    fakes = [FakeTranscript("hi", True, IpBlocked(ID), ("en",))]
+    (track,) = engine(monkeypatch, fakes).list_tracks(ID)
+    assert track.fetch_english is not None
+    for action in (track.fetch, track.fetch_english):
+        with pytest.raises(FetchError) as error:
+            action()
+        assert error.value.kind is ErrorKind.BLOCKED
+
+
+def test_no_tracks_means_no_captions(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(FetchError) as error:
+        engine(monkeypatch, []).list_tracks(ID)
+    assert error.value.message == "This video has no captions."
+
+
+@pytest.mark.parametrize("kind", list(ErrorKind))
+def test_every_error_has_a_plain_message(kind: ErrorKind) -> None:
+    message = FetchError(kind, "xyzzy").message
+    assert message.endswith(".")
+    assert "xyzzy" not in message
+
+
+def test_only_some_errors_fall_back() -> None:
+    kinds = {kind for kind in ErrorKind if FetchError(kind).can_fall_back}
+    assert kinds == {ErrorKind.PO_TOKEN, ErrorKind.EMPTY, ErrorKind.UNKNOWN}
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("Sign in to confirm you’re not a bot", ErrorKind.BLOCKED),
+        ("HTTP Error 429: Too Many Requests", ErrorKind.BLOCKED),
+        ("Sign in to confirm your age", ErrorKind.AGE_RESTRICTED),
+        ("Premieres in 3 hours", ErrorKind.LIVE),
+        ("Video unavailable", ErrorKind.UNAVAILABLE),
+        ("[Errno 11001] getaddrinfo failed", ErrorKind.NETWORK),
+        ("odd", ErrorKind.UNKNOWN),
+    ],
+)
+def test_classify_text(text: str, kind: ErrorKind) -> None:
+    assert classify_text(text) is kind
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.com/",
+        "http://www.youtube.com/",
+        "https://www.youtube.com.evil.com/",
+        "https://a@www.youtube.com/",
+        "https://consent.youtube.com/",
+        "",
+    ],
+)
+def test_session_refuses_other_addresses(url: str) -> None:
+    with pytest.raises(FetchError):
+        check_url(url)
+
+
+def test_google_block_page_counts_as_blocked() -> None:
+    with pytest.raises(FetchError) as error:
+        check_url("https://www.google.com/sorry/index?continue=x")
+    assert error.value.kind is ErrorKind.BLOCKED
+
+
+def test_session_checks_and_adds_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[Any] = []
+
+    def fake_send(_self: Any, request: Any, **kwargs: Any) -> requests.Response:
+        seen.append((request.url, kwargs["timeout"]))
+        return requests.Response()
+
+    monkeypatch.setattr(requests.Session, "send", fake_send)
+    session = YouTubeSession()
+    assert session.trust_env is False
+    session.get("https://www.youtube.com/watch")
+    assert seen == [("https://www.youtube.com/watch", TIMEOUT_SECONDS)]
+    with pytest.raises(FetchError):
+        session.get("https://evil.com/")
+    assert len(seen) == 1

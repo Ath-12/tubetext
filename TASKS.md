@@ -33,12 +33,12 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** all pass; nothing outside the temp test folder is created.
 
 ## M2 — Engine A + metadata + formatters (single English video)
-- [ ] `models.py` dataclasses
-- [ ] `metadata.py` (yt-dlp info → oEmbed fallback → ID-only)
-- [ ] `engines.py` engine A
-- [ ] `formatters.py` Markdown + Text exactly per SPEC §7.2–7.3, paragraphs of ~30 s, timestamps on/off, escaping per SECURITY S5
-- [ ] `pipeline.process_batch()` for one video, emitting progress events (dataclass events, not prints)
-- [ ] `cli.py` minimal: `tubetext URL -o DIR -f md|txt`
+- [x] `models.py` dataclasses
+- [x] `metadata.py` (yt-dlp info → oEmbed fallback → ID-only)
+- [x] `engines.py` engine A
+- [x] `formatters.py` Markdown + Text exactly per SPEC §7.2–7.3, paragraphs of ~30 s, timestamps on/off, escaping per SECURITY S5
+- [x] `pipeline.process_batch()` for one video, emitting progress events (dataclass events, not prints)
+- [x] `cli.py` minimal: `tubetext URL -o DIR -f md|txt`
 **Check:** golden-file tests for both formats from a fixed fake transcript; a title like `Hack"\n---\ntitle: x` produces valid front matter.
 
 ## M3 — Languages and translation
