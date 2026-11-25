@@ -88,9 +88,9 @@ If that file is missing, build everything with mocks and leave network tests ski
 ---
 
 ## M9 — Hand-off on GitHub
-- [ ] All checks green, everything pushed to `dev`
-- [ ] Write the PR title and description into `PR_v0.1.0.md` (gitignored). Atharva opens the PR.
-- [ ] v2 backlog in this file is up to date (no GitHub issues)
+- [x] All checks green, everything pushed to `dev`
+- [x] Write the PR title and description into `PR_v0.1.0.md` (gitignored). Atharva opens the PR.
+- [x] v2 backlog in this file is up to date (no GitHub issues)
 **Check:** Atharva can open the PR by copying `PR_v0.1.0.md`.
 
 ---
@@ -132,8 +132,8 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Tested offline:** 495 unit tests (99.8 % coverage of `core/`), ruff, mypy (as Windows and as Linux), pip-audit, the window in demo mode with screenshots in light and dark.
 
 **Couldn't test:**
-- YouTube's own translation: refused every time (about 10 requests over the day, two networks). Only the dub and the "no English" paths have worked for real.
-- The Google fallback (`[translate]` extra) against the real Google service.
+- YouTube's own translation: refused every time (about 10 requests over the day, two networks). Only the dub, Google and "no English" paths have worked for real.
+- Google Translate beyond one run: it worked once (second Hindi video, 21.5 s for the whole video, 55 of 55 paragraphs, correct labels). It is an unofficial endpoint; its limits are unknown.
 - Engine B as a fallback in a real run: engine A never failed, so B was only measured on its own.
 - A video with no captions at all, a private, members-only, age-restricted or live video, against the real site (unit tests only).
 - Videos longer than 30 minutes and titles with emoji against the real site (unit tests only).
@@ -155,3 +155,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 2026-11-26 · M7 done: 53 security tests, CI and Dependabot files, coverage gate 85 % (core at 99.8 %), pip-audit clean · CI itself has not run yet: it runs on the pull request or when started by hand · next: M8
 - 2026-11-26 · M8 done: real tests passed without a block; found and fixed two bugs (pasted notes read as links; the dub's language code) · next: M9 (Atharva opens the PR)
 - 2026-11-26 · Own Google Translate client (D55), on by default (D54); deep-translator removed · next: the one Google test, then M9
+- 2026-11-26 · Google test worked once (21.5 s, 55/55 paragraphs). M9: PR_v0.1.0.md written; all milestones done · next: Atharva opens the PR dev → main, checks CI, merges
