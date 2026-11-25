@@ -15,7 +15,15 @@
 | D11 | Name `tubetext` (free on PyPI as of 2026-11-25) | Short, says what it does. Re-check before publishing. |
 | D12 | Local-only, no server | YouTube blocks most cloud/datacenter IPs for transcript requests; home internet works. |
 | D13 | Google-Translate fallback is optional and off by default | YouTube's own translation is preferred. The fallback sends text to Google; the user should opt in. |
+| D14 | Conflict: TASKS M0 says push `main` once, SECURITY B2 says never push anything but `dev`. Claude Code pushes only `dev`. | SECURITY.md wins by its own rule. Atharva pushes `main`. |
+| D15 | `.gitattributes` forces LF line endings | Output uses `
+` (SPEC §7.4); golden-file tests would otherwise differ between Windows and Linux. |
+| D16 | The version lives only in `src/tubetext/__init__.py`; `pyproject.toml` reads it | One place to change, so the two can't disagree. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
--
+- Q1 (security, before M2): yt-dlp loads plugins from user folders and runs a JavaScript program (Deno) if one is installed. That breaks SECURITY S3. Proposed: turn off plugins, JS runtimes, remote components, cache, and netrc.
+- Q2 (security, before M4): engine A keeps a session cookie and may set a YouTube consent cookie in memory. Proposed: allow in-memory only, and ignore environment proxies and `.netrc`.
+- Q3 (before M5): `user_config_dir("tubetext")` gives `%LOCALAPPDATA%	ubetext	ubetext`, not the path in README. Proposed: pass `appauthor=False`, which gives the README path.
+- Q4 (before M7): the 85% coverage check needs `pytest-cov`, which is not an allowed dev dependency. Proposed: allow it.
+- Q5 (before M8): `--create-shortcut` runs PowerShell and writes to the Desktop, which SECURITY S3/S4 forbid, and `python -m build` needs an unlisted dependency. Proposed: make the shortcut a written README step, and allow `build` as a dev dependency.

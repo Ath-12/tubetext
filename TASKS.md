@@ -16,13 +16,14 @@ If that file is missing, build everything with mocks and leave network tests ski
 ---
 
 ## M0 — Setup
-- [ ] Check Python ≥ 3.10 and tkinter (see CLAUDE.md)
-- [ ] Git: if the folder isn't a repo yet, `git init -b main`; make the first commit of the planning files on `main`; create and switch to `dev`. If a remote `origin` exists, `git push -u origin main` **only for this first commit** (empty repo), then `git push -u origin dev`. If no remote, continue locally and tell the user.
-- [ ] Check `git config user.email`. If it is not a `@users.noreply.github.com` address, warn the user (it becomes public later) — don't change it yourself.
-- [ ] `.venv`, `pyproject.toml` (name `tubetext`, version `0.1.0`, MIT, `requires-python = ">=3.10"`, scripts `tubetext = tubetext.cli:main`, gui-scripts `tubetext-gui = tubetext.gui:main`, extra `[translate]`, dev extra `[dev]`)
-- [ ] Skeleton per SPEC §11, empty modules with docstrings
-- [ ] `pip install -e ".[dev]"` inside `.venv`
-- [ ] ruff + mypy + pytest configured in `pyproject.toml`; pytest marker `network` registered
+- [x] Check Python ≥ 3.10 and tkinter (see CLAUDE.md)
+- [x] Git: if the folder isn't a repo yet, `git init -b main`; make the first commit of the planning files on `main`; create and switch to `dev`. If a remote `origin` exists, `git push -u origin main` **only for this first commit** (empty repo), then `git push -u origin dev`. If no remote, continue locally and tell the user.
+- [ ] **Atharva:** push `main` yourself (`git push origin main`). Claude Code may not: SECURITY B2 overrides this file, see DECISIONS D14.
+- [x] Check `git config user.email`. If it is not a `@users.noreply.github.com` address, warn the user (it becomes public later) — don't change it yourself.
+- [x] `.venv`, `pyproject.toml` (name `tubetext`, version `0.1.0`, MIT, `requires-python = ">=3.10"`, scripts `tubetext = tubetext.cli:main`, gui-scripts `tubetext-gui = tubetext.gui:main`, extra `[translate]`, dev extra `[dev]`)
+- [x] Skeleton per SPEC §11, empty modules with docstrings
+- [x] `pip install -e ".[dev]"` inside `.venv`
+- [x] ruff + mypy + pytest configured in `pyproject.toml`; pytest marker `network` registered
 **Check:** `tubetext --version` prints `0.1.0`; ruff/mypy/pytest pass on the skeleton.
 
 ## M1 — URL parsing and safe files
@@ -107,4 +108,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 
 ## Session log
 (Claude Code: one line per session — date · finished · next · problems)
--
+- 2026-11-26 · M0 done (Python 3.13.6, tkinter OK, all checks pass) · next: M1 · `gh` not installed, so M9 needs it; `main` not pushed (D14); read the open questions in DECISIONS.md
