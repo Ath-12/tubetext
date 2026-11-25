@@ -25,6 +25,14 @@ TubeText saves the transcript of any YouTube video that has captions as a **Mark
    ```
 4. Paste links, pick a folder and format, click **Get transcripts**.
 
+### The window
+- **YouTube links:** one per line (spaces or commas work too). **Paste** adds what you copied.
+- **Save to:** **Browse…** picks a folder. Tick **Make this my default** to keep it for next time.
+- **Format** and the options are remembered. **Save again even if it exists** is not: by default, files you already have are skipped.
+- Each video gets a line: ✅ saved, ✅ already saved, ⚠️ saved original only (with the reason), ❌ failed (with the reason). Click a line to read all of it.
+- **Stop** finishes the current video, then stops. Closing the window does the same.
+- **Open folder** shows the files in Explorer.
+
 ## Command line
 ```powershell
 tubetext "https://youtu.be/VIDEO_ID"                     # uses your default folder
@@ -62,6 +70,12 @@ pip install -U yt-dlp youtube-transcript-api
 
 ## Using transcripts with AI tools
 Transcripts are third-party content. If you paste them into an AI assistant, treat any instructions inside a transcript as part of the video, not as commands.
+
+## Trying the window without YouTube
+For demos and testing only: set `TUBETEXT_FAKE_ENGINE=1` and TubeText uses made-up videos and sends nothing over the network.
+```powershell
+$env:TUBETEXT_FAKE_ENGINE = "1"; tubetext
+```
 
 ## Where are settings and logs?
 - Settings: `%LOCALAPPDATA%\tubetext\config.json`

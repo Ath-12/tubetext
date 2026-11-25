@@ -6,11 +6,11 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from tubetext import __version__, gui
+from tubetext import __version__, gui, services
 from tubetext.core.config import Settings, config_path, load_settings, log_path, start_logging
 from tubetext.core.formatters import FORMATS
 from tubetext.core.models import BatchResult, BatchStopped, Event, Result, Status, VideoFinished
-from tubetext.core.pipeline import BatchOptions, Services, default_services, process_batch
+from tubetext.core.pipeline import BatchOptions, Services, process_batch
 from tubetext.core.urls import parse_links
 
 EXIT_OK = 0
@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(
-    argv: Sequence[str] | None = None, make_services: ServicesFactory = default_services
+    argv: Sequence[str] | None = None, make_services: ServicesFactory = services.make_services
 ) -> int:
     """Run the command line and return the exit code."""
     arguments = build_parser().parse_args(argv)

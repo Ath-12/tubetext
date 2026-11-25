@@ -61,11 +61,11 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** batch of 5 mocked videos with 1 failure → 4 files, exit code 1, clear summary.
 
 ## M6 — Desktop window
-- [ ] `gui.py` per SPEC §4.1: links box + Paste, folder + Browse + make-default, format radios, two option checkboxes, Get/Stop button, per-video status list, progress bar, Open folder
-- [ ] Background thread + queue; window never freezes
-- [ ] Remembers last settings
-- [ ] Checkbox "Save again even if it exists" (off, not remembered; DECISIONS D34)
-- [ ] Friendly empty-state hints ("Paste one or more YouTube links, one per line")
+- [x] `gui.py` per SPEC §4.1: links box + Paste, folder + Browse + make-default, format radios, two option checkboxes, Get/Stop button, per-video status list, progress bar, Open folder
+- [x] Background thread + queue; window never freezes
+- [x] Remembers last settings
+- [x] Checkbox "Save again even if it exists" (off, not remembered; DECISIONS D34)
+- [x] Friendly empty-state hints ("Paste one or more YouTube links, one per line")
 **Check:** launch with `tubetext`; paste 3 links (mocked engine via env var `TUBETEXT_FAKE_ENGINE=1` for demo/testing only, documented, off by default); files appear; Stop works; closing the window mid-run exits cleanly.
 
 ## M7 — Hardening and CI
@@ -117,3 +117,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 2026-11-26 02:34 · Q7 done; Q6 track listing stopped at the first video: YouTube answered 429 and a bot check, 61 minutes after the last run. No fixtures, Q6 not fixed, not retried · next: Atharva decides when or on which network to list again
 - 2026-11-26 03:10 · Track listing worked on another connection; fixtures saved, Q6 fixed (D39) · next: Atharva retests the Hindi video into a new folder, then M6 · engine A against the real site after this fix is untested
 - 2026-11-26 · Atharva's Hindi retest: Hindi saved in Devanagari, translation refused again. Added the English auto-dub as a source (D41) and the blocked-details stop (D42) · next: M6
+- 2026-11-26 · M6 built: window, demo mode, 18 window tests; checked by photographing the demo window · next: Atharva tests the window, then M7

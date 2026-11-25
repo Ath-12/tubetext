@@ -44,6 +44,9 @@
 | D40 | Fixtures keep only language fields | YouTube's caption addresses contain the IP address and signatures of whoever asked. |
 | D41 | English order: manual → YouTube translation → English auto-dub → Google (opt-in) | Atharva's decision. YouTube refused every translation so far; the dub's captions are a normal caption request. Thanks to D38 a batch asks for a translation at most until the first refusal. |
 | D42 | A refused details request (429 or "not a bot") marks the video blocked; no oEmbed, no engines | Fewer requests while YouTube is blocking (SECURITY S6). A video engine A could still have fetched now fails; running it later fixes that. |
+| D43 | The background thread gets no reference to the window, only the queue, the stop flag and its inputs | tkinter may only be used from the window's thread; a stray reference let Python free window objects in the wrong thread, which hung the tests. |
+| D44 | Closing the window during a run hides it, stops after the current video, then quits | No half-written work, and no waiting in front of a frozen window. |
+| D45 | `TUBETEXT_FAKE_ENGINE=1` (in `services.py`, outside `core/`) gives made-up videos with no network, for the window and the command line | TASKS M6 asks for it; keeping it out of `core/` means the real engine has no demo code in it. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
