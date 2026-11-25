@@ -65,7 +65,7 @@ Enforce it this way:
 ## Part B — Rules for Claude Code while building (auto mode)
 
 ### B1. Scope
-- Work only inside this project folder. Do not read or write anywhere else on the laptop except the OS temp dir and the virtual environment.
+- Work only inside this project folder. Do not read or write anywhere else on the laptop except `E:\tubetext-scratch` (scratch and temporary files, see CLAUDE.md "Where files go") and the virtual environment.
 - Do not read files the user didn't put here (no browsing `C:\Users\...`, no Desktop, no Documents) — except creating/using the default output folder during the manual test in M8, and only after telling the user.
 
 ### B2. Forbidden commands

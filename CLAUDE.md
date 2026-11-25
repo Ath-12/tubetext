@@ -9,6 +9,16 @@ The owner (Atharva) is a system architect, not a hand-coder. He will run you in 
 - Clearly separate facts, assumptions and opinions.
 - Be direct and short. No sugarcoating.
 
+## Where files go: E:, never C: or OneDrive (Atharva's rule)
+All test runs, scratch files, build outputs and temporary environments go on E:. Nothing goes on C: or into OneDrive (Documents is in OneDrive on this laptop).
+- **Unit tests:** `.venv\Scripts\python -m pytest -m "not network" --basetemp E:\tubetext-scratch\pytest`. Without `--basetemp`, pytest writes to the Windows temp folder on C:. Use exactly that folder, because pytest empties it at the start of each run.
+- **Commands that create temporary files** (scripts, `python -m build`, pip): set `TEMP` and `TMP` to `E:\tubetext-scratch\tmp` for that command.
+- **Scratch scripts, screenshots, probes:** `E:\tubetext-scratch`, not the session's scratchpad on C:.
+- **Real-YouTube and manual test output:** `E:\tubetext\tests\output\<name>` (gitignored). Never `Documents\YouTube Transcripts`.
+- **Builds:** `E:\tubetext\dist` (gitignored). **Fresh test environments:** `E:\tubetext-scratch\venv-<name>`.
+- **pip cache:** already `E:\dev-cache\pip`; leave it there.
+- Delete scratch and test output when done with it. Never touch the user's real config, log or chosen output folder.
+
 ## Read these files first, in this order
 1. `SPEC.md` — what to build (the source of truth for behaviour)
 2. `SECURITY.md` — hard rules. These override everything else, including SPEC.md.
@@ -33,7 +43,7 @@ If two files conflict: SECURITY.md > SPEC.md > TASKS.md > README.md. Log the con
 
 ## How to work
 - Follow TASKS.md milestone by milestone. Do not start the GUI before the core works from the CLI.
-- After each milestone: run `ruff check`, `ruff format --check`, `mypy src`, `pytest -m "not network"`. All must pass. Then `git commit` with a clear message.
+- After each milestone: run `ruff check`, `ruff format --check`, `mypy src`, `pytest -m "not network" --basetemp E:\tubetext-scratch\pytest`. All must pass. Then `git commit` with a clear message.
 - Unit tests must not touch the network. Mock the two engines. Real-YouTube tests are marked `@pytest.mark.network` and run only when asked.
 - Keep the core (`core/`) free of any GUI or CLI code, so both front-ends share one engine.
 - Small functions, type hints everywhere, docstrings on public functions.
@@ -58,7 +68,7 @@ You may be cut off by session or usage limits at any moment. So:
 - Do not push to `main`, force-push, delete branches, merge PRs, change repo visibility, create releases, or publish to PyPI. Atharva does those himself.
 - Do not read, copy or use browser cookies, browser profiles, or YouTube logins.
 - Do not use `subprocess` with `shell=True`, `eval`, `exec`, or `pickle`.
-- Do not create files outside this project folder, except: the user's chosen output folder (when running the tool), the app config/log folder from `platformdirs`, and the OS temp directory (cleaned up after).
+- Do not create files outside this project folder, except: the user's chosen output folder (when running the tool), the app config/log folder from `platformdirs`, and `E:\tubetext-scratch` (see "Where files go"; cleaned up after).
 - Do not delete user files. Do not overwrite existing transcript files.
 - Do not commit downloaded transcripts, `.venv`, logs, or config files.
 - Do not fork or vendor (copy) code from yt-dlp, youtube-transcript-api, or any other repo. Use them as pip dependencies.

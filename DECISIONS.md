@@ -59,6 +59,7 @@
 | D55 | Our own ~40-line Google client instead of `deep-translator`; the `[translate]` extra is gone | deep-translator: pip-audit finding PYSEC-2022-252 (account takeover, malicious release in 2022), no release since 2023, text in the address, no timeout. Ours: locked session, text in the body, no new dependency. Still an unofficial endpoint that may stop working. |
 | D56 | The setting is now `use_google_translate`; the old `use_google_translate_fallback` is ignored | Saved settings from before held `false` for the old key, which would have silently kept the new default off. |
 | D57 | Google gets whole ~30 s paragraphs, not single caption lines | More context, so better English, and fewer requests; the timestamps are those of the paragraphs. |
+| D58 | Test runs, scratch, builds and temporary environments go on E: (`E:\tubetext-scratch`, `E:\tubetext\tests\output`), never C: or OneDrive | Atharva's rule, 2026-11-26, after cleaning 52.9 MB of test data from C: and OneDrive. pytest needs `--basetemp` for this; it is not set in `pyproject.toml` because CI has no E: drive. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
