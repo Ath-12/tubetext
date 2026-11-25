@@ -33,6 +33,7 @@
 | D29 | No auto-generated track: the audio language YouTube reports decides, then the first manual track | Neither library says which track is the default. |
 | D30 | `[text](link)` and `![image](link)` in captions, titles and channel names are escaped too | An image link could load a tracker when the file is opened. |
 | D31 | If the first engine has no English, the second engine is asked too; a YouTube translation must come from exactly the original track | Fewer missing English files, at the cost of at most one more caption request. |
+| D32 | Engine B reads caption files into memory, without a temp folder | Same request, but nothing touches the disk, so there is nothing to clean up. Only `www.youtube.com/api/timedtext` addresses are allowed, up to 20 MB. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

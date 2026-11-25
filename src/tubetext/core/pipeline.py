@@ -9,13 +9,14 @@ from functools import partial
 from pathlib import Path
 
 from tubetext.core import formatters
-from tubetext.core.engines import Engine, EngineA
+from tubetext.core.engines import Engine, EngineA, EngineB
 from tubetext.core.errors import BLOCKED_MESSAGE, NO_ENGLISH_MESSAGE, ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError, write_files
 from tubetext.core.languages import Translator, choose_original, get_english, is_english
 from tubetext.core.metadata import get_metadata
 from tubetext.core.models import (
     BatchResult,
+    BatchStopped,
     Event,
     Result,
     Segment,
@@ -31,6 +32,8 @@ from tubetext.core.network import YouTubeSession
 from tubetext.core.ytdlp import YtDlpClient
 
 _log = logging.getLogger("tubetext.pipeline")
+
+MAX_BLOCKED_IN_A_ROW = 3
 
 EventHandler = Callable[[Event], None]
 
@@ -77,7 +80,7 @@ def default_services() -> Services:
 
     return Services(
         metadata=lambda video_id: get_metadata(video_id, ytdlp, session),
-        engines=(EngineA(session),),
+        engines=(EngineA(session), EngineB(ytdlp)),
         now=lambda: datetime.now().astimezone(),
         close=close,
     )
@@ -88,12 +91,18 @@ def process_batch(
 ) -> BatchResult:
     """Save the transcripts of all videos, one after the other."""
     results: list[Result] = []
+    blocked_in_a_row = 0
     total = len(video_ids)
     for index, video_id in enumerate(video_ids, start=1):
         on_event(VideoStarted(index, total, video_id))
         result = process_video(video_id, options, services)
         results.append(result)
         on_event(VideoFinished(index, total, result))
+        blocked_in_a_row = blocked_in_a_row + 1 if result.blocked else 0
+        left = tuple(video_ids[index:])
+        if blocked_in_a_row >= MAX_BLOCKED_IN_A_ROW and left:
+            on_event(BatchStopped(BLOCKED_MESSAGE, left))
+            return BatchResult(tuple(results), left)
     return BatchResult(tuple(results))
 
 

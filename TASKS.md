@@ -48,10 +48,10 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** mocked tests for: English only; Hindi auto + YouTube translation; Hindi manual + English manual; translation unavailable → ⚠️ original only; Spanish manual without auto track.
 
 ## M4 — Engine B (yt-dlp) and error handling
-- [ ] Engine B subtitles-only, json3 parse, temp dir cleanup, extractor locked to YouTube (SECURITY S2)
-- [ ] Fallback rules A → B per SPEC §6.2
-- [ ] `errors.py` with plain-English messages for: unavailable, private, age-restricted, members-only, no captions, live-in-progress, IP blocked, network down, unknown
-- [ ] IP-block circuit breaker (3 in a row stops batch)
+- [x] Engine B subtitles-only, json3 parse, temp dir cleanup, extractor locked to YouTube (SECURITY S2)
+- [x] Fallback rules A → B per SPEC §6.2
+- [x] `errors.py` with plain-English messages for: unavailable, private, age-restricted, members-only, no captions, live-in-progress, IP blocked, network down, unknown
+- [x] IP-block circuit breaker (3 in a row stops batch)
 **Check:** mocked tests for every error type and for A-fails-B-succeeds.
 
 ## M5 — Batch, CLI complete, settings
