@@ -22,7 +22,7 @@ One shared core engine, two front-ends:
 ### 4.1 Desktop window (main way to use it)
 Launched with `tubetext` (no arguments) or from a desktop shortcut. A single small window, top to bottom:
 
-1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). A **Paste** button next to it pastes from the clipboard.
+1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). Lines starting with `#` are ignored, as in `--file`. A **Paste** button next to it pastes from the clipboard.
 2. **Save to** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
 3. **Format** — two radio buttons: **Markdown (.md)** (default) and **Text (.txt)**.
 4. **Options** (checkboxes, remembered between runs):

@@ -180,7 +180,7 @@ def test_english_dub_after_a_refused_translation(tmp_path: Path) -> None:
     english = result.files[1].read_text("utf-8")
     assert 'transcript_source: "auto-dubbed"' in english
     assert 'translated_from: "hi"' in english
-    assert 'language_code: "en"' in english
+    assert 'language: "en"\nlanguage_code: "en-US"' in english
     assert "dubbed words" in english
     assert "English auto-dub of the Hindi video" in english
     assert "captions of YouTube's auto-dub, translated from Hindi" in english

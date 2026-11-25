@@ -1,4 +1,21 @@
 # Changelog
 
 ## [0.1.0] — unreleased
-- First version: paste links, choose folder and format, Markdown/Text output, original + English files, timestamps, batch, CLI and desktop window.
+
+First version.
+
+### Added
+- Desktop window in the Windows 11 style (light and dark), with three steps: paste links, choose a folder, choose a format. Progress list with a status for every video, Stop, and Open folder.
+- Command line: `tubetext URL …`, `--file`, `-o`, `-f md|txt`, `--no-timestamps`, `--no-english`, `--force`, `--version`.
+- Markdown and Text output with front matter, ~30-second paragraphs and clickable timestamps.
+- Original language plus an English version for non-English videos. English comes from human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or (optional, off by default) Google Translate.
+- The original language is taken from the audio YouTube marks as original, so auto-dubbed tracks are not mistaken for the original.
+- Two engines: `youtube-transcript-api`, with `yt-dlp` as fallback.
+- Re-runs skip files that are already saved and fetch only what is missing; `--force` saves numbered copies. Existing files are never overwritten.
+- Polite by design: one video at a time, 2–4 s pauses, at most 50 links per run, and a stop after 3 blocked videos in a row.
+- Demo mode (`TUBETEXT_FAKE_ENGINE=1`) with made-up videos, a banner, and a separate `_demo` folder.
+
+### Security
+- Only YouTube addresses are contacted; links are reduced to the video ID before any engine sees them.
+- No cookies, no logins, no plugins or programs run by yt-dlp, no telemetry.
+- Untrusted titles and captions can't escape the chosen folder or change the file's structure.

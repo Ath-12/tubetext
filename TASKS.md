@@ -5,11 +5,11 @@ Tick boxes as you go (`- [x]`) so the user can see progress.
 
 ## Test videos (Atharva keeps the links in `test_links.local.txt`, which is gitignored)
 Used only for `@pytest.mark.network` tests and the manual test in M8.
-- [ ] English video with captions
-- [ ] Hindi video (or Hindi auto-captions)
-- [ ] Spanish (or any third language) video
-- [ ] A YouTube Short
-- [ ] A video you know has NO captions (optional)
+- [ ] English video with captions (the link in the file is a playlist, so it was rejected; the English video with 20 dubs covered English)
+- [x] Hindi video (or Hindi auto-captions)
+- [x] Spanish (or any third language) video (a second Hindi video was used)
+- [x] A YouTube Short
+- [ ] A video you know has NO captions (optional; the listed video has captions)
 
 If that file is missing, build everything with mocks and leave network tests skipped. Tell the user at the end.
 
@@ -77,12 +77,12 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** all green locally.
 
 ## M8 — Real-world test and release prep (no publishing)
-- [ ] If test links exist: run `pytest -m network` once (not in a loop). Then a manual run of all test videos via the GUI into `Documents\YouTube Transcripts\_tubetext_test`. Open each file and check against SPEC §7.
-- [ ] `python -m build` → wheel + sdist; install the wheel into a fresh temp venv; `tubetext --version` works
-- [ ] README step that explains how to make a desktop shortcut to `tubetext-gui.exe` by hand (DECISIONS D21)
-- [ ] Measure engine B with JavaScript runtimes off (DECISIONS D17): videos tried, successes, failures by reason. Report the numbers.
-- [ ] README final pass, CHANGELOG `0.1.0`
-- [ ] Write a short "What I tested / what I couldn't test" note at the bottom of this file
+- [x] If test links exist: run `pytest -m network` once (not in a loop). Then a manual run of all test videos via the GUI into `Documents\YouTube Transcripts\_tubetext_test`. Open each file and check against SPEC §7.
+- [x] `python -m build` → wheel + sdist; install the wheel into a fresh temp venv; `tubetext --version` works
+- [x] README step that explains how to make a desktop shortcut to `tubetext-gui.exe` by hand (DECISIONS D21)
+- [x] Measure engine B with JavaScript runtimes off (DECISIONS D17): videos tried, successes, failures by reason. Report the numbers.
+- [x] README final pass, CHANGELOG `0.1.0`
+- [x] Write a short "What I tested / what I couldn't test" note at the bottom of this file
 **Check:** a person who has never seen the project can follow README Quick start and get a transcript.
 
 ---
@@ -109,6 +109,38 @@ If that file is missing, build everything with mocks and leave network tests ski
 
 ---
 
+## What I tested / what I couldn't test (v0.1.0, 2026-11-26)
+
+**Tested against the real YouTube** (home Wi-Fi, 05:00–05:04, no blocks):
+- `pytest -m network` once: 3 of 3 passed (engine A lists the Hindi tracks, video details, the whole pipeline on the Short).
+- The real window, with the test links pasted, into `Documents\YouTube Transcripts\_tubetext_test`:
+
+  | Video | Detected original | Files | English file's `transcript_source` |
+  |---|---|---|---|
+  | Hindi | Hindi (audio marked original; an English dub exists) | `.hi.md`, `.en.md` | `auto-dubbed` (YouTube refused the translation) |
+  | second Hindi | Hindi (one auto track) | `.hi.md` | none: translation refused, no dub |
+  | Short | Hindi | `.hi.md` | none: no translation asked after the first refusal (D38) |
+  | English with 20 dubs | English | `.en.md` | it is the original |
+  | playlist link | rejected with the playlist message | none | none |
+
+  Every file checked against SPEC §7: 15 valid front-matter fields, `.md` without BOM, LF line endings, ~30 s paragraphs (median 31 s) each with a timestamp link, Hindi files 92–100 % Devanagari, English 100 % Latin, the dub note present.
+- Engine B with JavaScript runtimes off (D17): 4 of 4 videos listed and their captions downloaded (1.6–3.6 s each), no PO-token warnings, one "no JavaScript runtime" notice each. With the 3 track listings of Q6, 7 of 7 listings succeeded.
+- Earlier the same day: Hindi retests, track listings for the language fixtures, and Atharva's own runs (2 videos, correct).
+- Wheel and sdist built; installed into a fresh virtual environment: `tubetext --version` prints `0.1.0`, both launchers exist, a demo run works. Neither package contains personal files.
+
+**Tested offline:** 495 unit tests (99.8 % coverage of `core/`), ruff, mypy (as Windows and as Linux), pip-audit, the window in demo mode with screenshots in light and dark.
+
+**Couldn't test:**
+- YouTube's own translation: refused every time (about 10 requests over the day, two networks). Only the dub and the "no English" paths have worked for real.
+- The Google fallback (`[translate]` extra) against the real Google service.
+- Engine B as a fallback in a real run: engine A never failed, so B was only measured on its own.
+- A video with no captions at all, a private, members-only, age-restricted or live video, against the real site (unit tests only).
+- Videos longer than 30 minutes and titles with emoji against the real site (unit tests only).
+- CI: it hasn't run yet; it runs on the pull request. Python 3.10 and Linux are untested here.
+- 100 % and 150 % screen scaling, and switching Windows between light and dark while the app is open.
+- A stranger following the README quick start: I followed it in a fresh environment, but from the built wheel, not from a downloaded ZIP.
+- Installing on a computer without Python.
+
 ## Session log
 (Claude Code: one line per session — date · finished · next · problems)
 - 2026-11-26 · M0 done (Python 3.13.6, tkinter OK, all checks pass) · next: M1 · `gh` not installed, so M9 needs it; `main` not pushed (D14); read the open questions in DECISIONS.md
@@ -120,3 +152,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 2026-11-26 · M6 built: window, demo mode, 18 window tests; checked by photographing the demo window · next: Atharva tests the window, then M7
 - 2026-11-26 · Real test passed (2 videos). Windows 11 look (sv-ttk), demo banner and `_demo` folder; checked with screenshots, light and dark; no YouTube requests · next: Atharva approves the look, then M7
 - 2026-11-26 · M7 done: 53 security tests, CI and Dependabot files, coverage gate 85 % (core at 99.8 %), pip-audit clean · CI itself has not run yet: it runs on the pull request or when started by hand · next: M8
+- 2026-11-26 · M8 done: real tests passed without a block; found and fixed two bugs (pasted notes read as links; the dub's language code) · next: M9 (Atharva opens the PR)

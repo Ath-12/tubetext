@@ -7,65 +7,82 @@ TubeText saves the transcript of any YouTube video that has captions as a **Mark
 - No API keys, no account, free
 - Paste many links at once
 - Clickable timestamps that jump to that moment in the video
-- Windows only for now
+- Windows 10 and 11 only for now
 
-> Status: v0.1.0 in development.
+> Status: v0.1.0, the first version. Not on PyPI yet.
 
 ## Quick start (Windows)
 
-1. Install Python 3.10 or newer from [python.org](https://www.python.org/downloads/) (keep "tcl/tk and IDLE" ticked).
-2. Download or clone this repo, open PowerShell in its folder and run:
+1. Install Python 3.10 or newer from [python.org](https://www.python.org/downloads/). In the installer, keep **"tcl/tk and IDLE"** ticked.
+2. Get TubeText: on GitHub, **Code → Download ZIP**, and unzip it (or clone the repository).
+3. Open PowerShell in the TubeText folder (in Explorer: right-click the folder → **Open in Terminal**) and run these two lines:
    ```powershell
-   pip install .
+   py -m venv .venv
+   .\.venv\Scripts\python -m pip install .
    ```
-   *(Installing from PyPI: coming soon.)*
-3. Start it:
+   This installs TubeText into its own folder, `.venv`, and changes nothing else on your computer.
+4. Start it:
    ```powershell
-   tubetext
+   .\.venv\Scripts\tubetext-gui
    ```
-4. Paste links, pick a folder and format, click **Get transcripts**.
+5. Paste links, pick a folder and format, click **Get transcripts**.
+
+### A desktop shortcut
+1. In the same PowerShell window, show the full path of the app:
+   ```powershell
+   (Resolve-Path .\.venv\Scripts\tubetext-gui.exe).Path
+   ```
+2. Right-click the Desktop → **New → Shortcut**, paste that path, click **Next**, name it **TubeText**, click **Finish**.
 
 ### The window
-- **YouTube links:** one per line (spaces or commas work too). **Paste** adds what you copied.
-- **Save to:** **Browse…** picks a folder. Tick **Make this my default** to keep it for next time.
-- **Format** and the options are remembered. **Save again even if it exists** is not: by default, files you already have are skipped.
-- Each video gets a line: ✅ saved, ✅ already saved, ⚠️ saved original only (with the reason), ❌ failed (with the reason). Click a line to read all of it.
-- **Stop** finishes the current video, then stops. Closing the window does the same.
-- **Open folder** shows the files in Explorer.
+1. **Paste YouTube links:** one per line (spaces or commas work too). **Paste** adds what you copied.
+2. **Choose where to save:** **Browse…** picks a folder. Tick **Make this my default** to keep it for next time. The first default is `Documents\YouTube Transcripts`. If your Documents folder is in OneDrive, the files sync to OneDrive.
+3. **Choose a format:** Markdown or Text, plus options. They are remembered, except **Save again even if it exists**: by default, files you already have are skipped.
+
+Then **Get transcripts**. Each video gets a line with a round icon:
+- green: saved, or already saved
+- amber: original saved, no English version (with the reason)
+- red: failed (with the reason)
+
+Click a line to read all of it. **Stop** finishes the current video, then stops; closing the window does the same. **Open folder** shows the files in Explorer. The window follows Windows' light or dark mode.
 
 ## Command line
+In the TubeText folder:
 ```powershell
-tubetext "https://youtu.be/VIDEO_ID"                     # uses your default folder
-tubetext URL1 URL2 -o "D:\Notes\Videos" -f txt
-tubetext --file links.txt --no-timestamps
-tubetext --no-english URL                               # original language only
-tubetext --force URL                                    # save again even if it exists
+.\.venv\Scripts\tubetext "https://youtu.be/VIDEO_ID"                   # uses your default folder
+.\.venv\Scripts\tubetext URL1 URL2 -o "D:\Notes\Videos" -f txt
+.\.venv\Scripts\tubetext --file links.txt --no-timestamps
+.\.venv\Scripts\tubetext --no-english URL                             # original language only
+.\.venv\Scripts\tubetext --force URL                                  # save again even if it exists
+.\.venv\Scripts\tubetext                                              # opens the window
 ```
+Exit code 0: everything saved (or already saved). 1: some videos failed. 2: bad input.
 
 ## What you get
 ```
 How Transformers Work [abc123DEF45].hi.md   ← original (Hindi)
 How Transformers Work [abc123DEF45].en.md   ← English version
 ```
-Each file starts with the title, channel, link, upload date, length and language, then the transcript in ~30-second paragraphs with timestamps.
+Each file starts with the title, channel, link, upload date, length and language, then the transcript in ~30-second paragraphs with timestamps. The English file says where its text comes from: human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or (only if you turn it on) Google Translate.
 
 Running the same link again skips what is already saved and fetches only what is missing, such as an English version that wasn't available before. With `--force`, everything is saved again as a numbered copy. Existing files are never overwritten.
 
 ## Keeping it working
-YouTube changes things often. If transcripts stop downloading, update first:
+YouTube changes things often. If transcripts stop downloading, update first (in the TubeText folder):
 ```powershell
-pip install -U yt-dlp youtube-transcript-api
+.\.venv\Scripts\python -m pip install -U yt-dlp youtube-transcript-api
 ```
 
 ## Known limits
 - Videos without any captions can't be saved yet (planned: offline Whisper transcription).
+- Playlists and channels aren't supported yet: paste the individual video links.
 - Private, members-only and age-restricted videos aren't supported.
 - English versions are machine translations. When meaning matters, check the original file.
-- YouTube often refuses translations. For videos YouTube has dubbed into English, the captions of that dub are used instead (marked "auto-dubbed").
+- YouTube often refuses translations. For videos YouTube has dubbed into English, the captions of that dub are used instead (marked "auto-dubbed"). Otherwise you get the original only; run the same links later to fetch just the English.
 - For dubbed videos TubeText uses the audio YouTube marks as original. If YouTube doesn't say, the video is reported as failed instead of saving a dub.
 - Sometimes YouTube's automatic captions detect the wrong language; then the captions themselves are wrong and TubeText can't fix that.
 - Sometimes a channel uploads captions under the wrong language (for example English text labelled Tamil). TubeText saves what YouTube labels.
-- If you fetch a lot in a short time, YouTube may temporarily block your connection. Wait 30–60 minutes or switch networks.
+- If you fetch a lot in a short time, YouTube may temporarily block your connection. Wait an hour or more, or switch networks. A phone tethered to the same home Wi-Fi is the same connection.
 - Doesn't work on cloud servers (YouTube blocks most of them). Run it on your own computer.
 
 ## Using transcripts with AI tools
@@ -74,17 +91,17 @@ Transcripts are third-party content. If you paste them into an AI assistant, tre
 ## Trying the window without YouTube
 For demos and testing only: set `TUBETEXT_FAKE_ENGINE=1` and TubeText uses made-up videos and sends nothing over the network. The window shows a yellow **DEMO MODE** banner, and files go to a `_demo` folder inside the folder you chose. Open a new PowerShell window to get out of demo mode.
 ```powershell
-$env:TUBETEXT_FAKE_ENGINE = "1"; tubetext
+$env:TUBETEXT_FAKE_ENGINE = "1"; .\.venv\Scripts\tubetext-gui
 ```
 
 ## Where are settings and logs?
 - Settings: `%LOCALAPPDATA%\tubetext\config.json`
-- Log: `%LOCALAPPDATA%\tubetext\Logs\tubetext.log`
+- Log: `%LOCALAPPDATA%\tubetext\Logs\tubetext.log` (no transcript text is ever logged)
 
 ## Built on
-- [Sun Valley ttk theme (sv-ttk)](https://github.com/rdbende/Sun-Valley-ttk-theme) (MIT): the Windows 11 look
 - [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) (MIT)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense)
+- [Sun Valley ttk theme (sv-ttk)](https://github.com/rdbende/Sun-Valley-ttk-theme) (MIT): the Windows 11 look
 
 ## How this was built
 Designed and specified by Atharva (architecture, specs, security rules, decisions: see SPEC.md, SECURITY.md, DECISIONS.md). Implemented with Claude Code, with tests and CI.

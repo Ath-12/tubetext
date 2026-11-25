@@ -45,8 +45,12 @@ def is_video_id(text: str) -> bool:
 
 
 def split_links(text: str) -> list[str]:
-    """Split pasted text into links, on white space and commas."""
-    parts = (part.strip("<>\"'") for part in re.split(r"[\s,]+", text))
+    """Split pasted text into links, on white space and commas.
+
+    Lines starting with # are notes, not links, and are ignored.
+    """
+    kept = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    parts = (part.strip("<>\"'") for part in re.split(r"[\s,]+", kept))
     return [part for part in parts if part]
 
 

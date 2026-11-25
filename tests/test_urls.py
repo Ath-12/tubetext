@@ -123,3 +123,15 @@ def test_canonical_url_only_accepts_ids() -> None:
     assert canonical_url(ID) == f"https://www.youtube.com/watch?v={ID}"
     with pytest.raises(LinkError):
         canonical_url("https://evil.com")
+
+
+def test_comment_lines_are_not_links() -> None:
+    """A pasted links file: its notes must not be read as links (found in M8)."""
+    text = f"# my test videos\n# no_captions\nhttps://youtu.be/{ID}\n  # aaaaaaaaaaa\n"
+    parsed = parse_links(text)
+    assert parsed.video_ids == (ID,)
+    assert parsed.errors == ()
+
+
+def test_hash_inside_a_link_is_kept() -> None:
+    assert parse_links(f"https://www.youtube.com/watch?v={ID}#t=30").video_ids == (ID,)

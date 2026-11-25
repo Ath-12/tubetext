@@ -18,7 +18,7 @@
 | D14 | Conflict: TASKS M0 says push `main` once, SECURITY B2 says never push anything but `dev`. Claude Code pushes only `dev`. | SECURITY.md wins by its own rule. Atharva pushes `main`. |
 | D15 | `.gitattributes` forces LF line endings | Output uses `\n` (SPEC §7.4); golden-file tests would otherwise differ between Windows and Linux. |
 | D16 | The version lives only in `src/tubetext/__init__.py`; `pyproject.toml` reads it | One place to change, so the two can't disagree. |
-| D17 | (Q1, approved) yt-dlp plugins, JavaScript runtimes, remote components, disk cache and `.netrc` are off | They would run code or read files outside our control (SECURITY S3). Cost: engine B may succeed less often without a JavaScript runtime. Measure in M8 and report numbers. |
+| D17 | (Q1, approved) yt-dlp plugins, JavaScript runtimes, remote components, disk cache and `.netrc` are off. Measured in M8: engine B listed and downloaded 4 of 4 videos (7 of 7 listings that day), no PO-token warnings | They would run code or read files outside our control (SECURITY S3). Cost: engine B may succeed less often without a JavaScript runtime. Measure in M8 and report numbers. |
 | D18 | (Q2, approved) YouTube session and consent cookies in memory only; environment proxies and `.netrc` ignored | The libraries need a session; nothing is stored or read from the user's machine. |
 | D19 | (Q3, approved) `platformdirs` calls use `appauthor=False` | Gives the settings and log paths README promises. |
 | D20 | (Q4, approved) `pytest-cov` allowed as a dev dependency | Needed for the 85% coverage check. |
@@ -53,6 +53,8 @@
 | D49 | Demo mode shows a banner and writes only to `<folder>\_demo`, in the window and the command line | Atharva tested demo files as real ones by mistake. |
 | D50 | Security tests read the source code itself (Python's own parser) and fail on `eval`, `exec`, dynamic imports, `subprocess`, `pickle`, `os.system`, `shell=True` or cookie settings | Checked by feeding the test 8 bad snippets: all were caught. Complements ruff's own security rules. |
 | D51 | CI: checkout without saved credentials; coverage gate `--cov-fail-under=85` on `core/`; window tests skip where there is no screen (Linux runners) | Least privilege; the coverage rule from SPEC §12 is enforced, not just measured. |
+| D52 | Lines starting with `#` are ignored in pasted text too, not only in `--file` | Found in M8: pasting a links file sent the note `no_captions` (11 characters, so shaped like a video ID) to YouTube. Still possible: a bare 11-character word on its own line counts as an ID. |
+| D53 | The dub's `language_code` keeps YouTube's code (e.g. `en-US`); `language` and the file name say `en` | Found in M8: the full code was lost. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

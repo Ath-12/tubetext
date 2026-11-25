@@ -112,7 +112,15 @@ def get_english(
         dub = english_dub(tracks, original)
         text = _attempt(dub.fetch) if dub is not None else None
         if dub is not None and text:
-            return EnglishResult(_translated(original, Source.AUTO_DUBBED, text), refused)
+            dubbed = Transcript(
+                dub.language,  # e.g. "en-US"; file names still say "en"
+                ENGLISH_NAME,
+                Source.AUTO_DUBBED,
+                text,
+                original.language,
+                original.language_name,
+            )
+            return EnglishResult(dubbed, refused)
     if translator is not None:
         text = _attempt(lambda: translator(load_segments()))
         if text:
