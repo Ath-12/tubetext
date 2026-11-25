@@ -14,6 +14,7 @@ from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.languages import (
     MAX_CHUNK,
     choose_original,
+    english_dub,
     google_translator,
     is_english,
 )
@@ -22,6 +23,7 @@ from tubetext.core.pipeline import BatchOptions, Services, process_video
 
 HINDI_AUTO = make_track("hi", "Hindi", generated=True, english="Hello friends")
 HINDI_MANUAL = make_track("hi", "Hindi")
+HINDI_ONLY_AUTO = make_track("hi", "Hindi", generated=True)
 ENGLISH_MANUAL = make_track("en", "English", text="Human English")
 SPANISH_MANUAL = make_track("es", "Spanish", english="Hello from Spain")
 
@@ -142,16 +144,81 @@ def test_english_switched_off(tmp_path: Path) -> None:
     assert languages(result) == ["hi.md"]
 
 
-def test_blocked_translation_is_not_hidden(tmp_path: Path) -> None:
+def test_refused_translation_is_reported(tmp_path: Path) -> None:
     track = make_track("hi", "Hindi", generated=True, english=ErrorKind.BLOCKED)
-    second = FakeEngine([HINDI_AUTO])
-    result = run(tmp_path, FakeEngine([track]), second, translator=lambda text: text)
+    result = run(tmp_path, FakeEngine([track]))
     assert result.status is Status.PARTIAL
     assert result.english_refused
     assert not result.blocked
     assert "refusing translations" in result.message
     assert languages(result) == ["hi.md"]
-    assert second.calls == []  # no more requests after a block
+
+
+def test_refused_translation_then_google(tmp_path: Path) -> None:
+    track = make_track("hi", "Hindi", generated=True, english=ErrorKind.BLOCKED)
+    result = run(tmp_path, FakeEngine([track]), translator=lambda _text: segments("G"))
+    assert result.status is Status.SAVED
+    assert result.english_refused
+    assert 'transcript_source: "machine-translated"' in result.files[1].read_text("utf-8")
+
+
+DUB = make_track("en-US", "English (United States)", generated=True, text="dubbed words")
+
+
+def test_english_dub_after_a_refused_translation(tmp_path: Path) -> None:
+    hindi = make_track("hi", "Hindi", generated=True, english=ErrorKind.BLOCKED)
+    services_meta = replace(make_meta(), original_audio="hi")
+    result = run(
+        tmp_path,
+        FakeEngine([DUB, hindi]),
+        metadata=lambda _video_id: services_meta,
+        translator=lambda _text: segments("Google should not be needed"),
+    )
+    assert result.status is Status.SAVED
+    assert result.english_refused
+    assert languages(result) == ["hi.md", "en.md"]
+    english = result.files[1].read_text("utf-8")
+    assert 'transcript_source: "auto-dubbed"' in english
+    assert 'translated_from: "hi"' in english
+    assert 'language_code: "en"' in english
+    assert "dubbed words" in english
+    assert "English auto-dub of the Hindi video" in english
+    assert "captions of YouTube's auto-dub, translated from Hindi" in english
+
+
+def test_translation_comes_before_the_dub(tmp_path: Path) -> None:
+    hindi = make_track("hi", "Hindi", generated=True, english="translated words")
+    meta = replace(make_meta(), original_audio="hi")
+    result = run(tmp_path, FakeEngine([DUB, hindi]), metadata=lambda _video_id: meta)
+    assert "translated words" in result.files[1].read_text("utf-8")
+    assert not result.english_refused
+
+
+def test_no_translation_offered_uses_the_dub(tmp_path: Path) -> None:
+    meta = replace(make_meta(), original_audio="hi")
+    result = run(tmp_path, FakeEngine([DUB, HINDI_ONLY_AUTO]), metadata=lambda _video_id: meta)
+    assert result.status is Status.SAVED
+    assert not result.english_refused
+    assert "auto-dubbed" in result.files[1].read_text("utf-8")
+
+
+def test_human_english_comes_before_the_dub(tmp_path: Path) -> None:
+    meta = replace(make_meta(), original_audio="hi")
+    engine = FakeEngine([DUB, HINDI_ONLY_AUTO, ENGLISH_MANUAL])
+    result = run(tmp_path, engine, metadata=lambda _video_id: meta)
+    assert "Human English" in result.files[1].read_text("utf-8")
+
+
+def test_blocked_dub_counts_as_an_ip_block(tmp_path: Path) -> None:
+    dub = make_track("en", "English", generated=True, error=ErrorKind.BLOCKED)
+    meta = replace(make_meta(), original_audio="hi")
+    result = run(tmp_path, FakeEngine([dub, HINDI_ONLY_AUTO]), metadata=lambda _video_id: meta)
+    assert result.status is Status.PARTIAL
+    assert result.blocked
+
+
+def test_english_original_has_no_dub() -> None:
+    assert english_dub([DUB, make_track("en", "English", generated=True)], DUB) is None
 
 
 def test_second_engine_supplies_the_translation(tmp_path: Path) -> None:

@@ -19,7 +19,6 @@ from tubetext.core.errors import (
     NO_ENGLISH_MESSAGE,
     ErrorKind,
     FetchError,
-    TranslationRefusedError,
 )
 from tubetext.core.files import FileSafetyError, file_language, find_saved, write_files
 from tubetext.core.languages import (
@@ -284,18 +283,17 @@ def _fetch_english(
     loaders += [partial(engine.list_tracks, video_id) for engine in original.other_engines]
     use_youtube = options.use_youtube_translation
     try:
-        transcript = get_english(
+        found = get_english(
             original.track, original.load, loaders, services.translator, use_youtube
         )
-    except TranslationRefusedError:
-        _log.warning("%s: translation refused", video_id, exc_info=True)
-        return _English(None, ENGLISH_REFUSED_MESSAGE, refused=True)
     except FetchError:
         _log.warning("%s: blocked while fetching English", video_id, exc_info=True)
         return _English(None, f"No English version: {BLOCKED_MESSAGE}", blocked=True)
-    if transcript is not None:
-        return _English(transcript)
-    return _English(None, NO_ENGLISH_MESSAGE if use_youtube else ENGLISH_REFUSED_MESSAGE)
+    if found.transcript is not None:
+        return _English(found.transcript, refused=found.refused)
+    refused = found.refused or not use_youtube
+    message = ENGLISH_REFUSED_MESSAGE if refused else NO_ENGLISH_MESSAGE
+    return _English(None, message, refused=found.refused)
 
 
 def _save(

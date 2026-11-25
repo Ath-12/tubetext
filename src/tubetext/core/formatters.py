@@ -76,8 +76,7 @@ def render_markdown(document: Document) -> str:
     if transcript.translated_from is not None:
         original = f" The original is in {_code(document.companion)}." if document.companion else ""
         lines += [
-            f"> Note: this is an English translation of the "
-            f"{escape_markdown(_original_name(transcript))} captions.{original} "
+            f"> Note: {escape_markdown(_what_this_is(transcript))}{original} "
             "Where meaning differs, trust the original.",
             "",
         ]
@@ -107,10 +106,8 @@ def render_text(document: Document) -> str:
     ]
     if transcript.translated_from is not None:
         original = f" The original is in: {document.companion}." if document.companion else ""
-        lines.append(
-            f"Note: this is an English translation of the {_original_name(transcript)} captions."
-            f"{original} Where meaning differs, trust the original."
-        )
+        trust = "Where meaning differs, trust the original."
+        lines.append(f"Note: {_what_this_is(transcript)}{original} {trust}")
     elif document.companion:
         lines.append(f"Companion file: {document.companion}")
     lines += [TEXT_RULE, ""]
@@ -263,11 +260,26 @@ def _original_name(transcript: Transcript) -> str:
     return single_line(transcript.translated_from_name or transcript.translated_from or UNKNOWN)
 
 
+def _what_this_is(transcript: Transcript) -> str:
+    """Say in one sentence what a translated file is."""
+    original = _original_name(transcript)
+    if transcript.source is Source.AUTO_DUBBED:
+        return (
+            f"these are the automatic captions of YouTube's English auto-dub of the {original} "
+            "video. YouTube translated the speech and generated a new voice, so this is a "
+            "machine translation."
+        )
+    return f"this is an English translation of the {original} captions."
+
+
 def _language_label(transcript: Transcript) -> str:
     notes = {
         Source.MANUAL: "manual captions",
         Source.AUTO: "auto-generated captions",
         Source.YOUTUBE_TRANSLATED: f"translated by YouTube from {_original_name(transcript)}",
+        Source.AUTO_DUBBED: (
+            f"captions of YouTube's auto-dub, translated from {_original_name(transcript)}"
+        ),
         Source.MACHINE_TRANSLATED: f"translated by Google from {_original_name(transcript)}",
     }
     return f"{single_line(transcript.language_name)} ({notes[transcript.source]})"

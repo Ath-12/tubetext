@@ -14,6 +14,7 @@ class Source(str, Enum):
     MANUAL = "manual"
     AUTO = "auto-generated"
     YOUTUBE_TRANSLATED = "youtube-translated"
+    AUTO_DUBBED = "auto-dubbed"
     MACHINE_TRANSLATED = "machine-translated"
 
 

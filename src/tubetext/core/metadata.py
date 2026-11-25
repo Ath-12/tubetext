@@ -6,7 +6,7 @@ from typing import Any
 
 import requests
 
-from tubetext.core.errors import FetchError
+from tubetext.core.errors import ErrorKind, FetchError, classify_text
 from tubetext.core.models import VideoMeta
 from tubetext.core.urls import canonical_url
 from tubetext.core.ytdlp import Info, YtDlpClient
@@ -18,13 +18,24 @@ ORIGINAL_AUDIO = 10  # yt-dlp's language_preference for audio labelled "original
 
 
 def get_metadata(video_id: str, ytdlp: YtDlpClient, session: requests.Session) -> VideoMeta:
-    """Return what can be found out about a video. Never fails for network reasons."""
+    """Return what can be found out about a video.
+
+    If YouTube refuses the request because of a block, FetchError is raised, so no
+    more requests are sent for this video (DECISIONS D42). Other failures fall back
+    to oEmbed, then to the video ID as the title.
+    """
     try:
-        meta = _from_info(video_id, ytdlp.info(video_id))
+        info = ytdlp.info(video_id)
+    except FetchError as error:
+        if error.kind is ErrorKind.BLOCKED:
+            raise
+        _log.warning("%s: yt-dlp gave no details", video_id, exc_info=True)
+    else:
+        if classify_text(ytdlp.problems) is ErrorKind.BLOCKED:
+            raise FetchError(ErrorKind.BLOCKED, "yt-dlp was refused")
+        meta = _from_info(video_id, info)
         if meta is not None:
             return meta
-    except FetchError:
-        _log.warning("%s: yt-dlp gave no details", video_id, exc_info=True)
     try:
         return _from_oembed(video_id, session)
     except (FetchError, requests.RequestException, ValueError):

@@ -42,6 +42,8 @@
 | D38 | (Q7, approved; replaces D23) A refused translation stops only further YouTube translations in that batch. No automatic retry | In the first real test translations got 429 while captions kept working. A later run fetches only the missing English (D34). |
 | D39 | (Q6) The original audio mark decides the spoken language; several auto tracks without a mark are an error, not a guess (changes D29) | Proven by track lists YouTube returned on 2026-11-26 (`tests/fixtures`): a Hindi video lists its English dub first, an English video lists 20 dubs. yt-dlp adds `-orig` to every auto track. A wrong file would be kept by later runs (D34). |
 | D40 | Fixtures keep only language fields | YouTube's caption addresses contain the IP address and signatures of whoever asked. |
+| D41 | English order: manual → YouTube translation → English auto-dub → Google (opt-in) | Atharva's decision. YouTube refused every translation so far; the dub's captions are a normal caption request. Thanks to D38 a batch asks for a translation at most until the first refusal. |
+| D42 | A refused details request (429 or "not a bot") marks the video blocked; no oEmbed, no engines | Fewer requests while YouTube is blocking (SECURITY S6). A video engine A could still have fetched now fails; running it later fixes that. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

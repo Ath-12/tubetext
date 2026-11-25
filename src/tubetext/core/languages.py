@@ -4,9 +4,10 @@ import importlib
 import logging
 import os
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from typing import TypeVar
 
-from tubetext.core.errors import ErrorKind, FetchError, TranslationRefusedError
+from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.models import Segment, SegmentLoader, Source, Track, Transcript
 
 _log = logging.getLogger("tubetext.languages")
@@ -60,37 +61,75 @@ def choose_manual_english(tracks: Sequence[Track]) -> Track | None:
     return _find_language([track for track in tracks if not track.is_generated], "en")
 
 
+@dataclass(frozen=True)
+class EnglishResult:
+    """The English version, if any, and whether YouTube refused a translation."""
+
+    transcript: Transcript | None
+    refused: bool = False
+
+
 def get_english(
     original: Track,
     load_segments: SegmentLoader,
     track_loaders: Iterable[TrackLoader],
     translator: Translator | None,
     use_youtube: bool = True,
-) -> Transcript | None:
-    """Return an English version of a non-English original, or None (SPEC 6.3).
+) -> EnglishResult:
+    """Find an English version of a non-English original (SPEC 6.3).
 
-    Each loader gives one engine's tracks. With ``use_youtube`` off, YouTube's own
-    translations are not asked for; human-made English tracks still are. A refused
-    translation raises TranslationRefusedError, a refused normal track FetchError.
-    Any other failure moves on to the next possibility.
+    Order: human-made English, YouTube's translation, YouTube's English auto-dub,
+    then the optional Google translator. Each loader gives one engine's tracks.
+    With ``use_youtube`` off, or once YouTube refuses, no translation is asked for.
+    A blocked normal caption request raises FetchError; any other failure moves
+    on to the next possibility.
     """
+    refused = False
+    listed: list[tuple[Track, ...]] = []
     for load_tracks in track_loaders:
-        tracks = _attempt(load_tracks, refusable=True) or ()
+        try:
+            tracks = _attempt(load_tracks) or ()
+        except FetchError:
+            refused = True  # this engine is blocked; the others may still work
+            continue
+        listed.append(tracks)
         manual = choose_manual_english(tracks)
         if manual is not None:
             text = _attempt(manual.fetch)
             if text:
-                return Transcript(manual.language, manual.language_name, Source.MANUAL, text)
-        loader = _youtube_translation(tracks, original) if use_youtube else None
-        if loader is not None:
-            text = _attempt(loader, refusable=True)
+                english = Transcript(manual.language, manual.language_name, Source.MANUAL, text)
+                return EnglishResult(english, refused)
+        loader = _youtube_translation(tracks, original)
+        if loader is not None and use_youtube and not refused:
+            try:
+                text = _attempt(loader)
+            except FetchError:
+                _log.warning("YouTube refused the translation", exc_info=True)
+                refused, text = True, None
             if text:
-                return _translated(original, Source.YOUTUBE_TRANSLATED, text)
+                return EnglishResult(_translated(original, Source.YOUTUBE_TRANSLATED, text))
+    for tracks in listed:
+        dub = english_dub(tracks, original)
+        text = _attempt(dub.fetch) if dub is not None else None
+        if dub is not None and text:
+            return EnglishResult(_translated(original, Source.AUTO_DUBBED, text), refused)
     if translator is not None:
         text = _attempt(lambda: translator(load_segments()))
         if text:
-            return _translated(original, Source.MACHINE_TRANSLATED, text)
-    return None
+            return EnglishResult(_translated(original, Source.MACHINE_TRANSLATED, text), refused)
+    return EnglishResult(None, refused)
+
+
+def english_dub(tracks: Sequence[Track], original: Track) -> Track | None:
+    """Return the captions of YouTube's English auto-dub, if there is one.
+
+    Speech recognition of a non-English original is in that language, so an
+    English auto-generated track next to it can only come from an English dub.
+    """
+    if is_english(original.language):
+        return None
+    dubs = [track for track in tracks if track.is_generated and is_english(track.language)]
+    return dubs[0] if dubs else None
 
 
 def google_translator(wait: Callable[[float], object]) -> Translator | None:
@@ -137,14 +176,12 @@ def _translated(original: Track, source: Source, text: tuple[Segment, ...]) -> T
     return Transcript("en", ENGLISH_NAME, source, text, original.language, original.language_name)
 
 
-def _attempt(action: Callable[[], _T], refusable: bool = False) -> _T | None:
+def _attempt(action: Callable[[], _T]) -> _T | None:
     """Run one possibility. Failures are logged; only blocks are passed on."""
     try:
         return action()
     except FetchError as error:
         if error.kind is ErrorKind.BLOCKED:
-            if refusable:
-                raise TranslationRefusedError from error
             raise
         _log.warning("no English from this source", exc_info=True)
         return None

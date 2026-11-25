@@ -229,3 +229,31 @@ def test_log_remembers_problems() -> None:
     log.error("e")
     assert log.problems == ["w", "e"]
     assert "exec" not in options(log)
+
+
+@pytest.mark.parametrize(
+    "problems", ["Sign in to confirm you’re not a bot", "HTTP Error 429: Too Many Requests"]
+)
+def test_blocked_details_stop_the_video(problems: str) -> None:
+    """No oEmbed request after a block (DECISIONS D42)."""
+    ytdlp, fake = client(info(title=None))
+    real = fake.extract_info
+
+    def warn_then_answer(url: str, download: bool) -> Any:
+        ytdlp._logger.warning(problems)
+        return real(url, download)
+
+    fake.extract_info = warn_then_answer  # type: ignore[method-assign]
+    session = FakeSession(FakeResponse(data={"title": "O"}))
+    with pytest.raises(FetchError) as error:
+        get_metadata(ID, ytdlp, session)
+    assert error.value.kind is ErrorKind.BLOCKED
+    assert session.calls == []
+
+
+def test_blocked_details_error_stops_the_video() -> None:
+    ytdlp, _ = client(DownloadError("HTTP Error 429: Too Many Requests"))
+    session = FakeSession(FakeResponse(data={"title": "O"}))
+    with pytest.raises(FetchError):
+        get_metadata(ID, ytdlp, session)
+    assert session.calls == []

@@ -53,6 +53,7 @@ pip install -U yt-dlp youtube-transcript-api
 - Videos without any captions can't be saved yet (planned: offline Whisper transcription).
 - Private, members-only and age-restricted videos aren't supported.
 - English versions are machine translations. When meaning matters, check the original file.
+- YouTube often refuses translations. For videos YouTube has dubbed into English, the captions of that dub are used instead (marked "auto-dubbed").
 - For dubbed videos TubeText uses the audio YouTube marks as original. If YouTube doesn't say, the video is reported as failed instead of saving a dub.
 - Sometimes YouTube's automatic captions detect the wrong language; then the captions themselves are wrong and TubeText can't fix that.
 - Sometimes a channel uploads captions under the wrong language (for example English text labelled Tamil). TubeText saves what YouTube labels.

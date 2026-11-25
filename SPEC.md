@@ -83,6 +83,7 @@ Needed: title, channel name, channel URL, upload date, duration, video URL.
 ### 6.2 Transcript — engine order
 - **Engine A: `youtube-transcript-api`** (fast, light). Use `YouTubeTranscriptApi().list(video_id)` then pick tracks (6.3) and `.fetch()`.
 - **Engine B: `yt-dlp`** — used when engine A raises `PoTokenRequired`, returns an empty transcript, or fails with an unexpected error. Download only the subtitle track (never media) in `json3` format to a temp folder, parse, delete temp files.
+- If yt-dlp's request for the video details is refused (429 or "not a bot"), the video counts as IP-blocked at once: no oEmbed, no engines.
 - Do **not** fall back on these, they're final: video unavailable / private / removed, age-restricted, members-only, no captions at all. Report them.
 - **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop. 
 - **Translation refused** (a block or 429 only while asking for YouTube's translation): save the original, say that YouTube is refusing translations right now, and ask for no more YouTube translations in this batch. It does not count towards the IP-block stop. Human-made English tracks are still saved. No automatic retry: running the same links later fetches only the English.
@@ -97,9 +98,10 @@ Definitions:
   4. several auto-generated tracks and no usable mark: don't guess; report that the original language is unclear
 - **English track** (only if the original isn't English and the English option is on), in this order:
   1. a manual English track (`en`, `en-US`, `en-GB`, …)
-  2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track)
-  3. if the optional `[translate]` extra is installed and the user enabled it in config: `deep-translator` GoogleTranslator, in chunks ≤ 4,500 chars, keeping segment timestamps
-  4. otherwise: save the original only, mark ⚠️ "English translation not available for this video".
+  2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track). In practice YouTube refused every such request so far, so treat it as unreliable.
+  3. YouTube's English auto-dub: an auto-generated English track next to a non-English original can only be the captions of the English dub. `transcript_source: "auto-dubbed"`, `translated_from` = the original language, and the note says it is the captions of a machine-translated dub.
+  4. if the optional `[translate]` extra is installed and the user enabled it in config: `deep-translator` GoogleTranslator, in chunks ≤ 4,500 chars, keeping segment timestamps
+  5. otherwise: save the original only, mark ⚠️ "English translation not available for this video".
 
 If the original is English, save one file only.
 
@@ -156,7 +158,7 @@ tool: "tubetext 0.1.0"
 [00:31](https://www.youtube.com/watch?v=abc123DEF45&t=31s) next paragraph …
 ```
 - `language` is the code from the file name; `language_code` is YouTube's full code, e.g. `en-US`.
-- `transcript_source` is one of: manual, auto-generated, youtube-translated, machine-translated. `translated_from` is e.g. "hi" on the English file. No comments in the real output.
+- `transcript_source` is one of: manual, auto-generated, youtube-translated, auto-dubbed, machine-translated. `translated_from` is e.g. "hi" on the English file. No comments in the real output.
 - All YAML values, except `null`, written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
 - **Timestamps ON:** group caption segments into paragraphs of about 30 seconds (setting `paragraph_seconds`, default 30), breaking at the first segment that crosses the limit. Each paragraph starts with a clickable timestamp. Use `h:mm:ss` for videos ≥ 1 hour.
 - **Timestamps OFF:** same paragraphs, no timestamps.

@@ -113,10 +113,6 @@ class FetchError(Exception):
         return self.kind in _FALLBACK_KINDS
 
 
-class TranslationRefusedError(Exception):
-    """YouTube refused a translation. Normal captions may still work (DECISIONS D38)."""
-
-
 def classify_text(text: str) -> ErrorKind:
     """Guess the kind of error from an English message by YouTube or a library."""
     lowered = text.lower().replace("’", "'")
