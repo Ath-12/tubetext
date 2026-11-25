@@ -35,7 +35,9 @@ Launched with `tubetext` (no arguments) or from a desktop shortcut. A single sma
 
 The window must never freeze: work runs in a background thread and sends updates to the UI through a `queue.Queue` polled with `after()`.
 
-Look: clean, native `ttk` theme, readable 10–11pt font, minimum width ~640px, resizable. No splash screens, no extra settings screens.
+Look: Windows 11 style with the `sv-ttk` (Sun Valley) theme, light or dark as Windows is set, dark title bar in dark mode. Segoe UI Variable, 10 pt body text, sizes scaled for the screen (per-monitor DPI aware). One accent button ("Get transcripts"), three numbered steps, a status list with coloured round icons, a drawn app icon, window title "TubeText". Resizable, minimum ~660×640 at 100 %. No splash screens, no extra settings screens.
+
+**Demo mode** (`TUBETEXT_FAKE_ENGINE=1`): a "DEMO MODE" banner at the top, made-up videos, nothing sent over the network, and files only go to a `_demo` subfolder of the chosen folder. The command line prints the same warning.
 
 ### 4.2 Command line
 ```

@@ -4,6 +4,7 @@ import argparse
 import io
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from tubetext import __version__, gui, services
@@ -72,7 +73,11 @@ def main(
         _complain(message)
     if not video_ids:
         return EXIT_BAD_INPUT
-    batch = _run(video_ids, _options(arguments, settings), make_services(settings))
+    options = _options(arguments, settings)
+    if services.demo_enabled():
+        options = replace(options, folder=services.output_folder(options.folder, demo=True))
+        _complain(f"DEMO MODE: made-up videos, nothing is downloaded. Files go to {options.folder}")
+    batch = _run(video_ids, options, make_services(settings))
     _print_summary(batch, len(errors))
     all_saved = all(result.status is not Status.FAILED for result in batch.results)
     complete = all_saved and not batch.not_processed and not errors

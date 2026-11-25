@@ -1,4 +1,4 @@
-"""Desktop window front-end (tkinter).
+"""Desktop window front-end (tkinter with the Windows 11 "Sun Valley" theme).
 
 The window only shows things. All work runs in one background thread, which
 sends events through a queue that the window reads every 100 ms (SPEC 4.1).
@@ -14,9 +14,9 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
-from tkinter import filedialog, font, ttk
+from tkinter import filedialog, ttk
 
-from tubetext import __version__
+from tubetext import look, services
 from tubetext.core.config import (
     Settings,
     config_path,
@@ -36,15 +36,27 @@ from tubetext.core.models import (
 )
 from tubetext.core.pipeline import BatchOptions, Services, process_batch
 from tubetext.core.urls import parse_links
-from tubetext.services import make_services
 
 _log = logging.getLogger("tubetext.gui")
 
+TITLE = "TubeText"
 HINT = "Paste one or more YouTube links, one per line"
+DEMO_BANNER = (
+    "DEMO MODE  ·  Made-up videos, nothing is downloaded. "
+    f'Files go to a "{services.DEMO_FOLDER}" folder inside the folder below.'
+)
 POLL_MS = 100
 CRASH_MESSAGE = FetchError(ErrorKind.UNKNOWN).message
+GAP = 16  # space between sections, in pixels at 100 %
 
 ServicesFactory = Callable[[Settings], Services]
+
+_KINDS = {
+    Status.SAVED: "saved",
+    Status.SKIPPED: "saved",
+    Status.PARTIAL: "warning",
+    Status.FAILED: "failed",
+}
 
 
 @dataclass(frozen=True)
@@ -58,12 +70,12 @@ def describe(result: Result) -> str:
     """Return the one-line status of a video for the progress list."""
     names = ", ".join(path.name for path in result.files)
     if result.status is Status.SAVED:
-        return f"✅ saved: {names}"
+        return f"Saved: {names}"
     if result.status is Status.SKIPPED:
-        return f"✅ already saved: {names}"
+        return f"Already saved: {names}"
     if result.status is Status.PARTIAL:
-        return f"⚠️ saved original only: {names} — {result.message}"
-    return f"❌ failed: {result.message}"
+        return f"Saved original only: {names} — {result.message}"
+    return f"Failed: {result.message}"
 
 
 class App:
@@ -74,12 +86,16 @@ class App:
         root: tk.Tk | tk.Toplevel,
         settings: Settings,
         notice: str | None = None,
-        make_batch_services: ServicesFactory = make_services,
+        make_batch_services: ServicesFactory = services.make_services,
         settings_file: Path | None = None,
+        *,
+        theme: str | None = None,
+        demo: bool | None = None,
     ) -> None:
         """Build the window in ``root``. ``notice`` is shown once, e.g. after a reset."""
         self.root = root
         self.settings = settings
+        self.demo = services.demo_enabled() if demo is None else demo
         self._make_services = make_batch_services
         self._settings_file = settings_file or config_path()
         self._events: queue.Queue[Event | _Finished] = queue.Queue()
@@ -90,6 +106,22 @@ class App:
         self._hint_shown = False
         self._last_folder: Path | None = None
 
+        main_window: tk.Tk = root.nametowidget(".")
+        self.palette = look.apply_theme(main_window, theme)
+        self.scale = look.ui_scale(root)
+        working = look.ACCENT if self.palette.name == "light" else "#60cdff"
+        self.icons = {
+            kind: look.status_icon(root, kind, color, self.palette)
+            for kind, color in (
+                ("saved", self.palette.saved),
+                ("warning", self.palette.warning),
+                ("failed", self.palette.failed),
+                ("working", working),
+                ("waiting", self.palette.subtle),
+            )
+        }
+        self.app_icons = look.app_icons(root)
+
         self.folder = tk.StringVar(value=settings.default_folder)
         self.make_default = tk.BooleanVar(value=False)
         self.file_format = tk.StringVar(value=settings.format)
@@ -99,59 +131,142 @@ class App:
         self.counter = tk.StringVar(value="")
         self.message = tk.StringVar(value=notice or "")
 
-        root.title(f"TubeText {__version__}")
-        root.minsize(640, 520)
+        root.title(TITLE)
+        root.iconphoto(True, *self.app_icons)
+        root.configure(background=self.palette.background)
+        root.minsize(self._px(660), self._px(640))
         if isinstance(root, tk.Tk):
             root.report_callback_exception = self._report_crash
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._build()
         self._show_hint()
+        look.dark_title_bar(root, self.palette.name == "dark")
+
+    def _px(self, pixels: int) -> int:
+        """Return a size in pixels for this screen, from a size at 100 %."""
+        return round(pixels * self.scale)
 
     # ---- layout
 
     def _build(self) -> None:
-        frame = ttk.Frame(self.root, padding=12)
-        frame.grid(sticky="nsew")
+        style = ttk.Style(self.root)
+        style.configure("Section.TLabel", font="SunValleyBodyStrongFont")
+        style.configure("Title.TLabel", font="SunValleySubtitleFont")
+        style.configure("Subtle.TLabel", foreground=self.palette.subtle)
+        style.configure("Treeview", rowheight=self._px(30))
+
+        page = ttk.Frame(self.root, padding=(self._px(24), self._px(20)))
+        page.grid(sticky="nsew")
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
-        frame.columnconfigure(1, weight=1)
-        frame.rowconfigure(6, weight=1)
+        page.columnconfigure(0, weight=1)
 
-        ttk.Label(frame, text="YouTube links").grid(row=0, column=0, columnspan=2, sticky="w")
-        self.paste_button = ttk.Button(frame, text="Paste", command=self.paste)
-        self.paste_button.grid(row=0, column=3, sticky="e")
-        links = ttk.Frame(frame)
-        links.grid(row=1, column=0, columnspan=4, sticky="nsew", pady=(4, 10))
-        links.columnconfigure(0, weight=1)
-        self.links = tk.Text(links, height=6, wrap="none", undo=True, font="TkDefaultFont")
-        self._text_color = self.links.cget("foreground")
+        row = self._build_header(page)
+        if self.demo:
+            row = self._build_banner(page, row)
+        row = self._build_links(page, row)
+        row = self._build_folder(page, row)
+        row = self._build_format(page, row)
+        row = self._build_run(page, row)
+        self._build_results(page, row)
+        page.rowconfigure(row, weight=1)
+        self._build_footer(page, row + 1)
+
+    def _section(self, parent: ttk.Frame, row: int, number: int, text: str) -> ttk.Frame:
+        """Add a numbered step heading and return the frame below it."""
+        heading = ttk.Frame(parent)
+        heading.grid(row=row, column=0, sticky="ew", pady=(self._px(GAP), self._px(6)))
+        heading.columnconfigure(1, weight=1)
+        ttk.Label(heading, text=f"{number}   {text}", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w"
+        )
+        body = ttk.Frame(parent)
+        body.grid(row=row + 1, column=0, sticky="nsew")
+        body.columnconfigure(0, weight=1)
+        self._heading = heading
+        return body
+
+    def _build_header(self, page: ttk.Frame) -> int:
+        header = ttk.Frame(page)
+        header.grid(row=0, column=0, sticky="ew")
+        logo = self.app_icons[1 if self.scale < 1.5 else 0]
+        ttk.Label(header, image=logo).grid(row=0, column=0, rowspan=2, padx=(0, self._px(12)))
+        ttk.Label(header, text=TITLE, style="Title.TLabel").grid(row=0, column=1, sticky="w")
+        ttk.Label(
+            header,
+            text="Save YouTube transcripts as Markdown or text files",
+            style="Subtle.TLabel",
+        ).grid(row=1, column=1, sticky="w")
+        return 1
+
+    def _build_banner(self, page: ttk.Frame, row: int) -> int:
+        self.banner = tk.Label(
+            page,
+            text=DEMO_BANNER,
+            background=self.palette.banner,
+            foreground=self.palette.banner_text,
+            font="SunValleyBodyStrongFont",
+            anchor="w",
+            justify="left",
+            wraplength=self._px(600),
+            padx=self._px(12),
+            pady=self._px(8),
+        )
+        self.banner.grid(row=row, column=0, sticky="ew", pady=(self._px(GAP), 0))
+        return row + 1
+
+    def _build_links(self, page: ttk.Frame, row: int) -> int:
+        body = self._section(page, row, 1, "Paste YouTube links")
+        self.paste_button = ttk.Button(self._heading, text="Paste", command=self.paste)
+        self.paste_button.grid(row=0, column=2, sticky="e")
+        self.links = tk.Text(
+            body,
+            height=5,
+            wrap="none",
+            undo=True,
+            font="SunValleyBodyFont",
+            background=self.palette.field,
+            foreground=self.palette.text,
+            insertbackground=self.palette.text,
+            selectbackground=look.ACCENT,
+            selectforeground="#ffffff",
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=self.palette.border,
+            highlightcolor=look.ACCENT,
+            padx=self._px(10),
+            pady=self._px(8),
+        )
         self.links.grid(row=0, column=0, sticky="nsew")
-        scroll = ttk.Scrollbar(links, orient="vertical", command=self.links.yview)
-        scroll.grid(row=0, column=1, sticky="ns")
+        scroll = ttk.Scrollbar(body, orient="vertical", command=self.links.yview)
+        scroll.grid(row=0, column=1, sticky="ns", padx=(self._px(4), 0))
         self.links.configure(yscrollcommand=scroll.set)
         self.links.bind("<FocusIn>", lambda _event: self._hide_hint())
         self.links.bind("<FocusOut>", lambda _event: self._show_hint())
+        return row + 2
 
-        ttk.Label(frame, text="Save to").grid(row=2, column=0, sticky="w")
-        ttk.Entry(frame, textvariable=self.folder, state="readonly").grid(
-            row=2, column=1, columnspan=2, sticky="ew", padx=(8, 8)
+    def _build_folder(self, page: ttk.Frame, row: int) -> int:
+        body = self._section(page, row, 2, "Choose where to save")
+        ttk.Entry(body, textvariable=self.folder, state="readonly").grid(
+            row=0, column=0, sticky="ew"
         )
-        self.browse_button = ttk.Button(frame, text="Browse…", command=self.browse)
-        self.browse_button.grid(row=2, column=3, sticky="e")
-        ttk.Checkbutton(frame, text="Make this my default", variable=self.make_default).grid(
-            row=3, column=1, sticky="w", padx=(8, 0), pady=(2, 8)
+        self.browse_button = ttk.Button(body, text="Browse…", command=self.browse)
+        self.browse_button.grid(row=0, column=1, sticky="e", padx=(self._px(8), 0))
+        ttk.Checkbutton(body, text="Make this my default", variable=self.make_default).grid(
+            row=1, column=0, sticky="w", pady=(self._px(6), 0)
         )
+        return row + 2
 
-        ttk.Label(frame, text="Format").grid(row=4, column=0, sticky="nw")
-        choices = ttk.Frame(frame)
-        choices.grid(row=4, column=1, columnspan=3, sticky="w", padx=(8, 0))
-        formats = ttk.Frame(choices)
+    def _build_format(self, page: ttk.Frame, row: int) -> int:
+        body = self._section(page, row, 3, "Choose a format")
+        formats = ttk.Frame(body)
         formats.grid(row=0, column=0, sticky="w")
         ttk.Radiobutton(formats, text="Markdown (.md)", value="md", variable=self.file_format).grid(
             row=0, column=0, sticky="w"
         )
         ttk.Radiobutton(formats, text="Text (.txt)", value="txt", variable=self.file_format).grid(
-            row=0, column=1, sticky="w", padx=(16, 0)
+            row=0, column=1, sticky="w", padx=(self._px(24), 0)
         )
         options = [
             ("Include timestamps", self.timestamps),
@@ -159,42 +274,55 @@ class App:
             ("Save again even if it exists", self.force),
         ]
         for number, (text, variable) in enumerate(options, start=1):
-            ttk.Checkbutton(choices, text=text, variable=variable).grid(
-                row=number, column=0, sticky="w", pady=(4 if number == 1 else 0, 0)
+            ttk.Checkbutton(body, text=text, variable=variable).grid(
+                row=number, column=0, sticky="w", pady=(self._px(8 if number == 1 else 2), 0)
             )
+        return row + 2
 
-        run = ttk.Frame(frame)
-        run.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(12, 8))
+    def _build_run(self, page: ttk.Frame, row: int) -> int:
+        run = ttk.Frame(page)
+        run.grid(row=row, column=0, sticky="ew", pady=(self._px(GAP + 4), self._px(10)))
         run.columnconfigure(1, weight=1)
-        self.run_button = ttk.Button(run, text="Get transcripts", command=self.start, width=16)
-        self.run_button.grid(row=0, column=0, sticky="w")
+        self.run_button = ttk.Button(
+            run, text="Get transcripts", command=self.start, style="Accent.TButton", width=16
+        )
+        self.run_button.grid(row=0, column=0, sticky="w", ipady=self._px(2))
         self.progress = ttk.Progressbar(run, mode="determinate")
-        self.progress.grid(row=0, column=1, sticky="ew", padx=12)
-        ttk.Label(run, textvariable=self.counter, width=10).grid(row=0, column=2, sticky="e")
+        self.progress.grid(row=0, column=1, sticky="ew", padx=self._px(16))
+        ttk.Label(run, textvariable=self.counter, style="Subtle.TLabel", width=8).grid(
+            row=0, column=2, sticky="e"
+        )
+        return row + 1
 
-        table = ttk.Frame(frame)
-        table.grid(row=6, column=0, columnspan=4, sticky="nsew")
+    def _build_results(self, page: ttk.Frame, row: int) -> None:
+        table = ttk.Frame(page)
+        table.grid(row=row, column=0, sticky="nsew")
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
-        self.results = ttk.Treeview(table, columns=("video", "result"), show="headings", height=8)
-        self.results.heading("video", text="Video")
-        self.results.heading("result", text="Result")
-        self.results.column("video", width=120, stretch=False)
-        self.results.column("result", width=480)
+        self.results = ttk.Treeview(
+            table, columns=("video", "result"), show="tree headings", height=5
+        )
+        self.results.heading("#0", text="")
+        self.results.heading("video", text="Video", anchor="w")
+        self.results.heading("result", text="Result", anchor="w")
+        self.results.column("#0", width=self._px(40), stretch=False, anchor="center")
+        self.results.column("video", width=self._px(120), stretch=False)
+        self.results.column("result", width=self._px(440))
         self.results.grid(row=0, column=0, sticky="nsew")
         bar = ttk.Scrollbar(table, orient="vertical", command=self.results.yview)
-        bar.grid(row=0, column=1, sticky="ns")
+        bar.grid(row=0, column=1, sticky="ns", padx=(self._px(4), 0))
         self.results.configure(yscrollcommand=bar.set)
         self.results.bind("<<TreeviewSelect>>", lambda _event: self._show_selected())
 
-        bottom = ttk.Frame(frame)
-        bottom.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(8, 0))
+    def _build_footer(self, page: ttk.Frame, row: int) -> None:
+        bottom = ttk.Frame(page)
+        bottom.grid(row=row, column=0, sticky="ew", pady=(self._px(12), 0))
         bottom.columnconfigure(0, weight=1)
-        ttk.Label(bottom, textvariable=self.message, wraplength=560, justify="left").grid(
+        ttk.Label(bottom, textvariable=self.message, wraplength=self._px(500), justify="left").grid(
             row=0, column=0, sticky="w"
         )
         self.open_button = ttk.Button(bottom, text="Open folder", command=self.open_folder)
-        self.open_button.grid(row=0, column=1, sticky="e")
+        self.open_button.grid(row=0, column=1, sticky="e", padx=(self._px(12), 0))
         self.open_button.state(["disabled"])
 
     # ---- links box
@@ -202,13 +330,13 @@ class App:
     def _show_hint(self) -> None:
         if not self.links.get("1.0", "end").strip():
             self.links.insert("1.0", HINT)
-            self.links.configure(foreground="gray")
+            self.links.configure(foreground=self.palette.subtle)
             self._hint_shown = True
 
     def _hide_hint(self) -> None:
         if self._hint_shown:
             self.links.delete("1.0", "end")
-            self.links.configure(foreground=self._text_color)
+            self.links.configure(foreground=self.palette.text)
             self._hint_shown = False
 
     def link_text(self) -> str:
@@ -250,7 +378,7 @@ class App:
         self.results.delete(*self.results.get_children())
         self._rows = {}
         for error in parsed.errors:
-            self.results.insert("", "end", values=("", f"❌ {error}"))
+            self.results.insert("", "end", image=self.icons["failed"], values=("", error))
         if not parsed.video_ids:
             self.message.set("Paste at least one YouTube video link." if not parsed.errors else "")
             return
@@ -261,9 +389,11 @@ class App:
             )
             return
         for video_id in parsed.video_ids:
-            self._rows[video_id] = self.results.insert("", "end", values=(video_id, "waiting"))
+            self._rows[video_id] = self.results.insert(
+                "", "end", image=self.icons["waiting"], values=(video_id, "Waiting")
+            )
         self._remember_choices()
-        folder = Path(self.folder.get())
+        folder = services.output_folder(Path(self.folder.get()), self.demo)
         self._last_folder = folder
         options = BatchOptions(
             folder=folder,
@@ -324,20 +454,21 @@ class App:
 
     def _show(self, event: Event) -> None:
         if isinstance(event, VideoStarted):
-            self._set_row(event.video_id, "⏳ working")
+            self._set_row(event.video_id, "working", "Working…")
         elif isinstance(event, VideoFinished):
-            self._set_row(event.result.video_id, describe(event.result))
+            result = event.result
+            self._set_row(result.video_id, _KINDS[result.status], describe(result))
             self.progress.configure(value=event.index)
             self.counter.set(f"{event.index} of {event.total}")
         elif isinstance(event, BatchStopped):
             for video_id in event.not_processed:
-                self._set_row(video_id, "not processed")
+                self._set_row(video_id, "waiting", "Not processed")
             self.message.set(event.message)
 
-    def _set_row(self, video_id: str, text: str) -> None:
+    def _set_row(self, video_id: str, kind: str, text: str) -> None:
         row = self._rows.get(video_id)
         if row is not None:
-            self.results.item(row, values=(video_id, text))
+            self.results.item(row, image=self.icons[kind], values=(video_id, text))
             self.results.see(row)
 
     def _show_selected(self) -> None:
@@ -400,11 +531,11 @@ def _work(
     """
     crashed = False
     try:
-        services = make_batch_services(settings)
+        batch_services = make_batch_services(settings)
         try:
-            process_batch(video_ids, options, services, events.put, stop)
+            process_batch(video_ids, options, batch_services, events.put, stop)
         finally:
-            services.close()
+            batch_services.close()
     except Exception:
         _log.exception("the batch crashed")
         crashed = True
@@ -412,11 +543,11 @@ def _work(
 
 
 def _sharp_on_windows() -> None:
-    """Ask Windows not to blur the window on high-resolution screens."""
+    """Ask Windows not to blur the window on high-resolution screens (per-monitor aware)."""
     windll = getattr(__import__("ctypes"), "windll", None)
     if windll is not None:
         with contextlib.suppress(AttributeError, OSError):
-            windll.shcore.SetProcessDpiAwareness(1)
+            windll.shcore.SetProcessDpiAwareness(2)
 
 
 def main() -> int:
@@ -424,6 +555,7 @@ def main() -> int:
     start_logging(log_path())
     settings, notice = load_settings(config_path())
     _sharp_on_windows()
+    look.taskbar_identity()
     try:
         root = tk.Tk()
     except tk.TclError:
@@ -431,9 +563,9 @@ def main() -> int:
         if sys.stderr is not None:
             sys.stderr.write("The TubeText window can't be opened on this computer.\n")
         return 1
-    for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont"):
-        with contextlib.suppress(tk.TclError):
-            font.nametofont(name).configure(size=10)
-    App(root, settings, notice)
+    root.withdraw()  # build first, then show, so the window doesn't flicker
+    app = App(root, settings, notice)
+    root.geometry(f"{app._px(720)}x{app._px(820)}")
+    root.deiconify()
     root.mainloop()
     return 0

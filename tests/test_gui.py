@@ -9,11 +9,12 @@ import tkinter as tk
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
+from tkinter import ttk
 
 import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
-from tubetext import gui, services
+from tubetext import gui, look, services
 from tubetext.core.config import Settings, load_settings
 from tubetext.core.models import Result, Status, Track
 from tubetext.core.pipeline import Services
@@ -60,14 +61,14 @@ def root(main_window: tk.Tk) -> Iterator[tk.Toplevel]:
 def make_app(root: tk.Tk, tmp_path: Path) -> Iterator[Callable[..., App]]:
     apps: list[App] = []
 
-    def build(engine: FakeEngine | None = None, **settings: object) -> App:
+    def build(engine: FakeEngine | None = None, demo: bool = False, **settings: object) -> App:
         engine = engine or FakeEngine([make_track("en", "English")])
 
         def factory(_settings: Settings) -> Services:
             return Services(make_meta, (engine,), lambda: NOW, wait=lambda *_: None)
 
         chosen = Settings(default_folder=str(tmp_path / "out"), **settings)  # type: ignore[arg-type]
-        app = App(root, chosen, None, factory, tmp_path / "config.json")
+        app = App(root, chosen, None, factory, tmp_path / "config.json", demo=demo)
         apps.append(app)
         return app
 
@@ -114,14 +115,14 @@ def test_batch_saves_files_and_shows_progress(make_app: Callable[..., App], tmp_
     assert app.run_button.cget("text") == "Stop"
     wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
     found = rows(app)
-    assert found[0] == ("", "❌ Not a YouTube video link: https://evil.com/x")
-    assert all(text.startswith("✅ saved: How Transformers Work [video") for _, text in found[1:])
+    assert found[0] == ("", "Not a YouTube video link: https://evil.com/x")
+    assert all(text.startswith("Saved: How Transformers Work [video") for _, text in found[1:])
     assert app.counter.get() == "3 of 3"
     assert len(list((tmp_path / "out").iterdir())) == 3
     assert "disabled" not in app.open_button.state()
     app.results.selection_set(app.results.get_children()[1])
     app.root.update()
-    assert app.message.get().startswith("video000000: ✅ saved: How Transformers Work")
+    assert app.message.get().startswith("video000000: Saved: How Transformers Work")
     assert app.run_button.cget("text") == "Get transcripts"
 
 
@@ -130,7 +131,7 @@ def test_second_run_says_already_saved_and_force_saves_again(
 ) -> None:
     app = make_app()
     type_links(app, VIDEO_IDS[0])
-    expected = {False: "✅ already saved", True: "✅ saved"}
+    expected = {False: "Already saved", True: "Saved"}
     for number, force in enumerate((False, False, True)):
         app.force.set(force)
         app.start()
@@ -149,7 +150,7 @@ def test_stop_finishes_the_current_video(make_app: Callable[..., App]) -> None:
     assert app.run_button.cget("text") == "Stopping…"
     engine.go.set()
     wait_until(app, lambda: not app.running and app.run_button.cget("text") == "Get transcripts")
-    assert [text for _, text in rows(app)].count("not processed") == 2
+    assert [text for _, text in rows(app)].count("Not processed") == 2
     assert app.message.get() == "Stopped."
     assert engine.calls == VIDEO_IDS[:1]
 
@@ -275,10 +276,10 @@ def test_crash_in_a_button_is_a_plain_message(make_app: Callable[..., App]) -> N
 @pytest.mark.parametrize(
     ("result", "expected"),
     [
-        (Result("x", Status.SAVED, (Path("a.md"), Path("b.md"))), "✅ saved: a.md, b.md"),
-        (Result("x", Status.SKIPPED, (Path("a.md"),)), "✅ already saved: a.md"),
-        (Result("x", Status.PARTIAL, (Path("a.md"),), "why"), "⚠️ saved original only: a.md — why"),
-        (Result("x", Status.FAILED, message="why"), "❌ failed: why"),
+        (Result("x", Status.SAVED, (Path("a.md"), Path("b.md"))), "Saved: a.md, b.md"),
+        (Result("x", Status.SKIPPED, (Path("a.md"),)), "Already saved: a.md"),
+        (Result("x", Status.PARTIAL, (Path("a.md"),), "why"), "Saved original only: a.md — why"),
+        (Result("x", Status.FAILED, message="why"), "Failed: why"),
     ],
 )
 def test_describe(result: Result, expected: str) -> None:
@@ -298,3 +299,107 @@ def test_demo_engine_needs_no_network(tmp_path: Path, monkeypatch: pytest.Monkey
     assert statuses == {Status.SAVED, Status.PARTIAL, Status.FAILED}
     monkeypatch.delenv(services.FAKE_ENGINE_VARIABLE)
     assert services.make_services(Settings()).engines[0].name == "youtube-transcript-api"
+
+
+def test_window_title_and_icons(make_app: Callable[..., App], root: tk.Toplevel) -> None:
+    app = make_app()
+    assert root.title() == "TubeText"
+    assert not hasattr(app, "banner")
+    size = round(16 * look.ui_scale(root))
+    assert {icon.width() for icon in app.icons.values()} == {size}
+    assert [icon.width() for icon in app.app_icons] == [64, 32, 16]
+    assert str(app.run_button.cget("style")) == "Accent.TButton"
+
+
+def test_demo_mode_has_a_banner_and_its_own_folder(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app = make_app(demo=True)
+    assert "DEMO MODE" in app.banner.cget("text")
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert [path.name for path in (tmp_path / "out").iterdir()] == ["_demo"]
+    assert len(list((tmp_path / "out" / "_demo").iterdir())) == 1
+    assert app._last_folder == tmp_path / "out" / "_demo"
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_both_themes(root: tk.Toplevel, tmp_path: Path, theme: str) -> None:
+    app = App(root, Settings(default_folder=str(tmp_path)), None, theme=theme, demo=False)
+    assert app.palette.name == theme
+    assert app.links.cget("background") == app.palette.field
+    assert ttk.Style(root).theme_use() == f"sun-valley-{theme}"
+    root.destroy()
+
+
+def test_system_theme_reads_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    import winreg
+
+    for value, expected in ((1, "light"), (0, "dark")):
+        monkeypatch.setattr(winreg, "QueryValueEx", lambda _key, _name, v=value: (v, 4))
+        assert look.system_theme() == expected
+
+    def missing(*_args: object) -> object:
+        raise OSError("no such key")
+
+    monkeypatch.setattr(winreg, "OpenKey", missing)
+    assert look.system_theme() == "light"
+
+
+def test_cli_demo_mode_uses_the_demo_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tubetext import cli
+
+    monkeypatch.setenv(services.FAKE_ENGINE_VARIABLE, "1")
+    monkeypatch.setattr(cli, "config_path", lambda: tmp_path / "config.json")
+    monkeypatch.setattr(cli, "log_path", lambda: tmp_path / "log" / "tubetext.log")
+    fast = replace(services.demo_services(0), wait=lambda *_: None)
+    assert cli.main(["demo0000000", "-o", str(tmp_path / "out")], lambda _s: fast) == 0
+    assert "DEMO MODE" in capsys.readouterr().err
+    assert [path.name for path in (tmp_path / "out").iterdir()] == ["_demo"]
+    logger = __import__("logging").getLogger("tubetext")
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    logger.propagate = True
+
+
+def test_theme_files_are_read_again_after_a_failed_read(
+    main_window: tk.Tk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    real = look.sv_ttk.set_theme
+
+    def flaky(theme: str, root: tk.Tk) -> None:
+        calls.append(theme)
+        if len(calls) == 1:
+            raise tk.TclError('couldn\'t read file "sv.tcl": no such file or directory')
+        real(theme, root)
+
+    monkeypatch.setattr(look.sv_ttk, "set_theme", flaky)
+    assert look.apply_theme(main_window, "dark").name == "dark"
+    assert calls == ["light", "light", "dark"]
+    real("light", main_window)
+
+
+def test_plain_look_when_theme_files_cannot_be_read(
+    main_window: tk.Tk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_theme: str, _root: tk.Tk) -> None:
+        raise tk.TclError('couldn\'t read file "sv.tcl": no error')
+
+    monkeypatch.setattr(look.sv_ttk, "set_theme", broken)
+    assert look.apply_theme(main_window, "dark") is look.LIGHT
+
+
+def test_other_theme_errors_are_not_hidden(
+    main_window: tk.Tk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_theme: str, _root: tk.Tk) -> None:
+        raise tk.TclError("something else")
+
+    monkeypatch.setattr(look.sv_ttk, "set_theme", broken)
+    with pytest.raises(tk.TclError):
+        look.apply_theme(main_window, "light")

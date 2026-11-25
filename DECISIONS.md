@@ -47,6 +47,10 @@
 | D43 | The background thread gets no reference to the window, only the queue, the stop flag and its inputs | tkinter may only be used from the window's thread; a stray reference let Python free window objects in the wrong thread, which hung the tests. |
 | D44 | Closing the window during a run hides it, stops after the current video, then quits | No half-written work, and no waiting in front of a frozen window. |
 | D45 | `TUBETEXT_FAKE_ENGINE=1` (in `services.py`, outside `core/`) gives made-up videos with no network, for the window and the command line | TASKS M6 asks for it; keeping it out of `core/` means the real engine has no demo code in it. |
+| D46 | Window theme: `sv-ttk` 2.6.1 (MIT, no dependencies, pip-audit clean). Dark mode read from the Windows registry with the standard library, not `darkdetect` | Atharva's choice, checked: the closest Windows 11 look while staying on tkinter. It is theme files plus 48 lines of Python. Its last release was June 2025, so updates are slow; that matters little for theme files. `darkdetect` was last released in 2022 and isn't needed. |
+| D47 | If Tk can't read the theme file, retry twice, then fall back to the plain look | In tests Tk sometimes failed to read the file right after reading the dark-mode setting; a retry was needed in 2 of 3 test runs. Never reproduced in a fresh process. The window must never fail to open because of its looks. |
+| D48 | Icons are drawn in code and cached; no image files in the repository | Nothing binary to review; sizes follow the screen scale. |
+| D49 | Demo mode shows a banner and writes only to `<folder>\_demo`, in the window and the command line | Atharva tested demo files as real ones by mistake. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

@@ -118,3 +118,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 2026-11-26 03:10 · Track listing worked on another connection; fixtures saved, Q6 fixed (D39) · next: Atharva retests the Hindi video into a new folder, then M6 · engine A against the real site after this fix is untested
 - 2026-11-26 · Atharva's Hindi retest: Hindi saved in Devanagari, translation refused again. Added the English auto-dub as a source (D41) and the blocked-details stop (D42) · next: M6
 - 2026-11-26 · M6 built: window, demo mode, 18 window tests; checked by photographing the demo window · next: Atharva tests the window, then M7
+- 2026-11-26 · Real test passed (2 videos). Windows 11 look (sv-ttk), demo banner and `_demo` folder; checked with screenshots, light and dark; no YouTube requests · next: Atharva approves the look, then M7

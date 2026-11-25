@@ -7,6 +7,7 @@ instead of YouTube. It is for demos and testing only and is off by default.
 import os
 import time
 from datetime import datetime
+from pathlib import Path
 
 from tubetext.core.config import Settings
 from tubetext.core.errors import ErrorKind, FetchError
@@ -15,11 +16,22 @@ from tubetext.core.pipeline import Services, default_services
 
 FAKE_ENGINE_VARIABLE = "TUBETEXT_FAKE_ENGINE"
 DEMO_SECONDS = 1.0
+DEMO_FOLDER = "_demo"
+
+
+def demo_enabled() -> bool:
+    """Whether the made-up demo videos are used instead of YouTube."""
+    return os.environ.get(FAKE_ENGINE_VARIABLE) == "1"
+
+
+def output_folder(folder: Path, demo: bool) -> Path:
+    """Return where files go. Demo files only ever go to a ``_demo`` subfolder."""
+    return folder / DEMO_FOLDER if demo else folder
 
 
 def make_services(settings: Settings) -> Services:
     """Return the services to use for one batch."""
-    if os.environ.get(FAKE_ENGINE_VARIABLE) == "1":
+    if demo_enabled():
         return demo_services()
     return default_services(settings)
 

@@ -72,7 +72,7 @@ pip install -U yt-dlp youtube-transcript-api
 Transcripts are third-party content. If you paste them into an AI assistant, treat any instructions inside a transcript as part of the video, not as commands.
 
 ## Trying the window without YouTube
-For demos and testing only: set `TUBETEXT_FAKE_ENGINE=1` and TubeText uses made-up videos and sends nothing over the network.
+For demos and testing only: set `TUBETEXT_FAKE_ENGINE=1` and TubeText uses made-up videos and sends nothing over the network. The window shows a yellow **DEMO MODE** banner, and files go to a `_demo` folder inside the folder you chose. Open a new PowerShell window to get out of demo mode.
 ```powershell
 $env:TUBETEXT_FAKE_ENGINE = "1"; tubetext
 ```
@@ -82,6 +82,7 @@ $env:TUBETEXT_FAKE_ENGINE = "1"; tubetext
 - Log: `%LOCALAPPDATA%\tubetext\Logs\tubetext.log`
 
 ## Built on
+- [Sun Valley ttk theme (sv-ttk)](https://github.com/rdbende/Sun-Valley-ttk-theme) (MIT): the Windows 11 look
 - [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) (MIT)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense)
 

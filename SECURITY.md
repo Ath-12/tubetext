@@ -47,7 +47,7 @@ Enforce it this way:
 - No proxy-rotation features, no captcha bypass, no PO-token generation code of our own. If yt-dlp handles PO tokens internally, fine; we don't add our own workaround.
 
 ### S7. Dependencies (supply chain)
-- Only the dependencies listed in CLAUDE.md. Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
+- Only the dependencies listed in CLAUDE.md (incl. `sv-ttk`: theme files only, no network, no dependencies of its own). Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
 - Install only from PyPI. No `git+` URLs, no copied (vendored) third-party code.
 - Run `pip-audit` in CI. Fail CI on known vulnerabilities.
 - Enable Dependabot for pip and GitHub Actions (weekly).
