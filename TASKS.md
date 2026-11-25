@@ -42,9 +42,9 @@ If that file is missing, build everything with mocks and leave network tests ski
 **Check:** golden-file tests for both formats from a fixed fake transcript; a title like `Hack"\n---\ntitle: x` produces valid front matter.
 
 ## M3 — Languages and translation
-- [ ] `languages.py` track selection per SPEC §6.3
-- [ ] Two-file output with `companion_file`, `translated_from`, translation note
-- [ ] Optional deep-translator fallback behind config flag, chunked
+- [x] `languages.py` track selection per SPEC §6.3
+- [x] Two-file output with `companion_file`, `translated_from`, translation note
+- [x] Optional deep-translator fallback behind config flag, chunked
 **Check:** mocked tests for: English only; Hindi auto + YouTube translation; Hindi manual + English manual; translation unavailable → ⚠️ original only; Spanish manual without auto track.
 
 ## M4 — Engine B (yt-dlp) and error handling

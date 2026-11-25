@@ -32,6 +32,7 @@
 | D28 | `requests` is used directly | Already installed by `youtube-transcript-api`, which needs our own session for the 20 s timeout and host checks. Nothing new is installed. |
 | D29 | No auto-generated track: the audio language YouTube reports decides, then the first manual track | Neither library says which track is the default. |
 | D30 | `[text](link)` and `![image](link)` in captions, titles and channel names are escaped too | An image link could load a tracker when the file is opened. |
+| D31 | If the first engine has no English, the second engine is asked too; a YouTube translation must come from exactly the original track | Fewer missing English files, at the cost of at most one more caption request. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

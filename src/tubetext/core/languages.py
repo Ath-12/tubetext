@@ -1,8 +1,22 @@
 """Choose caption tracks and handle translation."""
 
-from collections.abc import Sequence
+import importlib
+import logging
+import os
+from collections.abc import Callable, Iterable, Sequence
+from typing import TypeVar
 
-from tubetext.core.models import Track
+from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.models import Segment, SegmentLoader, Source, Track, Transcript
+
+_log = logging.getLogger("tubetext.languages")
+ENGLISH_NAME = "English"
+MAX_CHUNK = 4500
+CHUNK_PAUSE_SECONDS = 1.0
+
+Translator = Callable[[tuple[Segment, ...]], tuple[Segment, ...]]
+TrackLoader = Callable[[], tuple[Track, ...]]
+_T = TypeVar("_T")
 
 
 def base_language(code: str) -> str:
@@ -36,8 +50,115 @@ def choose_manual_english(tracks: Sequence[Track]) -> Track | None:
     return _find_language([track for track in tracks if not track.is_generated], "en")
 
 
+def get_english(
+    original: Track,
+    segments: tuple[Segment, ...],
+    track_loaders: Iterable[TrackLoader],
+    translator: Translator | None,
+) -> Transcript | None:
+    """Return an English version of a non-English original, or None (SPEC 6.3).
+
+    Each loader gives one engine's tracks. An IP block is raised, not hidden
+    (DECISIONS D23); any other failure moves on to the next possibility.
+    """
+    for load_tracks in track_loaders:
+        tracks = _attempt(load_tracks) or ()
+        manual = choose_manual_english(tracks)
+        if manual is not None:
+            text = _attempt(manual.fetch)
+            if text:
+                return Transcript(manual.language, manual.language_name, Source.MANUAL, text)
+        loader = _youtube_translation(tracks, original)
+        if loader is not None:
+            text = _attempt(loader)
+            if text:
+                return _translated(original, Source.YOUTUBE_TRANSLATED, text)
+    if translator is not None:
+        text = _attempt(lambda: translator(segments))
+        if text:
+            return _translated(original, Source.MACHINE_TRANSLATED, text)
+    return None
+
+
+def google_translator(wait: Callable[[float], object]) -> Translator | None:
+    """Return the optional Google translator, or None if it isn't installed.
+
+    Only used when the user turned it on. It sends the captions to Google.
+    """
+    os.environ["NETRC"] = os.devnull  # deep-translator's requests must not read .netrc
+    try:
+        module = importlib.import_module("deep_translator")
+    except ImportError:
+        _log.warning("the translate extra is not installed")
+        return None
+    service = module.GoogleTranslator(source="auto", target="en", proxies={"http": "", "https": ""})
+
+    def translate(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
+        result: list[Segment] = []
+        for position, chunk in enumerate(_chunks(segments)):
+            if position:
+                wait(CHUNK_PAUSE_SECONDS)
+            result += _translate_chunk(service.translate, chunk)
+        return tuple(result)
+
+    return translate
+
+
 def _find_language(tracks: Sequence[Track], code: str) -> Track | None:
     """Find a track by exact language code, else by main language."""
     exact = (track for track in tracks if track.language.lower() == code.lower())
     similar = (track for track in tracks if base_language(track.language) == base_language(code))
     return next(exact, None) or next(similar, None)
+
+
+def _youtube_translation(tracks: Sequence[Track], original: Track) -> SegmentLoader | None:
+    """Find YouTube's own translation of exactly the original track."""
+    for track in tracks:
+        same = (track.language, track.is_generated) == (original.language, original.is_generated)
+        if same and track.fetch_english is not None:
+            return track.fetch_english
+    return None
+
+
+def _translated(original: Track, source: Source, text: tuple[Segment, ...]) -> Transcript:
+    return Transcript("en", ENGLISH_NAME, source, text, original.language, original.language_name)
+
+
+def _attempt(action: Callable[[], _T]) -> _T | None:
+    """Run one possibility. Failures are logged; only an IP block is passed on."""
+    try:
+        return action()
+    except FetchError as error:
+        if error.kind is ErrorKind.BLOCKED:
+            raise
+        _log.warning("no English from this source", exc_info=True)
+        return None
+
+
+def _translate_chunk(translate: Callable[[str], object], chunk: Sequence[Segment]) -> list[Segment]:
+    """Translate one chunk, one line per segment, so the timestamps still fit."""
+    try:
+        answer = translate("\n".join(segment.text for segment in chunk))
+    except Exception as error:
+        # "from None": the library's error text contains the captions, which must not be logged.
+        raise FetchError(ErrorKind.UNKNOWN, f"Google: {type(error).__name__}") from None
+    lines = answer.split("\n") if isinstance(answer, str) else []
+    if len(lines) != len(chunk):
+        raise FetchError(ErrorKind.UNKNOWN, "Google changed the number of lines")
+    return [Segment(segment.start, line) for segment, line in zip(chunk, lines, strict=True)]
+
+
+def _chunks(segments: Sequence[Segment]) -> list[list[Segment]]:
+    """Split into chunks of at most MAX_CHUNK characters; each segment on one line."""
+    chunks: list[list[Segment]] = []
+    size = 0
+    for segment in segments:
+        text = " ".join(segment.text.split())[: MAX_CHUNK - 1]
+        if not text:
+            continue
+        if not chunks or size + len(text) + 1 > MAX_CHUNK:
+            chunks.append([])
+            size = 0
+        chunks[-1].append(Segment(segment.start, text))
+        size += len(text) + 1
+    return chunks
