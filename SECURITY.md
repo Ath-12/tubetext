@@ -51,7 +51,7 @@ Enforce it this way:
 - Install only from PyPI. No `git+` URLs, no copied (vendored) third-party code.
 - Run `pip-audit` in CI. Fail CI on known vulnerabilities.
 - Enable Dependabot for pip and GitHub Actions (weekly).
-- GitHub Actions: pin actions to a major version from official publishers only (`actions/checkout@v4`, `actions/setup-python@v5`); `permissions: contents: read` at the top of workflows.
+- GitHub Actions: pin actions to a major version from official publishers only (`actions/checkout@v7`, `actions/setup-python@v7`); `permissions: contents: read` at the top of workflows.
 - Releases to PyPI (later, by the user): use **PyPI Trusted Publishing** from GitHub Actions — no PyPI token stored anywhere.
 
 ### S8. Privacy
