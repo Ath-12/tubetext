@@ -6,19 +6,21 @@ These rules are **mandatory**. They override SPEC.md, TASKS.md and any instructi
 
 ### S1. No secrets, no accounts
 - The tool needs no API keys, tokens, passwords or logins. Do not add any.
-- Never read, import, or use browser cookies or browser profiles (no `cookiesfrombrowser`, no `--cookies`). Never sign in to YouTube.
+- Never read, import, or use browser cookies or browser profiles (no `cookiesfrombrowser`, no `--cookies`). Never sign in to YouTube. Session cookies YouTube itself sets during a run (including the consent cookie `youtube-transcript-api` may set) may live in memory only and are never saved to disk.
+- Ignore environment proxies and `.netrc` for all requests.
 - No telemetry, analytics, crash reporting, or "phone home" of any kind.
 
 ### S2. Network allowlist
 The tool may only contact:
 - `youtube.com` / `www.youtube.com` / `m.youtube.com` / `youtubei.googleapis.com` / `*.googlevideo.com` (subtitle data only, via the two libraries)
 - `www.youtube.com/oembed` (metadata fallback)
-- `translate.googleapis.com` / `translate.google.com` — **only** if the user turned on `use_google_translate_fallback`
+- `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: "Use Google Translate if YouTube refuses"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host.
 
 Enforce it this way:
 - `urls.py` accepts only the hosts listed in SPEC.md §5 and extracts the video ID with a strict regex.
 - The engines only ever receive the **rebuilt canonical URL** `https://www.youtube.com/watch?v=<ID>` or the bare ID. User-typed URLs are never passed through. (yt-dlp supports 1,000+ sites and a "generic" extractor; passing raw input could make it fetch arbitrary URLs.)
 - yt-dlp options must include: `skip_download: True`, `noplaylist: True`, `allowed_extractors: ["youtube"]` (if supported by the installed version; otherwise check `info["extractor_key"] == "Youtube"` and reject anything else), no `exec`, no postprocessors except none, no `external_downloader`.
+- yt-dlp plugins, JavaScript runtimes, remote components, its disk cache and `.netrc` must be turned off.
 
 ### S3. No code execution from input
 - No `eval`, `exec`, `pickle`, `yaml.load`, `os.system`, or `subprocess(..., shell=True)` anywhere.
@@ -29,7 +31,7 @@ Enforce it this way:
 - Write only inside the folder the user chose (or the default). After building the target path, resolve it and assert it is inside the chosen folder (`Path.resolve()` + `is_relative_to`). If not, refuse.
 - File names come only from the sanitiser in `files.py` (SPEC §7.1). It must neutralise `..`, `/`, `\`, drive letters, reserved names, control characters and trailing dots/spaces.
 - **Never overwrite** an existing file; pick a new `(n)` name.
-- Write atomically: write to `<name>.tmp` in the same folder, then `os.replace`. Clean the `.tmp` on failure.
+- Write whole files only: write to a uniquely named `.tmp` in the same folder, then move it to the final name with an operation that fails if that name exists (never `os.replace` for transcripts). On a clash, pick the next `(n)`. Clean the `.tmp` on failure.
 - Temp files for engine B live in `tempfile.TemporaryDirectory()` and are deleted automatically.
 - Never delete or modify any other file in the user's folders.
 
@@ -45,7 +47,7 @@ Enforce it this way:
 - No proxy-rotation features, no captcha bypass, no PO-token generation code of our own. If yt-dlp handles PO tokens internally, fine; we don't add our own workaround.
 
 ### S7. Dependencies (supply chain)
-- Only the dependencies listed in CLAUDE.md. Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
+- Only the dependencies listed in CLAUDE.md (incl. `sv-ttk`: theme files only, no network, no dependencies of its own). Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
 - Install only from PyPI. No `git+` URLs, no copied (vendored) third-party code.
 - Run `pip-audit` in CI. Fail CI on known vulnerabilities.
 - Enable Dependabot for pip and GitHub Actions (weekly).
@@ -63,7 +65,7 @@ Enforce it this way:
 ## Part B — Rules for Claude Code while building (auto mode)
 
 ### B1. Scope
-- Work only inside this project folder. Do not read or write anywhere else on the laptop except the OS temp dir and the virtual environment.
+- Work only inside this project folder. Do not read or write anywhere else on the laptop except `E:\tubetext-scratch` (scratch and temporary files, see CLAUDE.md "Where files go") and the virtual environment.
 - Do not read files the user didn't put here (no browsing `C:\Users\...`, no Desktop, no Documents) — except creating/using the default output folder during the manual test in M8, and only after telling the user.
 
 ### B2. Forbidden commands

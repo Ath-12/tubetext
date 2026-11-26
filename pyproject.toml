@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tubetext"
+dynamic = ["version"]
+description = "Save YouTube transcripts as Markdown or text files, in the folder you choose."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Atharva" }]
+dependencies = [
+    "youtube-transcript-api>=1.2",
+    "yt-dlp>=2026.1.1",
+    "platformdirs>=4",
+    "sv-ttk>=2.6",
+]
+
+[project.optional-dependencies]
+dev = [
+    "build>=1.2",
+    "mypy>=1.11",
+    "pip-audit>=2.7",
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+tubetext = "tubetext.cli:main"
+
+[project.gui-scripts]
+tubetext-gui = "tubetext.gui:main"
+
+[project.urls]
+Homepage = "https://github.com/Ath-12/tubetext"
+
+[tool.hatch.version]
+path = "src/tubetext/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tubetext"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/SECURITY.md"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# S = security checks (eval, exec, pickle, shell=True); D1 = docstrings on public code.
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN", "D1", "S", "T20"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "D1", "ANN401"]
+"src/tubetext/cli.py" = ["T20"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = ["network: talks to the real YouTube; run only when asked"]
+
+[[tool.mypy.overrides]]
+# These libraries ship without type hints.
+module = ["yt_dlp.*"]
+ignore_missing_imports = true

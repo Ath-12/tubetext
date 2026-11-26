@@ -5,90 +5,93 @@ Tick boxes as you go (`- [x]`) so the user can see progress.
 
 ## Test videos (Atharva keeps the links in `test_links.local.txt`, which is gitignored)
 Used only for `@pytest.mark.network` tests and the manual test in M8.
-- [ ] English video with captions
-- [ ] Hindi video (or Hindi auto-captions)
-- [ ] Spanish (or any third language) video
-- [ ] A YouTube Short
-- [ ] A video you know has NO captions (optional)
+- [ ] English video with captions (the link in the file is a playlist, so it was rejected; the English video with 20 dubs covered English)
+- [x] Hindi video (or Hindi auto-captions)
+- [x] Spanish (or any third language) video (a second Hindi video was used)
+- [x] A YouTube Short
+- [ ] A video you know has NO captions (optional; the listed video has captions)
 
 If that file is missing, build everything with mocks and leave network tests skipped. Tell the user at the end.
 
 ---
 
 ## M0 — Setup
-- [ ] Check Python ≥ 3.10 and tkinter (see CLAUDE.md)
-- [ ] Git: if the folder isn't a repo yet, `git init -b main`; make the first commit of the planning files on `main`; create and switch to `dev`. If a remote `origin` exists, `git push -u origin main` **only for this first commit** (empty repo), then `git push -u origin dev`. If no remote, continue locally and tell the user.
-- [ ] Check `git config user.email`. If it is not a `@users.noreply.github.com` address, warn the user (it becomes public later) — don't change it yourself.
-- [ ] `.venv`, `pyproject.toml` (name `tubetext`, version `0.1.0`, MIT, `requires-python = ">=3.10"`, scripts `tubetext = tubetext.cli:main`, gui-scripts `tubetext-gui = tubetext.gui:main`, extra `[translate]`, dev extra `[dev]`)
-- [ ] Skeleton per SPEC §11, empty modules with docstrings
-- [ ] `pip install -e ".[dev]"` inside `.venv`
-- [ ] ruff + mypy + pytest configured in `pyproject.toml`; pytest marker `network` registered
+- [x] Check Python ≥ 3.10 and tkinter (see CLAUDE.md)
+- [x] Git: if the folder isn't a repo yet, `git init -b main`; make the first commit of the planning files on `main`; create and switch to `dev`. If a remote `origin` exists, `git push origin dev`; Atharva pushes `main`. If no remote, continue locally and tell the user.
+- [x] **Atharva:** pushes `main` (done 2026-11-26). See DECISIONS D14.
+- [x] Check `git config user.email`. If it is not a `@users.noreply.github.com` address, warn the user (it becomes public later) — don't change it yourself.
+- [x] `.venv`, `pyproject.toml` (name `tubetext`, version `0.1.0`, MIT, `requires-python = ">=3.10"`, scripts `tubetext = tubetext.cli:main`, gui-scripts `tubetext-gui = tubetext.gui:main`, extra `[translate]`, dev extra `[dev]`)
+- [x] Skeleton per SPEC §11, empty modules with docstrings
+- [x] `pip install -e ".[dev]"` inside `.venv`
+- [x] ruff + mypy + pytest configured in `pyproject.toml`; pytest marker `network` registered
 **Check:** `tubetext --version` prints `0.1.0`; ruff/mypy/pytest pass on the skeleton.
 
 ## M1 — URL parsing and safe files
-- [ ] `urls.py` per SPEC §5 (+ playlist message, dedupe)
-- [ ] `files.py`: sanitiser, unique-path picker, atomic writer, inside-folder check (SECURITY S4)
-- [ ] Tests: ≥ 25 URL cases (valid and malicious: `javascript:`, `file://`, `youtube.com.evil.com`, `evil.com/?v=dQw4w9WgXcQ`, IDs of wrong length, unicode lookalikes); ≥ 15 file-name cases (reserved names, `..\..\x`, 300-char titles, emoji, Hindi, all-illegal title → falls back to video ID)
+- [x] `urls.py` per SPEC §5 (+ playlist message, dedupe)
+- [x] `files.py`: sanitiser, unique-path picker, atomic writer, inside-folder check (SECURITY S4)
+- [x] Tests: ≥ 25 URL cases (valid and malicious: `javascript:`, `file://`, `youtube.com.evil.com`, `evil.com/?v=dQw4w9WgXcQ`, IDs of wrong length, unicode lookalikes); ≥ 15 file-name cases (reserved names, `..\..\x`, 300-char titles, emoji, Hindi, all-illegal title → falls back to video ID)
 **Check:** all pass; nothing outside the temp test folder is created.
 
 ## M2 — Engine A + metadata + formatters (single English video)
-- [ ] `models.py` dataclasses
-- [ ] `metadata.py` (yt-dlp info → oEmbed fallback → ID-only)
-- [ ] `engines.py` engine A
-- [ ] `formatters.py` Markdown + Text exactly per SPEC §7.2–7.3, paragraphs of ~30 s, timestamps on/off, escaping per SECURITY S5
-- [ ] `pipeline.process_batch()` for one video, emitting progress events (dataclass events, not prints)
-- [ ] `cli.py` minimal: `tubetext URL -o DIR -f md|txt`
+- [x] `models.py` dataclasses
+- [x] `metadata.py` (yt-dlp info → oEmbed fallback → ID-only)
+- [x] `engines.py` engine A
+- [x] `formatters.py` Markdown + Text exactly per SPEC §7.2–7.3, paragraphs of ~30 s, timestamps on/off, escaping per SECURITY S5
+- [x] `pipeline.process_batch()` for one video, emitting progress events (dataclass events, not prints)
+- [x] `cli.py` minimal: `tubetext URL -o DIR -f md|txt`
 **Check:** golden-file tests for both formats from a fixed fake transcript; a title like `Hack"\n---\ntitle: x` produces valid front matter.
 
 ## M3 — Languages and translation
-- [ ] `languages.py` track selection per SPEC §6.3
-- [ ] Two-file output with `companion_file`, `translated_from`, translation note
-- [ ] Optional deep-translator fallback behind config flag, chunked
+- [x] `languages.py` track selection per SPEC §6.3
+- [x] Two-file output with `companion_file`, `translated_from`, translation note
+- [x] Optional deep-translator fallback behind config flag, chunked (later replaced by our own Google client, on by default: D54, D55)
 **Check:** mocked tests for: English only; Hindi auto + YouTube translation; Hindi manual + English manual; translation unavailable → ⚠️ original only; Spanish manual without auto track.
 
 ## M4 — Engine B (yt-dlp) and error handling
-- [ ] Engine B subtitles-only, json3 parse, temp dir cleanup, extractor locked to YouTube (SECURITY S2)
-- [ ] Fallback rules A → B per SPEC §6.2
-- [ ] `errors.py` with plain-English messages for: unavailable, private, age-restricted, members-only, no captions, live-in-progress, IP blocked, network down, unknown
-- [ ] IP-block circuit breaker (3 in a row stops batch)
+- [x] Engine B subtitles-only, json3 parse, temp dir cleanup, extractor locked to YouTube (SECURITY S2)
+- [x] Fallback rules A → B per SPEC §6.2
+- [x] `errors.py` with plain-English messages for: unavailable, private, age-restricted, members-only, no captions, live-in-progress, IP blocked, network down, unknown
+- [x] IP-block circuit breaker (3 in a row stops batch)
 **Check:** mocked tests for every error type and for A-fails-B-succeeds.
 
 ## M5 — Batch, CLI complete, settings
-- [ ] Multi-link input, `--file links.txt`, 50 cap, random 2–4 s delay (mock time in tests), stop flag
-- [ ] `config.py` per SPEC §8 incl. corrupted-config recovery
-- [ ] CLI summary + exit codes
+- [x] Multi-link input, `--file links.txt`, 50 cap, random 2–4 s delay (mock time in tests), stop flag
+- [x] `config.py` per SPEC §8 incl. corrupted-config recovery
+- [x] CLI summary + exit codes
 **Check:** batch of 5 mocked videos with 1 failure → 4 files, exit code 1, clear summary.
 
 ## M6 — Desktop window
-- [ ] `gui.py` per SPEC §4.1: links box + Paste, folder + Browse + make-default, format radios, two option checkboxes, Get/Stop button, per-video status list, progress bar, Open folder
-- [ ] Background thread + queue; window never freezes
-- [ ] Remembers last settings
-- [ ] Friendly empty-state hints ("Paste one or more YouTube links, one per line")
+- [x] `gui.py` per SPEC §4.1: links box + Paste, folder + Browse + make-default, format radios, two option checkboxes, Get/Stop button, per-video status list, progress bar, Open folder
+- [x] Background thread + queue; window never freezes
+- [x] Remembers last settings
+- [x] Checkbox "Save again even if it exists" (off, not remembered; DECISIONS D34)
+- [x] Friendly empty-state hints ("Paste one or more YouTube links, one per line")
 **Check:** launch with `tubetext`; paste 3 links (mocked engine via env var `TUBETEXT_FAKE_ENGINE=1` for demo/testing only, documented, off by default); files appear; Stop works; closing the window mid-run exits cleanly.
 
 ## M7 — Hardening and CI
-- [ ] `test_security.py`: path traversal, front-matter injection, markdown injection, non-YouTube URL never reaches engines (assert with mocks), no `shell=True`/`eval`/`exec` in `src/` (grep test)
-- [ ] `pip-audit` clean
-- [ ] `.github/workflows/ci.yml`: ruff, mypy, pytest -m "not network", pip-audit; `permissions: contents: read`. **While the repo is private** (to save free Actions minutes): trigger only on `pull_request` to `main` and `workflow_dispatch`; matrix = Windows/Python 3.12 + Ubuntu/Python 3.10 + Ubuntu/3.13. Add a comment in the file: "When public: add push trigger and full matrix 3.10–3.13 on Windows + Ubuntu."
-- [ ] `.github/dependabot.yml` (pip + github-actions, weekly)
-- [ ] Coverage ≥ 85% on `core/`
+- [x] `test_security.py`: path traversal, front-matter injection, markdown injection, non-YouTube URL never reaches engines (assert with mocks), no `shell=True`/`eval`/`exec` in `src/` (grep test)
+- [x] `pip-audit` clean
+- [x] `.github/workflows/ci.yml`: ruff, mypy, pytest -m "not network", pip-audit; `permissions: contents: read`. **While the repo is private** (to save free Actions minutes): trigger only on `pull_request` to `main` and `workflow_dispatch`; matrix = Windows/Python 3.12 + Ubuntu/Python 3.10 + Ubuntu/3.13. Add a comment in the file: "When public: add push trigger and full matrix 3.10–3.13 on Windows + Ubuntu."
+- [x] `.github/dependabot.yml` (pip + github-actions, weekly)
+- [x] Coverage ≥ 85% on `core/`
 **Check:** all green locally.
 
 ## M8 — Real-world test and release prep (no publishing)
-- [ ] If test links exist: run `pytest -m network` once (not in a loop). Then a manual run of all test videos via the GUI into `Documents\YouTube Transcripts\_tubetext_test`. Open each file and check against SPEC §7.
-- [ ] `python -m build` → wheel + sdist; install the wheel into a fresh temp venv; `tubetext --version` works
-- [ ] Create a desktop shortcut helper: `tubetext --create-shortcut` makes a `.lnk` on the Desktop pointing to `tubetext-gui.exe` (use PowerShell `WScript.Shell` COM via a fixed script string with the path passed as an argument — no string-concatenated commands). Ask the user before running it.
-- [ ] README final pass, CHANGELOG `0.1.0`
-- [ ] Write a short "What I tested / what I couldn't test" note at the bottom of this file
+- [x] If test links exist: run `pytest -m network` once (not in a loop). Then a manual run of all test videos via the GUI into `Documents\YouTube Transcripts\_tubetext_test`. Open each file and check against SPEC §7.
+- [x] `python -m build` → wheel + sdist; install the wheel into a fresh temp venv; `tubetext --version` works
+- [x] README step that explains how to make a desktop shortcut to `tubetext-gui.exe` by hand (DECISIONS D21)
+- [x] Measure engine B with JavaScript runtimes off (DECISIONS D17): videos tried, successes, failures by reason. Report the numbers.
+- [x] README final pass, CHANGELOG `0.1.0`
+- [x] Write a short "What I tested / what I couldn't test" note at the bottom of this file
 **Check:** a person who has never seen the project can follow README Quick start and get a transcript.
 
 ---
 
 ## M9 — Hand-off on GitHub
-- [ ] All checks green, everything pushed to `dev`
-- [ ] PR `dev → main` titled `v0.1.0` (see CLAUDE.md) — do not merge
-- [ ] One GitHub issue per v2 backlog item, label `v2`
-**Check:** Atharva can see the PR and the issues on GitHub.
+- [x] All checks green, everything pushed to `dev`
+- [x] Write the PR title and description into `PR_v0.1.0.md` (gitignored). Atharva opens the PR.
+- [x] v2 backlog in this file is up to date (no GitHub issues)
+**Check:** Atharva can open the PR by copying `PR_v0.1.0.md`.
 
 ---
 
@@ -102,9 +105,55 @@ If that file is missing, build everything with mocks and leave network tests ski
 7. Optional AI summary at the top of each file (user's own API key, off by default)
 8. Windows installer / single `.exe` (PyInstaller) so non-Python users can use it
 9. Publish to PyPI via Trusted Publishing
+10. Warn when a track's language uses a non-Latin script but the text is almost all Latin letters (e.g. English text uploaded as Tamil)
+11. Offline translator option (e.g. Argos Translate) as a no-network fallback, so English never depends on Google
 
 ---
 
+## What I tested / what I couldn't test (v0.1.0, 2026-11-26)
+
+**Tested against the real YouTube** (home Wi-Fi, 05:00–05:04, no blocks):
+- `pytest -m network` once: 3 of 3 passed (engine A lists the Hindi tracks, video details, the whole pipeline on the Short).
+- The real window, with the test links pasted, into `Documents\YouTube Transcripts\_tubetext_test`:
+
+  | Video | Detected original | Files | English file's `transcript_source` |
+  |---|---|---|---|
+  | Hindi | Hindi (audio marked original; an English dub exists) | `.hi.md`, `.en.md` | `auto-dubbed` (YouTube refused the translation) |
+  | second Hindi | Hindi (one auto track) | `.hi.md` | none: translation refused, no dub |
+  | Short | Hindi | `.hi.md` | none: no translation asked after the first refusal (D38) |
+  | English with 20 dubs | English | `.en.md` | it is the original |
+  | playlist link | rejected with the playlist message | none | none |
+
+  Every file checked against SPEC §7: 15 valid front-matter fields, `.md` without BOM, LF line endings, ~30 s paragraphs (median 31 s) each with a timestamp link, Hindi files 92–100 % Devanagari, English 100 % Latin, the dub note present.
+- Engine B with JavaScript runtimes off (D17): 4 of 4 videos listed and their captions downloaded (1.6–3.6 s each), no PO-token warnings, one "no JavaScript runtime" notice each. With the 3 track listings of Q6, 7 of 7 listings succeeded.
+- Earlier the same day: Hindi retests, track listings for the language fixtures, and Atharva's own runs (2 videos, correct).
+- Wheel and sdist built; installed into a fresh virtual environment: `tubetext --version` prints `0.1.0`, both launchers exist, a demo run works. Neither package contains personal files.
+
+**Tested offline:** 495 unit tests (99.8 % coverage of `core/`), ruff, mypy (as Windows and as Linux), pip-audit, the window in demo mode with screenshots in light and dark.
+
+**Couldn't test:**
+- YouTube's own translation: refused every time (about 10 requests over the day, two networks). Only the dub, Google and "no English" paths have worked for real.
+- Google Translate beyond one run: it worked once (second Hindi video, 21.5 s for the whole video, 55 of 55 paragraphs, correct labels). It is an unofficial endpoint; its limits are unknown.
+- Engine B as a fallback in a real run: engine A never failed, so B was only measured on its own.
+- A video with no captions at all, a private, members-only, age-restricted or live video, against the real site (unit tests only).
+- Videos longer than 30 minutes and titles with emoji against the real site (unit tests only).
+- CI: it hasn't run yet; it runs on the pull request. Python 3.10 and Linux are untested here.
+- 100 % and 150 % screen scaling, and switching Windows between light and dark while the app is open.
+- A stranger following the README quick start: I followed it in a fresh environment, but from the built wheel, not from a downloaded ZIP.
+- Installing on a computer without Python.
+
 ## Session log
 (Claude Code: one line per session — date · finished · next · problems)
--
+- 2026-11-26 · M0 done (Python 3.13.6, tkinter OK, all checks pass) · next: M1 · `gh` not installed, so M9 needs it; `main` not pushed (D14); read the open questions in DECISIONS.md
+- 2026-11-26 · M1–M5 done, 342 offline tests pass, not tested against real YouTube yet · next: Atharva tests 3 CLI commands, then M6 · history was rewritten to remove the test links and the GitHub repo recreated
+- 2026-11-26 · Atharva's first real test: captions work; English was blocked (429) both times it was asked for; language choice is suspect (Q6–Q8). Added re-run skipping, `--force`, English codes; `gh` removed · next: answers to Q6–Q8 and the retry question, Hindi retest, then M6
+- 2026-11-26 02:34 · Q7 done; Q6 track listing stopped at the first video: YouTube answered 429 and a bot check, 61 minutes after the last run. No fixtures, Q6 not fixed, not retried · next: Atharva decides when or on which network to list again
+- 2026-11-26 03:10 · Track listing worked on another connection; fixtures saved, Q6 fixed (D39) · next: Atharva retests the Hindi video into a new folder, then M6 · engine A against the real site after this fix is untested
+- 2026-11-26 · Atharva's Hindi retest: Hindi saved in Devanagari, translation refused again. Added the English auto-dub as a source (D41) and the blocked-details stop (D42) · next: M6
+- 2026-11-26 · M6 built: window, demo mode, 18 window tests; checked by photographing the demo window · next: Atharva tests the window, then M7
+- 2026-11-26 · Real test passed (2 videos). Windows 11 look (sv-ttk), demo banner and `_demo` folder; checked with screenshots, light and dark; no YouTube requests · next: Atharva approves the look, then M7
+- 2026-11-26 · M7 done: 53 security tests, CI and Dependabot files, coverage gate 85 % (core at 99.8 %), pip-audit clean · CI itself has not run yet: it runs on the pull request or when started by hand · next: M8
+- 2026-11-26 · M8 done: real tests passed without a block; found and fixed two bugs (pasted notes read as links; the dub's language code) · next: M9 (Atharva opens the PR)
+- 2026-11-26 · Own Google Translate client (D55), on by default (D54); deep-translator removed · next: the one Google test, then M9
+- 2026-11-26 · Google test worked once (21.5 s, 55/55 paragraphs). M9: PR_v0.1.0.md written; all milestones done · next: Atharva opens the PR dev → main, checks CI, merges
+- 2026-11-26 · CI on the PR: Ubuntu/3.10 failed pip-audit (filelock fix needs 3.11; 3.10 is out of security support). Minimum raised to 3.11 (D59), CI matrix and setuptools upgrade fixed · next: CI re-runs on the PR

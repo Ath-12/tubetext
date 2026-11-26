@@ -1,0 +1,264 @@
+"""Tests for the command line and whole batches."""
+
+import logging
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import NOW, FakeEngine, make_meta, make_track
+from tubetext import __version__, cli, gui
+from tubetext.core.config import Settings, save_settings
+from tubetext.core.errors import ErrorKind
+from tubetext.core.models import BatchStopped, Event, Track, VideoFinished
+from tubetext.core.pipeline import STOPPED_MESSAGE, BatchOptions, Services, process_batch
+
+VIDEO_IDS = [f"video{number:06}" for number in range(5)]
+
+
+class FailingEngine(FakeEngine):
+    """An engine where chosen videos have no captions."""
+
+    def __init__(self, failing: set[str] | None = None, interrupt: str = "") -> None:
+        super().__init__([make_track("en", "English")])
+        self.failing = failing or set()
+        self.interrupt = interrupt
+
+    def list_tracks(self, video_id: str) -> tuple[Track, ...]:
+        if video_id == self.interrupt:
+            raise KeyboardInterrupt
+        self.error = ErrorKind.NO_CAPTIONS if video_id in self.failing else None
+        return super().list_tracks(video_id)
+
+
+class Runner:
+    """Runs the command line with fake services and settings."""
+
+    def __init__(self, root: Path) -> None:
+        self.out = root / "out"
+        self.config = root / "config.json"
+        self.engine: FakeEngine = FailingEngine()
+        self.waits: list[float] = []
+        self.closed = 0
+
+    def __call__(self, *arguments: str) -> int:
+        return cli.main(list(arguments), self._services)
+
+    def files(self) -> list[str]:
+        return sorted(path.name for path in self.out.iterdir()) if self.out.exists() else []
+
+    def _services(self, _settings: Settings) -> Services:
+        return Services(
+            metadata=make_meta,
+            engines=(self.engine,),
+            now=lambda: NOW,
+            close=self._close,
+            wait=lambda _stop, seconds: self.waits.append(seconds),
+        )
+
+    def _close(self) -> None:
+        self.closed += 1
+
+
+@pytest.fixture
+def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Runner]:
+    runner = Runner(tmp_path)
+    monkeypatch.setattr(cli, "config_path", lambda: runner.config)
+    monkeypatch.setattr(cli, "log_path", lambda: tmp_path / "log" / "tubetext.log")
+    logger = logging.getLogger("tubetext")
+    yield runner
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    logger.propagate = True
+
+
+def test_version_prints_number_only(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out == "0.1.0\n"
+    assert __version__ == "0.1.0"
+
+
+def test_unknown_option_exits_with_bad_input_code() -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--no-such-option"])
+    assert exit_info.value.code == 2
+
+
+def test_no_arguments_opens_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gui, "main", lambda: 7)
+    assert cli.main([]) == 7
+
+
+def test_batch_of_five_with_one_failure(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
+    run.engine = FailingEngine({VIDEO_IDS[2]})
+    assert run(*VIDEO_IDS, "-o", str(run.out)) == 1
+    assert len(run.files()) == 4
+    output = capsys.readouterr().out.splitlines()
+    assert output[0] == "[1/5] SAVED: How Transformers Work [video000000].en.md"
+    assert output[2] == "[3/5] FAILED: video000002 - This video has no captions."
+    assert output[5] == "Done: 4 saved, 1 failed."
+    assert output[6] == f"Folder: {run.out.resolve()}"
+    assert len(run.waits) == 4
+    assert all(2 <= seconds <= 4 for seconds in run.waits)
+    assert run.closed == 1
+
+
+def test_all_saved(run: Runner) -> None:
+    assert run(VIDEO_IDS[0], VIDEO_IDS[0], "-o", str(run.out)) == 0
+    assert len(run.files()) == 1
+    assert run.waits == []
+
+
+def test_settings_give_the_folder(run: Runner) -> None:
+    save_settings(Settings(default_folder=str(run.out), delay_seconds=(7, 7)), run.config)
+    assert run(*VIDEO_IDS[:2]) == 0
+    assert len(run.files()) == 2
+    assert run.waits == [7]
+
+
+def test_format_and_switches(run: Runner) -> None:
+    run.engine = FakeEngine([make_track("hi", "Hindi", generated=True, english="Hello")])
+    switches = ["-f", "txt", "--no-timestamps", "--no-english"]
+    assert run(VIDEO_IDS[0], "-o", str(run.out), *switches) == 0
+    assert run.files() == ["How Transformers Work [video000000].hi.txt"]
+    assert "[00:00]" not in (run.out / run.files()[0]).read_text("utf-8-sig")
+
+
+def test_missing_english_is_a_warning_not_a_failure(
+    run: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run.engine = FakeEngine([make_track("hi", "Hindi")])
+    assert run(VIDEO_IDS[0], "-o", str(run.out)) == 0
+    output = capsys.readouterr().out
+    assert "WARNING: How Transformers Work [video000000].hi.md - English translation not" in output
+    assert "Done: 0 saved, 1 without English." in output
+
+
+def test_link_file(run: Runner, tmp_path: Path) -> None:
+    links = tmp_path / "links.txt"
+    text = f"# my links\n{VIDEO_IDS[0]}\n\n  # {VIDEO_IDS[4]}\nhttps://youtu.be/{VIDEO_IDS[1]}\n"
+    links.write_text(text, "utf-8-sig")
+    assert run("--file", str(links), "-o", str(run.out)) == 0
+    assert run.engine.calls == VIDEO_IDS[:2]
+
+
+@pytest.mark.parametrize("content", [None, b"\xff\xfe\xff"])
+def test_link_file_that_cannot_be_read(
+    run: Runner, tmp_path: Path, content: bytes | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    links = tmp_path / "links.txt"
+    if content is not None:
+        links.write_bytes(content)
+    assert run("--file", str(links)) == 2
+    assert "can't be read" in capsys.readouterr().err
+
+
+def test_bad_links(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("https://evil.com/x") == 2
+    assert "Not a YouTube video link: https://evil.com/x" in capsys.readouterr().err
+    assert run(VIDEO_IDS[0], "https://evil.com/x", "-o", str(run.out)) == 1
+    assert len(run.files()) == 1
+    assert "1 saved, 1 bad links" in capsys.readouterr().out
+
+
+def test_empty_input(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(" , ") == 2
+    assert "No links found." in capsys.readouterr().err
+
+
+def test_too_many_videos(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(*(f"video{number:06}" for number in range(51))) == 2
+    assert "51 videos. The limit is 50" in capsys.readouterr().err
+    assert run.engine.calls == []
+
+
+def test_damaged_settings_give_a_notice(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
+    run.config.write_text("{")
+    assert run(VIDEO_IDS[0], "-o", str(run.out)) == 0
+    assert "settings file was damaged" in capsys.readouterr().err
+
+
+def test_ctrl_c(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
+    run.engine = FailingEngine(interrupt=VIDEO_IDS[1])
+    assert run(*VIDEO_IDS, "-o", str(run.out)) == 1
+    assert "Done: 1 saved, 4 not processed." in capsys.readouterr().out
+    assert run.closed == 1
+
+
+def test_blocked_batch_is_reported(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
+    run.engine = FakeEngine(error=ErrorKind.BLOCKED)
+    assert run(*VIDEO_IDS, "-o", str(run.out)) == 1
+    output = capsys.readouterr().out
+    assert "Done: 0 saved, 3 failed, 2 not processed." in output
+    assert "Folder:" not in output
+
+
+def test_log_has_no_transcript_text(run: Runner, tmp_path: Path) -> None:
+    run.engine = FakeEngine([make_track("en", "English", text="private words")])
+    assert run(VIDEO_IDS[0], "-o", str(run.out)) == 0
+    log = (tmp_path / "log" / "tubetext.log").read_text("utf-8")
+    assert "video000000: saved" in log
+    assert "private words" not in log
+
+
+def test_stop_finishes_the_current_video(tmp_path: Path) -> None:
+    stop = threading.Event()
+    events: list[Event] = []
+
+    def on_event(event: Event) -> None:
+        events.append(event)
+        if isinstance(event, VideoFinished):
+            stop.set()
+
+    services = Services(make_meta, (FailingEngine(),), lambda: NOW)
+    batch = process_batch(VIDEO_IDS, BatchOptions(tmp_path), services, on_event, stop)
+    assert len(batch.results) == 1
+    assert events[-1] == BatchStopped(STOPPED_MESSAGE, tuple(VIDEO_IDS[1:]))
+
+
+def test_stop_during_the_pause(tmp_path: Path) -> None:
+    services = Services(
+        make_meta, (FailingEngine(),), lambda: NOW, wait=lambda stop, _seconds: stop.set()
+    )
+    batch = process_batch(VIDEO_IDS, BatchOptions(tmp_path), services, lambda _event: None)
+    assert len(batch.results) == 1
+
+
+def test_core_refuses_more_than_fifty(tmp_path: Path) -> None:
+    services = Services(make_meta, (FailingEngine(),), lambda: NOW)
+    with pytest.raises(ValueError, match="more than 50"):
+        process_batch(["x"] * 51, BatchOptions(tmp_path), services, lambda _event: None)
+
+
+def test_second_run_skips_and_force_saves_again(
+    run: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = (*VIDEO_IDS[:2], "-o", str(run.out))
+    assert run(*arguments) == 0
+    capsys.readouterr()
+    run.waits.clear()
+    assert run(*arguments) == 0
+    output = capsys.readouterr().out
+    assert "[1/2] ALREADY SAVED: How Transformers Work [video000000].en.md" in output
+    assert "Done: 0 saved, 2 already saved." in output
+    assert run.waits == []
+    assert run(*arguments, "--force") == 0
+    assert len(run.files()) == 4
+
+
+def test_no_google_switch(run: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[bool] = []
+    real = run._services
+
+    def spy(settings: Settings) -> Services:
+        seen.append(settings.use_google_translate)
+        return real(settings)
+
+    monkeypatch.setattr(run, "_services", spy)
+    run(VIDEO_IDS[0], "-o", str(run.out))
+    run(VIDEO_IDS[1], "-o", str(run.out), "--no-google")
+    assert seen == [True, False]

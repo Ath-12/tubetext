@@ -1,0 +1,430 @@
+"""Tests for the desktop window. Skipped where no window can be opened."""
+
+import contextlib
+import gc
+import os
+import sys
+import threading
+import time
+import tkinter as tk
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from pathlib import Path
+from tkinter import ttk
+
+import pytest
+
+from tests.conftest import NOW, FakeEngine, make_meta, make_track
+from tubetext import gui, look, services
+from tubetext.core.config import Settings, load_settings
+from tubetext.core.models import Result, Status, Track
+from tubetext.core.pipeline import Services
+from tubetext.gui import HINT, App, describe
+
+VIDEO_IDS = [f"video{number:06}" for number in range(3)]
+
+
+class SlowEngine(FakeEngine):
+    """An engine that waits until it may answer, so tests can act mid-run."""
+
+    def __init__(self) -> None:
+        super().__init__([make_track("en", "English")])
+        self.go = threading.Event()
+
+    def list_tracks(self, video_id: str) -> tuple[Track, ...]:
+        self.go.wait(5)
+        return super().list_tracks(video_id)
+
+
+@pytest.fixture(scope="module")
+def main_window() -> Iterator[tk.Tk]:
+    """One hidden main window: Windows' Tk dislikes creating many in a row."""
+    try:
+        window = tk.Tk()
+    except tk.TclError as error:
+        pytest.skip(f"no display: {error}")
+    window.withdraw()
+    yield window
+    gc.collect()
+    window.destroy()
+
+
+@pytest.fixture
+def root(main_window: tk.Tk) -> Iterator[tk.Toplevel]:
+    window = tk.Toplevel(main_window)
+    window.withdraw()
+    yield window
+    with contextlib.suppress(tk.TclError):
+        window.destroy()
+
+
+@pytest.fixture
+def make_app(root: tk.Tk, tmp_path: Path) -> Iterator[Callable[..., App]]:
+    apps: list[App] = []
+
+    def build(engine: FakeEngine | None = None, demo: bool = False, **settings: object) -> App:
+        engine = engine or FakeEngine([make_track("en", "English")])
+
+        def factory(_settings: Settings) -> Services:
+            return Services(make_meta, (engine,), lambda: NOW, wait=lambda *_: None)
+
+        chosen = Settings(default_folder=str(tmp_path / "out"), **settings)  # type: ignore[arg-type]
+        app = App(root, chosen, None, factory, tmp_path / "config.json", demo=demo)
+        apps.append(app)
+        return app
+
+    yield build
+    for app in apps:
+        app._stop.set()
+        if app._worker is not None:
+            app._worker.join(5)
+    apps.clear()
+    gc.collect()  # free tkinter objects here, in the window's thread
+
+
+def type_links(app: App, text: str) -> None:
+    app.links.focus_force()
+    app._hide_hint()
+    app.links.insert("1.0", text)
+
+
+def wait_until(app: App, done: Callable[[], bool], seconds: float = 10) -> None:
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "the window did not finish in time"
+        app.root.update()
+        time.sleep(0.01)
+
+
+def rows(app: App) -> list[tuple[str, str]]:
+    return [tuple(app.results.item(row, "values")) for row in app.results.get_children()]  # type: ignore[misc]
+
+
+def test_hint_when_empty(make_app: Callable[..., App]) -> None:
+    app = make_app()
+    assert app.links.get("1.0", "end").strip() == HINT
+    assert app.link_text() == ""
+    app.start()
+    assert app.message.get() == "Paste at least one YouTube video link."
+    assert not app.running
+
+
+def test_batch_saves_files_and_shows_progress(make_app: Callable[..., App], tmp_path: Path) -> None:
+    app = make_app()
+    type_links(app, "\n".join(VIDEO_IDS) + "\nhttps://evil.com/x")
+    app.start()
+    assert app.run_button.cget("text") == "Stop"
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    found = rows(app)
+    assert found[0] == ("", "Not a YouTube video link: https://evil.com/x")
+    assert all(text.startswith("Saved: How Transformers Work [video") for _, text in found[1:])
+    assert app.counter.get() == "3 of 3"
+    assert len(list((tmp_path / "out").iterdir())) == 3
+    assert "disabled" not in app.open_button.state()
+    app.results.selection_set(app.results.get_children()[1])
+    app.root.update()
+    assert app.message.get().startswith("video000000: Saved: How Transformers Work")
+    assert app.run_button.cget("text") == "Get transcripts"
+
+
+def test_second_run_says_already_saved_and_force_saves_again(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app = make_app()
+    type_links(app, VIDEO_IDS[0])
+    expected = {False: "Already saved", True: "Saved"}
+    for number, force in enumerate((False, False, True)):
+        app.force.set(force)
+        app.start()
+        wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+        if number:
+            assert rows(app)[0][1].startswith(expected[force] + ":")
+    assert len(list((tmp_path / "out").iterdir())) == 2
+
+
+def test_stop_finishes_the_current_video(make_app: Callable[..., App]) -> None:
+    engine = SlowEngine()
+    app = make_app(engine)
+    type_links(app, "\n".join(VIDEO_IDS))
+    app.start()
+    app.start()  # the same button now means Stop
+    assert app.run_button.cget("text") == "Stopping…"
+    engine.go.set()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") == "Get transcripts")
+    assert [text for _, text in rows(app)].count("Not processed") == 2
+    assert app.message.get() == "Stopped."
+    assert engine.calls == VIDEO_IDS[:1]
+
+
+def test_closing_mid_run_waits_for_the_current_video(
+    make_app: Callable[..., App], root: tk.Toplevel
+) -> None:
+    engine = SlowEngine()
+    app = make_app(engine)
+    type_links(app, "\n".join(VIDEO_IDS))
+    app.start()
+    app.close()
+    assert root.state() == "withdrawn"
+    engine.go.set()
+    end = time.monotonic() + 10
+    while root.winfo_exists():  # destroyed means closed cleanly
+        assert time.monotonic() < end
+        root.update()
+        time.sleep(0.01)
+    assert engine.calls == VIDEO_IDS[:1]
+
+
+def test_settings_are_remembered(make_app: Callable[..., App], tmp_path: Path) -> None:
+    app = make_app()
+    app.file_format.set("txt")
+    app.timestamps.set(False)
+    app.save_english.set(False)
+    app.force.set(True)
+    app.folder.set(str(tmp_path / "chosen"))
+    app.make_default.set(True)
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    saved, notice = load_settings(tmp_path / "config.json")
+    assert notice is None
+    assert saved == replace(
+        Settings(),
+        default_folder=str(tmp_path / "chosen"),
+        format="txt",
+        timestamps=False,
+        save_english=False,
+    )
+    assert [path.suffix for path in (tmp_path / "chosen").iterdir()] == [".txt"]
+
+
+def test_folder_is_not_made_default_unless_asked(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app = make_app()
+    app.folder.set(str(tmp_path / "once"))
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert not (tmp_path / "config.json").exists()
+
+
+def test_too_many_links(make_app: Callable[..., App]) -> None:
+    app = make_app(max_batch=2)
+    type_links(app, "\n".join(VIDEO_IDS))
+    app.start()
+    assert "That's 3 videos. The limit is 2" in app.message.get()
+    assert not app.running
+
+
+def test_paste(make_app: Callable[..., App], root: tk.Toplevel) -> None:
+    app = make_app()
+    root.clipboard_clear()
+    root.clipboard_append(f"https://youtu.be/{VIDEO_IDS[0]}")
+    app.paste()
+    app.paste()
+    assert app.link_text().split() == [f"https://youtu.be/{VIDEO_IDS[0]}"] * 2
+    root.clipboard_clear()
+    app.paste()
+    assert app.message.get() == "The clipboard has no text."
+
+
+def test_browse(make_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch) -> None:
+    app = make_app()
+    before = app.folder.get()
+    monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **_kwargs: "")
+    app.browse()
+    assert app.folder.get() == before
+    monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **_kwargs: "D:/Notes/Videos")
+    app.browse()
+    assert app.folder.get() == str(Path("D:/Notes/Videos"))
+
+
+def test_open_folder(make_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr(os, "startfile", opened.append, raising=False)
+    app = make_app()
+    app.open_folder()
+    assert app.message.get() == "The folder can't be opened."
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    app.open_folder()
+    assert opened == [app.folder.get()]
+
+
+def test_crash_in_the_batch_is_a_plain_message(make_app: Callable[..., App]) -> None:
+    app = make_app()
+
+    def broken(_settings: Settings) -> Services:
+        raise RuntimeError("secret detail")
+
+    app._make_services = broken
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert app.message.get() == gui.CRASH_MESSAGE
+
+
+def test_crash_in_a_button_is_a_plain_message(make_app: Callable[..., App]) -> None:
+    app = make_app()
+    try:
+        raise ValueError("secret")
+    except ValueError:
+        app._report_crash()
+    assert app.message.get() == gui.CRASH_MESSAGE
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (Result("x", Status.SAVED, (Path("a.md"), Path("b.md"))), "Saved: a.md, b.md"),
+        (Result("x", Status.SKIPPED, (Path("a.md"),)), "Already saved: a.md"),
+        (Result("x", Status.PARTIAL, (Path("a.md"),), "why"), "Saved original only: a.md — why"),
+        (Result("x", Status.FAILED, message="why"), "Failed: why"),
+    ],
+)
+def test_describe(result: Result, expected: str) -> None:
+    assert describe(result) == expected
+
+
+def test_demo_engine_needs_no_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(services.FAKE_ENGINE_VARIABLE, "1")
+    demo = services.make_services(Settings())
+    fast = replace(services.demo_services(0), wait=lambda *_: None)
+    assert demo.engines[0].name == "demo"
+    from tubetext.core.pipeline import BatchOptions, process_batch
+
+    ids = [f"demo{number:07}" for number in range(8)]
+    batch = process_batch(ids, BatchOptions(tmp_path), fast, lambda _event: None)
+    statuses = {result.status for result in batch.results}
+    assert statuses == {Status.SAVED, Status.PARTIAL, Status.FAILED}
+    monkeypatch.delenv(services.FAKE_ENGINE_VARIABLE)
+    assert services.make_services(Settings()).engines[0].name == "youtube-transcript-api"
+
+
+def test_window_title_and_icons(make_app: Callable[..., App], root: tk.Toplevel) -> None:
+    app = make_app()
+    assert root.title() == "TubeText"
+    assert not hasattr(app, "banner")
+    size = round(16 * look.ui_scale(root))
+    assert {icon.width() for icon in app.icons.values()} == {size}
+    assert [icon.width() for icon in app.app_icons] == [64, 32, 16]
+    assert str(app.run_button.cget("style")) == "Accent.TButton"
+
+
+def test_demo_mode_has_a_banner_and_its_own_folder(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app = make_app(demo=True)
+    assert "DEMO MODE" in app.banner.cget("text")
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert [path.name for path in (tmp_path / "out").iterdir()] == ["_demo"]
+    assert len(list((tmp_path / "out" / "_demo").iterdir())) == 1
+    assert app._last_folder == tmp_path / "out" / "_demo"
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_both_themes(root: tk.Toplevel, tmp_path: Path, theme: str) -> None:
+    app = App(root, Settings(default_folder=str(tmp_path)), None, theme=theme, demo=False)
+    assert app.palette.name == theme
+    assert app.links.cget("background") == app.palette.field
+    assert ttk.Style(root).theme_use() == f"sun-valley-{theme}"
+    root.destroy()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_system_theme_reads_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    import winreg
+
+    for value, expected in ((1, "light"), (0, "dark")):
+        monkeypatch.setattr(winreg, "QueryValueEx", lambda _key, _name, v=value: (v, 4))
+        assert look.system_theme() == expected
+
+    def missing(*_args: object) -> object:
+        raise OSError("no such key")
+
+    monkeypatch.setattr(winreg, "OpenKey", missing)
+    assert look.system_theme() == "light"
+
+
+def test_cli_demo_mode_uses_the_demo_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tubetext import cli
+
+    monkeypatch.setenv(services.FAKE_ENGINE_VARIABLE, "1")
+    monkeypatch.setattr(cli, "config_path", lambda: tmp_path / "config.json")
+    monkeypatch.setattr(cli, "log_path", lambda: tmp_path / "log" / "tubetext.log")
+    fast = replace(services.demo_services(0), wait=lambda *_: None)
+    assert cli.main(["demo0000000", "-o", str(tmp_path / "out")], lambda _s: fast) == 0
+    assert "DEMO MODE" in capsys.readouterr().err
+    assert [path.name for path in (tmp_path / "out").iterdir()] == ["_demo"]
+    logger = __import__("logging").getLogger("tubetext")
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    logger.propagate = True
+
+
+def test_theme_files_are_read_again_after_a_failed_read(
+    main_window: tk.Tk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    real = look.sv_ttk.set_theme
+
+    def flaky(theme: str, root: tk.Tk) -> None:
+        calls.append(theme)
+        if len(calls) == 1:
+            raise tk.TclError('couldn\'t read file "sv.tcl": no such file or directory')
+        real(theme, root)
+
+    monkeypatch.setattr(look.sv_ttk, "set_theme", flaky)
+    assert look.apply_theme(main_window, "dark").name == "dark"
+    assert calls == ["light", "light", "dark"]
+    real("light", main_window)
+
+
+def test_plain_look_when_theme_files_cannot_be_read(
+    main_window: tk.Tk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_theme: str, _root: tk.Tk) -> None:
+        raise tk.TclError('couldn\'t read file "sv.tcl": no error')
+
+    monkeypatch.setattr(look.sv_ttk, "set_theme", broken)
+    assert look.apply_theme(main_window, "dark") is look.LIGHT
+
+
+def test_other_theme_errors_are_not_hidden(
+    main_window: tk.Tk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_theme: str, _root: tk.Tk) -> None:
+        raise tk.TclError("something else")
+
+    monkeypatch.setattr(look.sv_ttk, "set_theme", broken)
+    with pytest.raises(tk.TclError):
+        look.apply_theme(main_window, "light")
+
+
+def test_google_checkbox_is_remembered(make_app: Callable[..., App], tmp_path: Path) -> None:
+    app = make_app()
+    assert app.use_google.get() is True
+    checkbox_texts = [str(child.cget("text")) for child in _all_children(app.root)]
+    assert gui.GOOGLE_OPTION in checkbox_texts
+    assert "sends the captions to Google" in gui.GOOGLE_OPTION
+    app.use_google.set(False)
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    saved, _notice = load_settings(tmp_path / "config.json")
+    assert saved.use_google_translate is False
+
+
+def _all_children(widget: tk.Misc) -> list[tk.Misc]:
+    found = []
+    for child in widget.winfo_children():
+        if "text" in child.keys():  # noqa: SIM118 - a Tk widget, not a dict
+            found.append(child)
+        found += _all_children(child)
+    return found

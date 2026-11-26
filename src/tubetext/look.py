@@ -1,0 +1,302 @@
+"""How the window looks: Windows 11 theme, fonts, colours and drawn icons.
+
+The icons are drawn in code, so the repository holds no image files.
+"""
+
+import contextlib
+import ctypes
+import functools
+import logging
+import math
+import sys
+import tkinter as tk
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from tkinter import font
+
+import sv_ttk
+
+_log = logging.getLogger("tubetext.look")
+
+Point = tuple[float, float]
+Stroke = tuple[Point, ...]
+PaintFunction = Callable[[float, float], str | None]
+
+ACCENT = "#005fb8"  # Windows 11 default accent blue
+STROKE_WIDTH = 0.12
+SAMPLES = 4  # per pixel side, for smooth edges
+
+
+@dataclass(frozen=True)
+class Palette:
+    """The colours of one theme."""
+
+    name: str
+    background: str
+    field: str
+    text: str
+    subtle: str
+    border: str
+    saved: str
+    warning: str
+    failed: str
+    banner: str
+    banner_text: str
+
+
+LIGHT = Palette(
+    name="light",
+    background="#fafafa",
+    field="#ffffff",
+    text="#1c1c1c",
+    subtle="#5f5f5f",
+    border="#d0d0d0",
+    saved="#0f7b0f",
+    warning="#9d5d00",
+    failed="#c42b1c",
+    banner="#fff4ce",
+    banner_text="#4d3800",
+)
+DARK = Palette(
+    name="dark",
+    background="#1c1c1c",
+    field="#2b2b2b",
+    text="#fafafa",
+    subtle="#a8a8a8",
+    border="#3d3d3d",
+    saved="#6ccb5f",
+    warning="#fce100",
+    failed="#ff99a4",
+    banner="#433519",
+    banner_text="#fff4ce",
+)
+
+# Font name → (family, size in points). Points, so text scales with the screen.
+FONTS = {
+    "SunValleyCaptionFont": ("Segoe UI Variable Small", 9),
+    "SunValleyBodyFont": ("Segoe UI Variable Text", 10),
+    "SunValleyBodyStrongFont": ("Segoe UI Variable Text Semibold", 10),
+    "SunValleySubtitleFont": ("Segoe UI Variable Display Semibold", 15),
+    "SunValleyTitleFont": ("Segoe UI Variable Display Semibold", 20),
+}
+FALLBACK_FAMILY = "Segoe UI"
+
+# Status icons: (stroke paths, dots), in a circle of radius 0.5 around (0.5, 0.5).
+GLYPHS: dict[str, tuple[tuple[Stroke, ...], tuple[Point, ...]]] = {
+    "saved": ((((0.29, 0.52), (0.44, 0.66), (0.72, 0.37)),), ()),
+    "failed": ((((0.35, 0.35), (0.65, 0.65)), ((0.65, 0.35), (0.35, 0.65))), ()),
+    "warning": ((((0.5, 0.27), (0.5, 0.56)),), ((0.5, 0.72),)),
+    "working": ((((0.5, 0.28), (0.5, 0.5), (0.66, 0.6)),), ()),
+    "waiting": ((), ()),
+}
+
+
+def system_theme() -> str:
+    """Return "dark" if Windows apps are set to dark mode, else "light"."""
+    if sys.platform != "win32":
+        return "light"
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        )
+        with key:
+            value, _kind = winreg.QueryValueEx(key, "AppsUseLightTheme")
+    except (ImportError, OSError):
+        return "light"
+    return "light" if value else "dark"
+
+
+def apply_theme(root: tk.Tk, theme: str | None = None) -> Palette:
+    """Load the Windows 11 theme and our fonts. Returns the colours to use.
+
+    ``theme`` is "light" or "dark"; by default it follows Windows. If the theme
+    can't be loaded, the plain built-in look is kept, so the window still works.
+    """
+    if not _load_sun_valley(root):
+        return LIGHT
+    theme = theme or system_theme()
+    sv_ttk.set_theme(theme, root)
+    families = set(font.families(root))
+    for name, (family, size) in FONTS.items():
+        with contextlib.suppress(tk.TclError):
+            chosen = family if family in families else FALLBACK_FAMILY
+            font.nametofont(name, root).configure(family=chosen, size=size)
+    for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
+        with contextlib.suppress(tk.TclError):
+            font.nametofont(name, root).configure(
+                **font.nametofont("SunValleyBodyFont", root).actual()
+            )
+    return DARK if theme == "dark" else LIGHT
+
+
+def _load_sun_valley(root: tk.Tk, attempts: int = 3) -> bool:
+    """Load the theme files once. Return False if Tk can't read them.
+
+    Tk sometimes fails to read the theme file for no lasting reason (seen in tests
+    on Windows, never reproduced in a fresh process), so a failed read is retried.
+    Nothing has run yet when reading fails, so a retry is safe.
+    """
+    for attempt in range(attempts):
+        try:
+            sv_ttk.set_theme("light", root)  # the first call reads the files
+            return True
+        except tk.TclError as error:
+            if "couldn't read file" not in str(error):
+                raise
+            _log.warning("theme files could not be read (attempt %d): %s", attempt + 1, error)
+            root.update_idletasks()
+    _log.error("theme files could not be read; using the plain look")
+    return False
+
+
+def dark_title_bar(window: tk.Misc, dark: bool) -> None:
+    """Ask Windows to draw the title bar dark too (Windows 10 2004 and later)."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return
+    with contextlib.suppress(AttributeError, OSError, tk.TclError):
+        window.update_idletasks()
+        handle = windll.user32.GetParent(window.winfo_id())
+        value = ctypes.c_int(1 if dark else 0)
+        windll.dwmapi.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
+
+
+def taskbar_identity() -> None:
+    """Let the taskbar show TubeText's own icon instead of Python's."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is not None:
+        with contextlib.suppress(AttributeError, OSError):
+            windll.shell32.SetCurrentProcessExplicitAppUserModelID("TubeText.App")
+
+
+def ui_scale(window: tk.Misc) -> float:
+    """Return the screen scale: 1.0 at 100 %, 1.25 at 125 %."""
+    return max(1.0, window.winfo_fpixels("1i") / 96)
+
+
+def status_icon(window: tk.Misc, kind: str, color: str, palette: Palette) -> tk.PhotoImage:
+    """Draw a round status icon, sized for the screen."""
+    size = round(16 * ui_scale(window))
+    mark = "#ffffff" if palette.name == "light" else "#1c1c1c"  # as in Windows 11
+    return _image(window, size, _status_pixels(kind, color, mark, palette.background, size))
+
+
+def app_icons(window: tk.Misc) -> list[tk.PhotoImage]:
+    """Draw the app icon (a blue tile with a play sign and text lines) in three sizes."""
+    return [_image(window, size, _app_pixels(size)) for size in (64, 32, 16)]
+
+
+Pixels = tuple[str, tuple[tuple[int, int], ...]]
+
+
+@functools.cache
+def _status_pixels(kind: str, color: str, mark: str, background: str, size: int) -> Pixels:
+    strokes, dots = GLYPHS[kind]
+    ring = kind == "waiting"
+
+    def paint(x: float, y: float) -> str | None:
+        distance = math.hypot(x - 0.5, y - 0.5)
+        if distance > 0.5 or (ring and distance < 0.5 - STROKE_WIDTH):
+            return None
+        if _on_glyph(x, y, strokes, dots):
+            return mark
+        return color
+
+    return _pixels(size, paint, background)
+
+
+@functools.cache
+def _app_pixels(size: int) -> Pixels:
+    lines = (((0.22, 0.66), (0.78, 0.66)), ((0.22, 0.8), (0.62, 0.8)))
+    play = ((0.30, 0.20), (0.30, 0.50), (0.56, 0.35))
+
+    def paint(x: float, y: float) -> str | None:
+        if not _in_rounded_square(x, y, 0.22):
+            return None
+        if _in_triangle((x, y), play) or _on_glyph(x, y, lines, (), 0.1):
+            return "#ffffff"
+        return ACCENT
+
+    return _pixels(size, paint, None)
+
+
+def _image(window: tk.Misc, size: int, pixels: Pixels) -> tk.PhotoImage:
+    data, clear = pixels
+    image = tk.PhotoImage(master=window, width=size, height=size)
+    image.put(data)
+    for column, row in clear:
+        image.tk.call(image.name, "transparency", "set", column, row, True)
+    return image
+
+
+def _pixels(size: int, paint: PaintFunction, background: str | None) -> Pixels:
+    """Draw ``paint``, smoothing edges against ``background`` (None: transparent)."""
+    samples = SAMPLES if size < 32 else 2  # big icons need less smoothing per pixel
+    clear: list[tuple[int, int]] = []
+    rows = []
+    for row in range(size):
+        line = []
+        for column in range(size):
+            colors = [
+                paint((column + (sx + 0.5) / samples) / size, (row + (sy + 0.5) / samples) / size)
+                for sx in range(samples)
+                for sy in range(samples)
+            ]
+            painted = [color for color in colors if color is not None]
+            if not painted or (background is None and len(painted) < len(colors) / 2):
+                clear.append((column, row))
+                line.append("#000000")
+                continue
+            filler = background or _mix(painted)
+            line.append(_mix(painted + [filler] * (len(colors) - len(painted))))
+        rows.append("{" + " ".join(line) + "}")
+    return " ".join(rows), tuple(clear)
+
+
+def _mix(colors: Sequence[str]) -> str:
+    channels = [[int(color[index : index + 2], 16) for color in colors] for index in (1, 3, 5)]
+    return "#" + "".join(f"{round(sum(values) / len(values)):02x}" for values in channels)
+
+
+def _on_glyph(
+    x: float,
+    y: float,
+    strokes: Sequence[Stroke],
+    dots: Sequence[Point],
+    width: float = STROKE_WIDTH,
+) -> bool:
+    for stroke in strokes:
+        for start, end in zip(stroke, stroke[1:], strict=False):
+            if _segment_distance((x, y), start, end) <= width / 2:
+                return True
+    return any(math.hypot(x - dx, y - dy) <= width * 0.6 for dx, dy in dots)
+
+
+def _segment_distance(point: Point, start: Point, end: Point) -> float:
+    (px, py), (ax, ay), (bx, by) = point, start, end
+    length = (bx - ax) ** 2 + (by - ay) ** 2
+    share = (
+        0.0
+        if length == 0
+        else max(0.0, min(1.0, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / length))
+    )
+    return math.hypot(px - (ax + share * (bx - ax)), py - (ay + share * (by - ay)))
+
+
+def _in_rounded_square(x: float, y: float, radius: float) -> bool:
+    cx = min(max(x, radius), 1 - radius)
+    cy = min(max(y, radius), 1 - radius)
+    return math.hypot(x - cx, y - cy) <= radius
+
+
+def _in_triangle(point: Point, corners: tuple[Point, Point, Point]) -> bool:
+    (px, py), ((ax, ay), (bx, by), (cx, cy)) = point, corners
+
+    def side(x1: float, y1: float, x2: float, y2: float) -> float:
+        return (px - x2) * (y1 - y2) - (x1 - x2) * (py - y2)
+
+    signs = (side(ax, ay, bx, by), side(bx, by, cx, cy), side(cx, cy, ax, ay))
+    return all(sign <= 0 for sign in signs) or all(sign >= 0 for sign in signs)

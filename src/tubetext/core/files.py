@@ -1,0 +1,199 @@
+"""Safe file names, unique paths and writes that never overwrite.
+
+A transcript is first written to a uniquely named ``.tmp`` file, then moved to
+its final name with an operation that fails if that name exists (DECISIONS D22).
+"""
+
+import contextlib
+import os
+import re
+import secrets
+import unicodedata
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from tubetext.core.languages import short_code
+
+MAX_TITLE = 100
+MAX_PATH = 239
+MAX_COPIES = 999
+
+_ILLEGAL = re.compile(r'[<>:"/\\|?*]')
+_BIDI = re.compile("[‪-‮⁦-⁩‎‏﻿]")
+_RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
+    f"{name}{digit}" for name in ("COM", "LPT") for digit in "0123456789¹²³"
+}
+_LANGUAGE = re.compile(r"[A-Za-z0-9-]{1,35}")
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_EXTENSIONS = {"md", "txt"}
+
+
+class FileSafetyError(Exception):
+    """A file can't be written safely. The message is safe to show to the user."""
+
+
+def sanitize_title(title: str, video_id: str) -> str:
+    """Return a title that is safe in a Windows file name; never empty."""
+    text = unicodedata.normalize("NFC", title)
+    text = " ".join(_BIDI.sub("", text).split())
+    text = "".join(char for char in text if unicodedata.category(char) not in {"Cc", "Cs", "Cn"})
+    text = " ".join(_ILLEGAL.sub("", text).split())
+    text = _cut(text.strip(". "), MAX_TITLE) or video_id
+    if text.split(".")[0].strip().upper() in _RESERVED:
+        text = f"_{text}"
+    return text
+
+
+def file_language(code: str) -> str:
+    """Return the language part of a file name."""
+    return short_code(code) if _LANGUAGE.fullmatch(code) else "und"
+
+
+def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
+    """Return the files already saved for a video, by language.
+
+    The title is ignored, because it can change. Of several copies, the one
+    with the lowest number counts.
+    """
+    pattern = re.compile(
+        rf".+ \[{re.escape(video_id)}\]\.([A-Za-z0-9-]{{1,35}})(?: \((\d{{1,3}})\))?"
+        rf"\.{re.escape(extension)}"
+    )
+    found: dict[str, tuple[int, Path]] = {}
+    try:
+        paths = sorted(path for path in folder.iterdir() if path.is_file())
+    except OSError:
+        return {}
+    for path in paths:
+        match = pattern.fullmatch(path.name)
+        if match:
+            language, copy = file_language(match[1]), int(match[2] or 1)
+            if language not in found or copy < found[language][0]:
+                found[language] = (copy, path)
+    return {language: path for language, (_copy, path) in found.items()}
+
+
+def build_path(
+    folder: Path, title: str, video_id: str, language: str, extension: str, copy: int = 1
+) -> Path:
+    """Return the target path, inside ``folder`` and short enough for Windows."""
+    if not _VIDEO_ID.fullmatch(video_id) or extension not in _EXTENSIONS:
+        raise FileSafetyError("The file name could not be built safely.")
+    language = file_language(language)
+    number = f" ({copy})" if copy > 1 else ""
+    ending = f" [{video_id}].{language}{number}.{extension}"
+    root = folder.resolve()
+    room = MAX_PATH - _windows_length(str(root)) - 1 - _windows_length(ending)
+    safe_title = sanitize_title(title, video_id)
+    while safe_title and _windows_length(safe_title) > room:
+        safe_title = _cut(safe_title, len(safe_title) - 1)
+    if not safe_title:
+        raise FileSafetyError("The folder path is too long. Choose a folder with a shorter path.")
+    path = root / f"{safe_title}{ending}"
+    check_inside(path, root)
+    return path
+
+
+def check_inside(path: Path, folder: Path) -> None:
+    """Refuse a path that is not directly inside the chosen folder."""
+    root, target = folder.resolve(), path.resolve()
+    if not target.is_relative_to(root) or target.parent != root:
+        raise FileSafetyError("The file would be saved outside the chosen folder, so it was not.")
+
+
+def ensure_folder(folder: Path) -> Path:
+    """Create the output folder if needed and return its full path."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise FileSafetyError(f"The folder can't be used: {folder}") from error
+    return folder.resolve()
+
+
+def write_files(
+    folder: Path,
+    title: str,
+    video_id: str,
+    languages: Sequence[str],
+    extension: str,
+    render: Callable[[tuple[str, ...]], Sequence[bytes]],
+) -> tuple[Path, ...]:
+    """Write one file per language and return the paths.
+
+    ``render`` gets the final file names, so files can mention each other. All
+    files of one video share the same copy number, e.g. ``(2)``.
+    """
+    root = ensure_folder(folder)
+    for copy in range(1, MAX_COPIES + 1):
+        paths = tuple(
+            build_path(root, title, video_id, language, extension, copy) for language in languages
+        )
+        if any(path.exists() for path in paths):
+            continue
+        contents = render(tuple(path.name for path in paths))
+        if _write_all(paths, contents):
+            return paths
+    raise FileSafetyError("There are too many copies of this transcript in the folder already.")
+
+
+def _write_all(paths: Sequence[Path], contents: Sequence[bytes]) -> bool:
+    """Write every file, or none. Return False if a name was taken meanwhile."""
+    written: list[Path] = []
+    try:
+        for path, content in zip(paths, contents, strict=True):
+            write_new(path, content)
+            written.append(path)
+    except FileExistsError:
+        _remove(written)
+        return False
+    except OSError as error:
+        _remove(written)
+        raise FileSafetyError(
+            "The file could not be saved. Check that the folder is writable and the disk has space."
+        ) from error
+    return True
+
+
+def write_new(path: Path, content: bytes) -> None:
+    """Write a whole new file. Raise FileExistsError if the name is taken."""
+    check_inside(path, path.parent)
+    temporary = path.with_name(f".tubetext-{secrets.token_hex(8)}.tmp")
+    try:
+        with temporary.open("xb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _move_new(temporary, path)
+    finally:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
+def _move_new(source: Path, target: Path) -> None:
+    """Move a file, failing if the target exists."""
+    if os.name == "nt":
+        source.rename(target)  # on Windows this refuses to overwrite
+    else:
+        os.link(source, target)
+
+
+def _remove(paths: Sequence[Path]) -> None:
+    """Remove files this module created a moment ago, after a failed group write."""
+    for path in paths:
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
+def _cut(text: str, limit: int) -> str:
+    """Shorten text to ``limit`` characters, on a word boundary where possible."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    if not text[limit].isspace() and " " in head:
+        head = head[: head.rindex(" ")]
+    return head.rstrip(". ")
+
+
+def _windows_length(text: str) -> int:
+    """Return the length Windows counts: UTF-16 units, so most emoji count as two."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2

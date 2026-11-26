@@ -1,0 +1,1684 @@
+{
+ "ytdlp": {
+  "language": "ta",
+  "subtitles": {
+   "ta": {
+    "name": "Tamil",
+    "query": {
+     "lang": "ta",
+     "fmt": "json3"
+    }
+   }
+  },
+  "automatic_captions": {
+   "ab-ta": {
+    "name": "Abkhazian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ab-ta",
+     "fmt": "json3"
+    }
+   },
+   "aa-ta": {
+    "name": "Afar from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "aa-ta",
+     "fmt": "json3"
+    }
+   },
+   "af-ta": {
+    "name": "Afrikaans from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "af-ta",
+     "fmt": "json3"
+    }
+   },
+   "ak-ta": {
+    "name": "Akan from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ak-ta",
+     "fmt": "json3"
+    }
+   },
+   "sq-ta": {
+    "name": "Albanian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sq-ta",
+     "fmt": "json3"
+    }
+   },
+   "am-ta": {
+    "name": "Amharic from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "am-ta",
+     "fmt": "json3"
+    }
+   },
+   "ar-ta": {
+    "name": "Arabic from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ar-ta",
+     "fmt": "json3"
+    }
+   },
+   "hy-ta": {
+    "name": "Armenian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "hy-ta",
+     "fmt": "json3"
+    }
+   },
+   "as-ta": {
+    "name": "Assamese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "as-ta",
+     "fmt": "json3"
+    }
+   },
+   "ay-ta": {
+    "name": "Aymara from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ay-ta",
+     "fmt": "json3"
+    }
+   },
+   "az-ta": {
+    "name": "Azerbaijani from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "az-ta",
+     "fmt": "json3"
+    }
+   },
+   "bn-ta": {
+    "name": "Bangla from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "bn-ta",
+     "fmt": "json3"
+    }
+   },
+   "ba-ta": {
+    "name": "Bashkir from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ba-ta",
+     "fmt": "json3"
+    }
+   },
+   "eu-ta": {
+    "name": "Basque from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "eu-ta",
+     "fmt": "json3"
+    }
+   },
+   "be-ta": {
+    "name": "Belarusian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "be-ta",
+     "fmt": "json3"
+    }
+   },
+   "bho-ta": {
+    "name": "Bhojpuri from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "bho-ta",
+     "fmt": "json3"
+    }
+   },
+   "bs-ta": {
+    "name": "Bosnian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "bs-ta",
+     "fmt": "json3"
+    }
+   },
+   "br-ta": {
+    "name": "Breton from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "br-ta",
+     "fmt": "json3"
+    }
+   },
+   "bg-ta": {
+    "name": "Bulgarian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "bg-ta",
+     "fmt": "json3"
+    }
+   },
+   "my-ta": {
+    "name": "Burmese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "my-ta",
+     "fmt": "json3"
+    }
+   },
+   "ca-ta": {
+    "name": "Catalan from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ca-ta",
+     "fmt": "json3"
+    }
+   },
+   "ceb-ta": {
+    "name": "Cebuano from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ceb-ta",
+     "fmt": "json3"
+    }
+   },
+   "zh-Hans-ta": {
+    "name": "Chinese (Simplified) from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "zh-Hans-ta",
+     "fmt": "json3"
+    }
+   },
+   "zh-Hant-ta": {
+    "name": "Chinese (Traditional) from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "zh-Hant-ta",
+     "fmt": "json3"
+    }
+   },
+   "co-ta": {
+    "name": "Corsican from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "co-ta",
+     "fmt": "json3"
+    }
+   },
+   "hr-ta": {
+    "name": "Croatian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "hr-ta",
+     "fmt": "json3"
+    }
+   },
+   "cs-ta": {
+    "name": "Czech from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "cs-ta",
+     "fmt": "json3"
+    }
+   },
+   "da-ta": {
+    "name": "Danish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "da-ta",
+     "fmt": "json3"
+    }
+   },
+   "dv-ta": {
+    "name": "Divehi from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "dv-ta",
+     "fmt": "json3"
+    }
+   },
+   "nl-ta": {
+    "name": "Dutch from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "nl-ta",
+     "fmt": "json3"
+    }
+   },
+   "dz-ta": {
+    "name": "Dzongkha from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "dz-ta",
+     "fmt": "json3"
+    }
+   },
+   "en-ta": {
+    "name": "English from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "en-ta",
+     "fmt": "json3"
+    }
+   },
+   "eo-ta": {
+    "name": "Esperanto from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "eo-ta",
+     "fmt": "json3"
+    }
+   },
+   "et-ta": {
+    "name": "Estonian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "et-ta",
+     "fmt": "json3"
+    }
+   },
+   "ee-ta": {
+    "name": "Ewe from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ee-ta",
+     "fmt": "json3"
+    }
+   },
+   "fo-ta": {
+    "name": "Faroese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "fo-ta",
+     "fmt": "json3"
+    }
+   },
+   "fj-ta": {
+    "name": "Fijian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "fj-ta",
+     "fmt": "json3"
+    }
+   },
+   "fil-ta": {
+    "name": "Filipino from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "fil-ta",
+     "fmt": "json3"
+    }
+   },
+   "fi-ta": {
+    "name": "Finnish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "fi-ta",
+     "fmt": "json3"
+    }
+   },
+   "fr-ta": {
+    "name": "French from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "fr-ta",
+     "fmt": "json3"
+    }
+   },
+   "gaa-ta": {
+    "name": "Ga from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "gaa-ta",
+     "fmt": "json3"
+    }
+   },
+   "gl-ta": {
+    "name": "Galician from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "gl-ta",
+     "fmt": "json3"
+    }
+   },
+   "lg-ta": {
+    "name": "Ganda from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "lg-ta",
+     "fmt": "json3"
+    }
+   },
+   "ka-ta": {
+    "name": "Georgian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ka-ta",
+     "fmt": "json3"
+    }
+   },
+   "de-ta": {
+    "name": "German from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "de-ta",
+     "fmt": "json3"
+    }
+   },
+   "el-ta": {
+    "name": "Greek from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "el-ta",
+     "fmt": "json3"
+    }
+   },
+   "gn-ta": {
+    "name": "Guarani from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "gn-ta",
+     "fmt": "json3"
+    }
+   },
+   "gu-ta": {
+    "name": "Gujarati from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "gu-ta",
+     "fmt": "json3"
+    }
+   },
+   "ht-ta": {
+    "name": "Haitian Creole from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ht-ta",
+     "fmt": "json3"
+    }
+   },
+   "ha-ta": {
+    "name": "Hausa from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ha-ta",
+     "fmt": "json3"
+    }
+   },
+   "haw-ta": {
+    "name": "Hawaiian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "haw-ta",
+     "fmt": "json3"
+    }
+   },
+   "iw-ta": {
+    "name": "Hebrew from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "iw-ta",
+     "fmt": "json3"
+    }
+   },
+   "hi-ta": {
+    "name": "Hindi from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "hi-ta",
+     "fmt": "json3"
+    }
+   },
+   "hmn-ta": {
+    "name": "Hmong from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "hmn-ta",
+     "fmt": "json3"
+    }
+   },
+   "hu-ta": {
+    "name": "Hungarian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "hu-ta",
+     "fmt": "json3"
+    }
+   },
+   "is-ta": {
+    "name": "Icelandic from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "is-ta",
+     "fmt": "json3"
+    }
+   },
+   "ig-ta": {
+    "name": "Igbo from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ig-ta",
+     "fmt": "json3"
+    }
+   },
+   "id-ta": {
+    "name": "Indonesian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "id-ta",
+     "fmt": "json3"
+    }
+   },
+   "iu-ta": {
+    "name": "Inuktitut from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "iu-ta",
+     "fmt": "json3"
+    }
+   },
+   "ga-ta": {
+    "name": "Irish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ga-ta",
+     "fmt": "json3"
+    }
+   },
+   "it-ta": {
+    "name": "Italian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "it-ta",
+     "fmt": "json3"
+    }
+   },
+   "ja-ta": {
+    "name": "Japanese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ja-ta",
+     "fmt": "json3"
+    }
+   },
+   "jv-ta": {
+    "name": "Javanese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "jv-ta",
+     "fmt": "json3"
+    }
+   },
+   "kl-ta": {
+    "name": "Kalaallisut from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "kl-ta",
+     "fmt": "json3"
+    }
+   },
+   "kn-ta": {
+    "name": "Kannada from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "kn-ta",
+     "fmt": "json3"
+    }
+   },
+   "kk-ta": {
+    "name": "Kazakh from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "kk-ta",
+     "fmt": "json3"
+    }
+   },
+   "kha-ta": {
+    "name": "Khasi from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "kha-ta",
+     "fmt": "json3"
+    }
+   },
+   "km-ta": {
+    "name": "Khmer from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "km-ta",
+     "fmt": "json3"
+    }
+   },
+   "rw-ta": {
+    "name": "Kinyarwanda from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "rw-ta",
+     "fmt": "json3"
+    }
+   },
+   "ko-ta": {
+    "name": "Korean from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ko-ta",
+     "fmt": "json3"
+    }
+   },
+   "kri-ta": {
+    "name": "Krio from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "kri-ta",
+     "fmt": "json3"
+    }
+   },
+   "ku-ta": {
+    "name": "Kurdish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ku-ta",
+     "fmt": "json3"
+    }
+   },
+   "ky-ta": {
+    "name": "Kyrgyz from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ky-ta",
+     "fmt": "json3"
+    }
+   },
+   "lo-ta": {
+    "name": "Lao from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "lo-ta",
+     "fmt": "json3"
+    }
+   },
+   "la-ta": {
+    "name": "Latin from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "la-ta",
+     "fmt": "json3"
+    }
+   },
+   "lv-ta": {
+    "name": "Latvian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "lv-ta",
+     "fmt": "json3"
+    }
+   },
+   "ln-ta": {
+    "name": "Lingala from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ln-ta",
+     "fmt": "json3"
+    }
+   },
+   "lt-ta": {
+    "name": "Lithuanian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "lt-ta",
+     "fmt": "json3"
+    }
+   },
+   "lua-ta": {
+    "name": "Luba-Lulua from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "lua-ta",
+     "fmt": "json3"
+    }
+   },
+   "luo-ta": {
+    "name": "Luo from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "luo-ta",
+     "fmt": "json3"
+    }
+   },
+   "lb-ta": {
+    "name": "Luxembourgish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "lb-ta",
+     "fmt": "json3"
+    }
+   },
+   "mk-ta": {
+    "name": "Macedonian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "mk-ta",
+     "fmt": "json3"
+    }
+   },
+   "mg-ta": {
+    "name": "Malagasy from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "mg-ta",
+     "fmt": "json3"
+    }
+   },
+   "ms-ta": {
+    "name": "Malay from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ms-ta",
+     "fmt": "json3"
+    }
+   },
+   "ml-ta": {
+    "name": "Malayalam from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ml-ta",
+     "fmt": "json3"
+    }
+   },
+   "mt-ta": {
+    "name": "Maltese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "mt-ta",
+     "fmt": "json3"
+    }
+   },
+   "gv-ta": {
+    "name": "Manx from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "gv-ta",
+     "fmt": "json3"
+    }
+   },
+   "mi-ta": {
+    "name": "Māori from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "mi-ta",
+     "fmt": "json3"
+    }
+   },
+   "mr-ta": {
+    "name": "Marathi from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "mr-ta",
+     "fmt": "json3"
+    }
+   },
+   "mn-ta": {
+    "name": "Mongolian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "mn-ta",
+     "fmt": "json3"
+    }
+   },
+   "mfe-ta": {
+    "name": "Morisyen from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "mfe-ta",
+     "fmt": "json3"
+    }
+   },
+   "ne-ta": {
+    "name": "Nepali from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ne-ta",
+     "fmt": "json3"
+    }
+   },
+   "new-ta": {
+    "name": "Newari from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "new-ta",
+     "fmt": "json3"
+    }
+   },
+   "nso-ta": {
+    "name": "Northern Sotho from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "nso-ta",
+     "fmt": "json3"
+    }
+   },
+   "no-ta": {
+    "name": "Norwegian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "no-ta",
+     "fmt": "json3"
+    }
+   },
+   "ny-ta": {
+    "name": "Nyanja from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ny-ta",
+     "fmt": "json3"
+    }
+   },
+   "oc-ta": {
+    "name": "Occitan from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "oc-ta",
+     "fmt": "json3"
+    }
+   },
+   "or-ta": {
+    "name": "Odia from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "or-ta",
+     "fmt": "json3"
+    }
+   },
+   "om-ta": {
+    "name": "Oromo from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "om-ta",
+     "fmt": "json3"
+    }
+   },
+   "os-ta": {
+    "name": "Ossetic from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "os-ta",
+     "fmt": "json3"
+    }
+   },
+   "pam-ta": {
+    "name": "Pampanga from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "pam-ta",
+     "fmt": "json3"
+    }
+   },
+   "ps-ta": {
+    "name": "Pashto from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ps-ta",
+     "fmt": "json3"
+    }
+   },
+   "fa-ta": {
+    "name": "Persian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "fa-ta",
+     "fmt": "json3"
+    }
+   },
+   "pl-ta": {
+    "name": "Polish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "pl-ta",
+     "fmt": "json3"
+    }
+   },
+   "pt-ta": {
+    "name": "Portuguese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "pt-ta",
+     "fmt": "json3"
+    }
+   },
+   "pt-PT-ta": {
+    "name": "Portuguese (Portugal) from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "pt-PT-ta",
+     "fmt": "json3"
+    }
+   },
+   "pa-ta": {
+    "name": "Punjabi from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "pa-ta",
+     "fmt": "json3"
+    }
+   },
+   "qu-ta": {
+    "name": "Quechua from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "qu-ta",
+     "fmt": "json3"
+    }
+   },
+   "ro-ta": {
+    "name": "Romanian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ro-ta",
+     "fmt": "json3"
+    }
+   },
+   "rn-ta": {
+    "name": "Rundi from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "rn-ta",
+     "fmt": "json3"
+    }
+   },
+   "ru-ta": {
+    "name": "Russian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ru-ta",
+     "fmt": "json3"
+    }
+   },
+   "sm-ta": {
+    "name": "Samoan from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sm-ta",
+     "fmt": "json3"
+    }
+   },
+   "sg-ta": {
+    "name": "Sango from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sg-ta",
+     "fmt": "json3"
+    }
+   },
+   "sa-ta": {
+    "name": "Sanskrit from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sa-ta",
+     "fmt": "json3"
+    }
+   },
+   "gd-ta": {
+    "name": "Scottish Gaelic from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "gd-ta",
+     "fmt": "json3"
+    }
+   },
+   "sr-ta": {
+    "name": "Serbian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sr-ta",
+     "fmt": "json3"
+    }
+   },
+   "crs-ta": {
+    "name": "Seselwa Creole French from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "crs-ta",
+     "fmt": "json3"
+    }
+   },
+   "sn-ta": {
+    "name": "Shona from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sn-ta",
+     "fmt": "json3"
+    }
+   },
+   "sd-ta": {
+    "name": "Sindhi from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sd-ta",
+     "fmt": "json3"
+    }
+   },
+   "si-ta": {
+    "name": "Sinhala from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "si-ta",
+     "fmt": "json3"
+    }
+   },
+   "sk-ta": {
+    "name": "Slovak from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sk-ta",
+     "fmt": "json3"
+    }
+   },
+   "sl-ta": {
+    "name": "Slovenian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sl-ta",
+     "fmt": "json3"
+    }
+   },
+   "so-ta": {
+    "name": "Somali from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "so-ta",
+     "fmt": "json3"
+    }
+   },
+   "st-ta": {
+    "name": "Southern Sotho from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "st-ta",
+     "fmt": "json3"
+    }
+   },
+   "es-ta": {
+    "name": "Spanish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "es-ta",
+     "fmt": "json3"
+    }
+   },
+   "su-ta": {
+    "name": "Sundanese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "su-ta",
+     "fmt": "json3"
+    }
+   },
+   "sw-ta": {
+    "name": "Swahili from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sw-ta",
+     "fmt": "json3"
+    }
+   },
+   "ss-ta": {
+    "name": "Swati from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ss-ta",
+     "fmt": "json3"
+    }
+   },
+   "sv-ta": {
+    "name": "Swedish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "sv-ta",
+     "fmt": "json3"
+    }
+   },
+   "tg-ta": {
+    "name": "Tajik from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "tg-ta",
+     "fmt": "json3"
+    }
+   },
+   "ta-ta": {
+    "name": "Tamil from Tamil",
+    "query": {
+     "lang": "ta",
+     "fmt": "json3"
+    }
+   },
+   "tt-ta": {
+    "name": "Tatar from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "tt-ta",
+     "fmt": "json3"
+    }
+   },
+   "te-ta": {
+    "name": "Telugu from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "te-ta",
+     "fmt": "json3"
+    }
+   },
+   "th-ta": {
+    "name": "Thai from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "th-ta",
+     "fmt": "json3"
+    }
+   },
+   "bo-ta": {
+    "name": "Tibetan from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "bo-ta",
+     "fmt": "json3"
+    }
+   },
+   "ti-ta": {
+    "name": "Tigrinya from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ti-ta",
+     "fmt": "json3"
+    }
+   },
+   "to-ta": {
+    "name": "Tongan from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "to-ta",
+     "fmt": "json3"
+    }
+   },
+   "ts-ta": {
+    "name": "Tsonga from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ts-ta",
+     "fmt": "json3"
+    }
+   },
+   "tn-ta": {
+    "name": "Tswana from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "tn-ta",
+     "fmt": "json3"
+    }
+   },
+   "tum-ta": {
+    "name": "Tumbuka from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "tum-ta",
+     "fmt": "json3"
+    }
+   },
+   "tr-ta": {
+    "name": "Turkish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "tr-ta",
+     "fmt": "json3"
+    }
+   },
+   "tk-ta": {
+    "name": "Turkmen from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "tk-ta",
+     "fmt": "json3"
+    }
+   },
+   "uk-ta": {
+    "name": "Ukrainian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "uk-ta",
+     "fmt": "json3"
+    }
+   },
+   "ur-ta": {
+    "name": "Urdu from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ur-ta",
+     "fmt": "json3"
+    }
+   },
+   "ug-ta": {
+    "name": "Uyghur from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ug-ta",
+     "fmt": "json3"
+    }
+   },
+   "uz-ta": {
+    "name": "Uzbek from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "uz-ta",
+     "fmt": "json3"
+    }
+   },
+   "ve-ta": {
+    "name": "Venda from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "ve-ta",
+     "fmt": "json3"
+    }
+   },
+   "vi-ta": {
+    "name": "Vietnamese from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "vi-ta",
+     "fmt": "json3"
+    }
+   },
+   "war-ta": {
+    "name": "Waray from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "war-ta",
+     "fmt": "json3"
+    }
+   },
+   "cy-ta": {
+    "name": "Welsh from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "cy-ta",
+     "fmt": "json3"
+    }
+   },
+   "fy-ta": {
+    "name": "Western Frisian from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "fy-ta",
+     "fmt": "json3"
+    }
+   },
+   "wo-ta": {
+    "name": "Wolof from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "wo-ta",
+     "fmt": "json3"
+    }
+   },
+   "xh-ta": {
+    "name": "Xhosa from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "xh-ta",
+     "fmt": "json3"
+    }
+   },
+   "yi-ta": {
+    "name": "Yiddish from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "yi-ta",
+     "fmt": "json3"
+    }
+   },
+   "yo-ta": {
+    "name": "Yoruba from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "yo-ta",
+     "fmt": "json3"
+    }
+   },
+   "zu-ta": {
+    "name": "Zulu from Tamil",
+    "query": {
+     "lang": "ta",
+     "tlang": "zu-ta",
+     "fmt": "json3"
+    }
+   }
+  },
+  "audio_formats": [
+   {
+    "language": "en",
+    "language_preference": -1,
+    "format_note": "English, low",
+    "has_video": false
+   },
+   {
+    "language": "ta",
+    "language_preference": 10,
+    "format_note": "Tamil original (default), low",
+    "has_video": false
+   },
+   {
+    "language": "en",
+    "language_preference": -1,
+    "format_note": "English, medium",
+    "has_video": false
+   },
+   {
+    "language": "ta",
+    "language_preference": 10,
+    "format_note": "Tamil original (default), medium",
+    "has_video": false
+   }
+  ]
+ },
+ "players": [
+  {
+   "client": null,
+   "playability": "OK",
+   "format_audio_tracks": [],
+   "caption_tracks": [
+    {
+     "languageCode": "ta",
+     "kind": null,
+     "vssId": ".ta",
+     "name": "Tamil",
+     "trackName": "",
+     "isTranslatable": true,
+     "query": {
+      "lang": "ta"
+     }
+    }
+   ],
+   "caption_audio_tracks": [
+    {
+     "captionTrackIndices": [
+      0
+     ],
+     "audioTrackId": "en.3"
+    },
+    {
+     "captionTrackIndices": [
+      0
+     ],
+     "audioTrackId": "ta.4"
+    }
+   ],
+   "default_audio_track_index": 1,
+   "translation_languages": [
+    "ab",
+    "aa",
+    "af",
+    "ak",
+    "sq",
+    "am",
+    "ar",
+    "hy",
+    "as",
+    "ay",
+    "az",
+    "bn",
+    "ba",
+    "eu",
+    "be",
+    "bho",
+    "bs",
+    "br",
+    "bg",
+    "my",
+    "ca",
+    "ceb",
+    "zh-Hans",
+    "zh-Hant",
+    "co",
+    "hr",
+    "cs",
+    "da",
+    "dv",
+    "nl",
+    "dz",
+    "en",
+    "eo",
+    "et",
+    "ee",
+    "fo",
+    "fj",
+    "fil",
+    "fi",
+    "fr",
+    "gaa",
+    "gl",
+    "lg",
+    "ka",
+    "de",
+    "el",
+    "gn",
+    "gu",
+    "ht",
+    "ha",
+    "haw",
+    "iw",
+    "hi",
+    "hmn",
+    "hu",
+    "is",
+    "ig",
+    "id",
+    "iu",
+    "ga",
+    "it",
+    "ja",
+    "jv",
+    "kl",
+    "kn",
+    "kk",
+    "kha",
+    "km",
+    "rw",
+    "ko",
+    "kri",
+    "ku",
+    "ky",
+    "lo",
+    "la",
+    "lv",
+    "ln",
+    "lt",
+    "lua",
+    "luo",
+    "lb",
+    "mk",
+    "mg",
+    "ms",
+    "ml",
+    "mt",
+    "gv",
+    "mi",
+    "mr",
+    "mn",
+    "mfe",
+    "ne",
+    "new",
+    "nso",
+    "no",
+    "ny",
+    "oc",
+    "or",
+    "om",
+    "os",
+    "pam",
+    "ps",
+    "fa",
+    "pl",
+    "pt",
+    "pt-PT",
+    "pa",
+    "qu",
+    "ro",
+    "rn",
+    "ru",
+    "sm",
+    "sg",
+    "sa",
+    "gd",
+    "sr",
+    "crs",
+    "sn",
+    "sd",
+    "si",
+    "sk",
+    "sl",
+    "so",
+    "st",
+    "es",
+    "su",
+    "sw",
+    "ss",
+    "sv",
+    "tg",
+    "ta",
+    "tt",
+    "te",
+    "th",
+    "bo",
+    "ti",
+    "to",
+    "ts",
+    "tn",
+    "tum",
+    "tr",
+    "tk",
+    "uk",
+    "ur",
+    "ug",
+    "uz",
+    "ve",
+    "vi",
+    "war",
+    "cy",
+    "fy",
+    "wo",
+    "xh",
+    "yi",
+    "yo",
+    "zu"
+   ]
+  },
+  {
+   "client": "visionos",
+   "playability": "OK",
+   "format_audio_tracks": [
+    {
+     "displayName": "English",
+     "id": "en.3",
+     "audioIsDefault": false
+    },
+    {
+     "displayName": "Tamil original",
+     "id": "ta.4",
+     "audioIsDefault": true
+    }
+   ],
+   "caption_tracks": [
+    {
+     "languageCode": "ta",
+     "kind": null,
+     "vssId": ".ta",
+     "name": "Tamil",
+     "trackName": "",
+     "isTranslatable": true,
+     "query": {
+      "lang": "ta"
+     }
+    }
+   ],
+   "caption_audio_tracks": [
+    {
+     "captionTrackIndices": [
+      0
+     ],
+     "audioTrackId": "en.3"
+    },
+    {
+     "captionTrackIndices": [
+      0
+     ],
+     "audioTrackId": "ta.4"
+    }
+   ],
+   "default_audio_track_index": 1,
+   "translation_languages": [
+    "ab",
+    "aa",
+    "af",
+    "ak",
+    "sq",
+    "am",
+    "ar",
+    "hy",
+    "as",
+    "ay",
+    "az",
+    "bn",
+    "ba",
+    "eu",
+    "be",
+    "bho",
+    "bs",
+    "br",
+    "bg",
+    "my",
+    "ca",
+    "ceb",
+    "zh-Hans",
+    "zh-Hant",
+    "co",
+    "hr",
+    "cs",
+    "da",
+    "dv",
+    "nl",
+    "dz",
+    "en",
+    "eo",
+    "et",
+    "ee",
+    "fo",
+    "fj",
+    "fil",
+    "fi",
+    "fr",
+    "gaa",
+    "gl",
+    "lg",
+    "ka",
+    "de",
+    "el",
+    "gn",
+    "gu",
+    "ht",
+    "ha",
+    "haw",
+    "iw",
+    "hi",
+    "hmn",
+    "hu",
+    "is",
+    "ig",
+    "id",
+    "iu",
+    "ga",
+    "it",
+    "ja",
+    "jv",
+    "kl",
+    "kn",
+    "kk",
+    "kha",
+    "km",
+    "rw",
+    "ko",
+    "kri",
+    "ku",
+    "ky",
+    "lo",
+    "la",
+    "lv",
+    "ln",
+    "lt",
+    "lua",
+    "luo",
+    "lb",
+    "mk",
+    "mg",
+    "ms",
+    "ml",
+    "mt",
+    "gv",
+    "mi",
+    "mr",
+    "mn",
+    "mfe",
+    "ne",
+    "new",
+    "nso",
+    "no",
+    "ny",
+    "oc",
+    "or",
+    "om",
+    "os",
+    "pam",
+    "ps",
+    "fa",
+    "pl",
+    "pt",
+    "pt-PT",
+    "pa",
+    "qu",
+    "ro",
+    "rn",
+    "ru",
+    "sm",
+    "sg",
+    "sa",
+    "gd",
+    "sr",
+    "crs",
+    "sn",
+    "sd",
+    "si",
+    "sk",
+    "sl",
+    "so",
+    "st",
+    "es",
+    "su",
+    "sw",
+    "ss",
+    "sv",
+    "tg",
+    "ta",
+    "tt",
+    "te",
+    "th",
+    "bo",
+    "ti",
+    "to",
+    "ts",
+    "tn",
+    "tum",
+    "tr",
+    "tk",
+    "uk",
+    "ur",
+    "ug",
+    "uz",
+    "ve",
+    "vi",
+    "war",
+    "cy",
+    "fy",
+    "wo",
+    "xh",
+    "yi",
+    "yo",
+    "zu"
+   ]
+  }
+ ]
+}

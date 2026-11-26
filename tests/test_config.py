@@ -1,0 +1,124 @@
+"""Tests for config."""
+
+import json
+import logging
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tubetext.core.config import (
+    NOTICE,
+    Settings,
+    config_path,
+    load_settings,
+    log_path,
+    save_settings,
+    start_logging,
+)
+
+
+def test_first_run_uses_defaults(tmp_path: Path) -> None:
+    settings, notice = load_settings(tmp_path / "config.json")
+    assert settings == Settings()
+    assert notice is None
+    assert settings.default_folder.endswith("YouTube Transcripts")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_save_and_load(tmp_path: Path) -> None:
+    path = tmp_path / "new folder" / "config.json"
+    settings = Settings(
+        default_folder=str(tmp_path / "मेरे नोट्स"), format="txt", delay_seconds=(3, 5.5)
+    )
+    save_settings(settings, path)
+    save_settings(settings, path)
+    assert load_settings(path) == (settings, None)
+    assert list(path.parent.iterdir()) == [path]
+    assert json.loads(path.read_text("utf-8"))["max_batch"] == 50
+
+
+def test_unknown_keys_and_missing_keys_are_fine(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    path.write_text('{"format": "txt", "future": 1}')
+    assert load_settings(path) == (Settings(format="txt"), None)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "{broken",
+        "[]",
+        "null",
+        "[" * 100_000,
+        '{"format": "pdf"}',
+        '{"timestamps": "yes"}',
+        '{"paragraph_seconds": 1}',
+        '{"paragraph_seconds": true}',
+        '{"delay_seconds": [0, 0]}',
+        '{"delay_seconds": [4, 2]}',
+        '{"delay_seconds": [2]}',
+        '{"delay_seconds": ["2", "4"]}',
+        '{"delay_seconds": 2}',
+        '{"delay_seconds": [2, NaN]}',
+        '{"max_batch": 51}',
+        '{"max_batch": 0}',
+        '{"default_folder": 5}',
+        '{"default_folder": "relative"}',
+        '{"save_english": 1}',
+    ],
+)
+def test_damaged_settings_are_kept_and_replaced(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "config.json"
+    path.write_text(content)
+    assert load_settings(path) == (Settings(), NOTICE)
+    assert (tmp_path / "config.json.bak").read_text() == content
+    assert not path.exists()
+
+
+def test_settings_that_are_not_text(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    path.write_bytes(b"\xff\xfe\xff")
+    assert load_settings(path)[1] == NOTICE
+
+
+def test_unwritable_settings_are_not_fatal(tmp_path: Path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    save_settings(Settings(), blocker / "config.json")
+
+
+def test_paths_match_the_readme() -> None:
+    assert config_path().parts[-2:] == ("tubetext", "config.json")
+    assert log_path().name == "tubetext.log"
+
+
+@pytest.fixture
+def clean_logger() -> Iterator[logging.Logger]:
+    logger = logging.getLogger("tubetext")
+    saved: list[Any] = logger.handlers[:]
+    logger.handlers.clear()
+    yield logger
+    for handler in logger.handlers:
+        handler.close()
+    logger.handlers[:] = saved
+    logger.propagate = True
+
+
+def test_log_file(tmp_path: Path, clean_logger: logging.Logger) -> None:
+    path = tmp_path / "Logs" / "tubetext.log"
+    start_logging(path)
+    start_logging(path)
+    assert len(clean_logger.handlers) == 1
+    logging.getLogger("tubetext.x").info("hello")
+    assert "INFO tubetext.x: hello" in path.read_text("utf-8")
+
+
+def test_log_folder_that_cannot_be_made(tmp_path: Path, clean_logger: logging.Logger) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    start_logging(blocker / "Logs" / "tubetext.log")
+    clean_logger.info("no crash")
+    assert isinstance(clean_logger.handlers[0], logging.NullHandler)

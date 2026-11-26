@@ -1,0 +1,1893 @@
+{
+ "ytdlp": {
+  "language": "hi",
+  "subtitles": {},
+  "automatic_captions": {
+   "ab": {
+    "name": "Abkhazian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ab",
+     "fmt": "json3"
+    }
+   },
+   "aa": {
+    "name": "Afar",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "aa",
+     "fmt": "json3"
+    }
+   },
+   "af": {
+    "name": "Afrikaans",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "af",
+     "fmt": "json3"
+    }
+   },
+   "ak": {
+    "name": "Akan",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ak",
+     "fmt": "json3"
+    }
+   },
+   "sq": {
+    "name": "Albanian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sq",
+     "fmt": "json3"
+    }
+   },
+   "am": {
+    "name": "Amharic",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "am",
+     "fmt": "json3"
+    }
+   },
+   "ar": {
+    "name": "Arabic",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ar",
+     "fmt": "json3"
+    }
+   },
+   "hy": {
+    "name": "Armenian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "hy",
+     "fmt": "json3"
+    }
+   },
+   "as": {
+    "name": "Assamese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "as",
+     "fmt": "json3"
+    }
+   },
+   "ay": {
+    "name": "Aymara",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ay",
+     "fmt": "json3"
+    }
+   },
+   "az": {
+    "name": "Azerbaijani",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "az",
+     "fmt": "json3"
+    }
+   },
+   "bn": {
+    "name": "Bangla",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "bn",
+     "fmt": "json3"
+    }
+   },
+   "ba": {
+    "name": "Bashkir",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ba",
+     "fmt": "json3"
+    }
+   },
+   "eu": {
+    "name": "Basque",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "eu",
+     "fmt": "json3"
+    }
+   },
+   "be": {
+    "name": "Belarusian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "be",
+     "fmt": "json3"
+    }
+   },
+   "bho": {
+    "name": "Bhojpuri",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "bho",
+     "fmt": "json3"
+    }
+   },
+   "bs": {
+    "name": "Bosnian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "bs",
+     "fmt": "json3"
+    }
+   },
+   "br": {
+    "name": "Breton",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "br",
+     "fmt": "json3"
+    }
+   },
+   "bg": {
+    "name": "Bulgarian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "bg",
+     "fmt": "json3"
+    }
+   },
+   "my": {
+    "name": "Burmese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "my",
+     "fmt": "json3"
+    }
+   },
+   "ca": {
+    "name": "Catalan",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ca",
+     "fmt": "json3"
+    }
+   },
+   "ceb": {
+    "name": "Cebuano",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ceb",
+     "fmt": "json3"
+    }
+   },
+   "zh-Hans": {
+    "name": "Chinese (Simplified)",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "zh-Hans",
+     "fmt": "json3"
+    }
+   },
+   "zh-Hant": {
+    "name": "Chinese (Traditional)",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "zh-Hant",
+     "fmt": "json3"
+    }
+   },
+   "co": {
+    "name": "Corsican",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "co",
+     "fmt": "json3"
+    }
+   },
+   "hr": {
+    "name": "Croatian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "hr",
+     "fmt": "json3"
+    }
+   },
+   "cs": {
+    "name": "Czech",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "cs",
+     "fmt": "json3"
+    }
+   },
+   "da": {
+    "name": "Danish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "da",
+     "fmt": "json3"
+    }
+   },
+   "dv": {
+    "name": "Divehi",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "dv",
+     "fmt": "json3"
+    }
+   },
+   "nl": {
+    "name": "Dutch",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "nl",
+     "fmt": "json3"
+    }
+   },
+   "dz": {
+    "name": "Dzongkha",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "dz",
+     "fmt": "json3"
+    }
+   },
+   "en": {
+    "name": "English",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "en",
+     "fmt": "json3"
+    }
+   },
+   "eo": {
+    "name": "Esperanto",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "eo",
+     "fmt": "json3"
+    }
+   },
+   "et": {
+    "name": "Estonian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "et",
+     "fmt": "json3"
+    }
+   },
+   "ee": {
+    "name": "Ewe",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ee",
+     "fmt": "json3"
+    }
+   },
+   "fo": {
+    "name": "Faroese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "fo",
+     "fmt": "json3"
+    }
+   },
+   "fj": {
+    "name": "Fijian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "fj",
+     "fmt": "json3"
+    }
+   },
+   "fil": {
+    "name": "Filipino",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "fil",
+     "fmt": "json3"
+    }
+   },
+   "fi": {
+    "name": "Finnish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "fi",
+     "fmt": "json3"
+    }
+   },
+   "fr": {
+    "name": "French",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "fr",
+     "fmt": "json3"
+    }
+   },
+   "gaa": {
+    "name": "Ga",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "gaa",
+     "fmt": "json3"
+    }
+   },
+   "gl": {
+    "name": "Galician",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "gl",
+     "fmt": "json3"
+    }
+   },
+   "lg": {
+    "name": "Ganda",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "lg",
+     "fmt": "json3"
+    }
+   },
+   "ka": {
+    "name": "Georgian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ka",
+     "fmt": "json3"
+    }
+   },
+   "de": {
+    "name": "German",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "de",
+     "fmt": "json3"
+    }
+   },
+   "el": {
+    "name": "Greek",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "el",
+     "fmt": "json3"
+    }
+   },
+   "gn": {
+    "name": "Guarani",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "gn",
+     "fmt": "json3"
+    }
+   },
+   "gu": {
+    "name": "Gujarati",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "gu",
+     "fmt": "json3"
+    }
+   },
+   "ht": {
+    "name": "Haitian Creole",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ht",
+     "fmt": "json3"
+    }
+   },
+   "ha": {
+    "name": "Hausa",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ha",
+     "fmt": "json3"
+    }
+   },
+   "haw": {
+    "name": "Hawaiian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "haw",
+     "fmt": "json3"
+    }
+   },
+   "iw": {
+    "name": "Hebrew",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "iw",
+     "fmt": "json3"
+    }
+   },
+   "hi": {
+    "name": "Hindi",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "fmt": "json3"
+    }
+   },
+   "hmn": {
+    "name": "Hmong",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "hmn",
+     "fmt": "json3"
+    }
+   },
+   "hu": {
+    "name": "Hungarian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "hu",
+     "fmt": "json3"
+    }
+   },
+   "is": {
+    "name": "Icelandic",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "is",
+     "fmt": "json3"
+    }
+   },
+   "ig": {
+    "name": "Igbo",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ig",
+     "fmt": "json3"
+    }
+   },
+   "id": {
+    "name": "Indonesian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "id",
+     "fmt": "json3"
+    }
+   },
+   "iu": {
+    "name": "Inuktitut",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "iu",
+     "fmt": "json3"
+    }
+   },
+   "ga": {
+    "name": "Irish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ga",
+     "fmt": "json3"
+    }
+   },
+   "it": {
+    "name": "Italian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "it",
+     "fmt": "json3"
+    }
+   },
+   "ja": {
+    "name": "Japanese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ja",
+     "fmt": "json3"
+    }
+   },
+   "jv": {
+    "name": "Javanese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "jv",
+     "fmt": "json3"
+    }
+   },
+   "kl": {
+    "name": "Kalaallisut",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "kl",
+     "fmt": "json3"
+    }
+   },
+   "kn": {
+    "name": "Kannada",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "kn",
+     "fmt": "json3"
+    }
+   },
+   "kk": {
+    "name": "Kazakh",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "kk",
+     "fmt": "json3"
+    }
+   },
+   "kha": {
+    "name": "Khasi",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "kha",
+     "fmt": "json3"
+    }
+   },
+   "km": {
+    "name": "Khmer",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "km",
+     "fmt": "json3"
+    }
+   },
+   "rw": {
+    "name": "Kinyarwanda",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "rw",
+     "fmt": "json3"
+    }
+   },
+   "ko": {
+    "name": "Korean",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ko",
+     "fmt": "json3"
+    }
+   },
+   "kri": {
+    "name": "Krio",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "kri",
+     "fmt": "json3"
+    }
+   },
+   "ku": {
+    "name": "Kurdish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ku",
+     "fmt": "json3"
+    }
+   },
+   "ky": {
+    "name": "Kyrgyz",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ky",
+     "fmt": "json3"
+    }
+   },
+   "lo": {
+    "name": "Lao",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "lo",
+     "fmt": "json3"
+    }
+   },
+   "la": {
+    "name": "Latin",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "la",
+     "fmt": "json3"
+    }
+   },
+   "lv": {
+    "name": "Latvian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "lv",
+     "fmt": "json3"
+    }
+   },
+   "ln": {
+    "name": "Lingala",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ln",
+     "fmt": "json3"
+    }
+   },
+   "lt": {
+    "name": "Lithuanian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "lt",
+     "fmt": "json3"
+    }
+   },
+   "lua": {
+    "name": "Luba-Lulua",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "lua",
+     "fmt": "json3"
+    }
+   },
+   "luo": {
+    "name": "Luo",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "luo",
+     "fmt": "json3"
+    }
+   },
+   "lb": {
+    "name": "Luxembourgish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "lb",
+     "fmt": "json3"
+    }
+   },
+   "mk": {
+    "name": "Macedonian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "mk",
+     "fmt": "json3"
+    }
+   },
+   "mg": {
+    "name": "Malagasy",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "mg",
+     "fmt": "json3"
+    }
+   },
+   "ms": {
+    "name": "Malay",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ms",
+     "fmt": "json3"
+    }
+   },
+   "ml": {
+    "name": "Malayalam",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ml",
+     "fmt": "json3"
+    }
+   },
+   "mt": {
+    "name": "Maltese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "mt",
+     "fmt": "json3"
+    }
+   },
+   "gv": {
+    "name": "Manx",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "gv",
+     "fmt": "json3"
+    }
+   },
+   "mi": {
+    "name": "Māori",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "mi",
+     "fmt": "json3"
+    }
+   },
+   "mr": {
+    "name": "Marathi",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "mr",
+     "fmt": "json3"
+    }
+   },
+   "mn": {
+    "name": "Mongolian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "mn",
+     "fmt": "json3"
+    }
+   },
+   "mfe": {
+    "name": "Morisyen",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "mfe",
+     "fmt": "json3"
+    }
+   },
+   "ne": {
+    "name": "Nepali",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ne",
+     "fmt": "json3"
+    }
+   },
+   "new": {
+    "name": "Newari",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "new",
+     "fmt": "json3"
+    }
+   },
+   "nso": {
+    "name": "Northern Sotho",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "nso",
+     "fmt": "json3"
+    }
+   },
+   "no": {
+    "name": "Norwegian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "no",
+     "fmt": "json3"
+    }
+   },
+   "ny": {
+    "name": "Nyanja",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ny",
+     "fmt": "json3"
+    }
+   },
+   "oc": {
+    "name": "Occitan",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "oc",
+     "fmt": "json3"
+    }
+   },
+   "or": {
+    "name": "Odia",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "or",
+     "fmt": "json3"
+    }
+   },
+   "om": {
+    "name": "Oromo",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "om",
+     "fmt": "json3"
+    }
+   },
+   "os": {
+    "name": "Ossetic",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "os",
+     "fmt": "json3"
+    }
+   },
+   "pam": {
+    "name": "Pampanga",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "pam",
+     "fmt": "json3"
+    }
+   },
+   "ps": {
+    "name": "Pashto",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ps",
+     "fmt": "json3"
+    }
+   },
+   "fa": {
+    "name": "Persian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "fa",
+     "fmt": "json3"
+    }
+   },
+   "pl": {
+    "name": "Polish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "pl",
+     "fmt": "json3"
+    }
+   },
+   "pt": {
+    "name": "Portuguese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "pt",
+     "fmt": "json3"
+    }
+   },
+   "pt-PT": {
+    "name": "Portuguese (Portugal)",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "pt-PT",
+     "fmt": "json3"
+    }
+   },
+   "pa": {
+    "name": "Punjabi",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "pa",
+     "fmt": "json3"
+    }
+   },
+   "qu": {
+    "name": "Quechua",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "qu",
+     "fmt": "json3"
+    }
+   },
+   "ro": {
+    "name": "Romanian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ro",
+     "fmt": "json3"
+    }
+   },
+   "rn": {
+    "name": "Rundi",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "rn",
+     "fmt": "json3"
+    }
+   },
+   "ru": {
+    "name": "Russian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ru",
+     "fmt": "json3"
+    }
+   },
+   "sm": {
+    "name": "Samoan",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sm",
+     "fmt": "json3"
+    }
+   },
+   "sg": {
+    "name": "Sango",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sg",
+     "fmt": "json3"
+    }
+   },
+   "sa": {
+    "name": "Sanskrit",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sa",
+     "fmt": "json3"
+    }
+   },
+   "gd": {
+    "name": "Scottish Gaelic",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "gd",
+     "fmt": "json3"
+    }
+   },
+   "sr": {
+    "name": "Serbian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sr",
+     "fmt": "json3"
+    }
+   },
+   "crs": {
+    "name": "Seselwa Creole French",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "crs",
+     "fmt": "json3"
+    }
+   },
+   "sn": {
+    "name": "Shona",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sn",
+     "fmt": "json3"
+    }
+   },
+   "sd": {
+    "name": "Sindhi",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sd",
+     "fmt": "json3"
+    }
+   },
+   "si": {
+    "name": "Sinhala",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "si",
+     "fmt": "json3"
+    }
+   },
+   "sk": {
+    "name": "Slovak",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sk",
+     "fmt": "json3"
+    }
+   },
+   "sl": {
+    "name": "Slovenian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sl",
+     "fmt": "json3"
+    }
+   },
+   "so": {
+    "name": "Somali",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "so",
+     "fmt": "json3"
+    }
+   },
+   "st": {
+    "name": "Southern Sotho",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "st",
+     "fmt": "json3"
+    }
+   },
+   "es": {
+    "name": "Spanish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "es",
+     "fmt": "json3"
+    }
+   },
+   "su": {
+    "name": "Sundanese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "su",
+     "fmt": "json3"
+    }
+   },
+   "sw": {
+    "name": "Swahili",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sw",
+     "fmt": "json3"
+    }
+   },
+   "ss": {
+    "name": "Swati",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ss",
+     "fmt": "json3"
+    }
+   },
+   "sv": {
+    "name": "Swedish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "sv",
+     "fmt": "json3"
+    }
+   },
+   "tg": {
+    "name": "Tajik",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "tg",
+     "fmt": "json3"
+    }
+   },
+   "ta": {
+    "name": "Tamil",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ta",
+     "fmt": "json3"
+    }
+   },
+   "tt": {
+    "name": "Tatar",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "tt",
+     "fmt": "json3"
+    }
+   },
+   "te": {
+    "name": "Telugu",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "te",
+     "fmt": "json3"
+    }
+   },
+   "th": {
+    "name": "Thai",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "th",
+     "fmt": "json3"
+    }
+   },
+   "bo": {
+    "name": "Tibetan",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "bo",
+     "fmt": "json3"
+    }
+   },
+   "ti": {
+    "name": "Tigrinya",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ti",
+     "fmt": "json3"
+    }
+   },
+   "to": {
+    "name": "Tongan",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "to",
+     "fmt": "json3"
+    }
+   },
+   "ts": {
+    "name": "Tsonga",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ts",
+     "fmt": "json3"
+    }
+   },
+   "tn": {
+    "name": "Tswana",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "tn",
+     "fmt": "json3"
+    }
+   },
+   "tum": {
+    "name": "Tumbuka",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "tum",
+     "fmt": "json3"
+    }
+   },
+   "tr": {
+    "name": "Turkish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "tr",
+     "fmt": "json3"
+    }
+   },
+   "tk": {
+    "name": "Turkmen",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "tk",
+     "fmt": "json3"
+    }
+   },
+   "uk": {
+    "name": "Ukrainian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "uk",
+     "fmt": "json3"
+    }
+   },
+   "ur": {
+    "name": "Urdu",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ur",
+     "fmt": "json3"
+    }
+   },
+   "ug": {
+    "name": "Uyghur",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ug",
+     "fmt": "json3"
+    }
+   },
+   "uz": {
+    "name": "Uzbek",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "uz",
+     "fmt": "json3"
+    }
+   },
+   "ve": {
+    "name": "Venda",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "ve",
+     "fmt": "json3"
+    }
+   },
+   "vi": {
+    "name": "Vietnamese",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "vi",
+     "fmt": "json3"
+    }
+   },
+   "war": {
+    "name": "Waray",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "war",
+     "fmt": "json3"
+    }
+   },
+   "cy": {
+    "name": "Welsh",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "cy",
+     "fmt": "json3"
+    }
+   },
+   "fy": {
+    "name": "Western Frisian",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "fy",
+     "fmt": "json3"
+    }
+   },
+   "wo": {
+    "name": "Wolof",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "wo",
+     "fmt": "json3"
+    }
+   },
+   "xh": {
+    "name": "Xhosa",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "xh",
+     "fmt": "json3"
+    }
+   },
+   "yi": {
+    "name": "Yiddish",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "yi",
+     "fmt": "json3"
+    }
+   },
+   "yo": {
+    "name": "Yoruba",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "yo",
+     "fmt": "json3"
+    }
+   },
+   "zu": {
+    "name": "Zulu",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "tlang": "zu",
+     "fmt": "json3"
+    }
+   },
+   "en-US-orig": {
+    "name": "English (United States) (Original)",
+    "query": {
+     "lang": "en-US",
+     "kind": "asr",
+     "fmt": "json3"
+    }
+   },
+   "en-US": {
+    "name": "English (United States)",
+    "query": {
+     "lang": "en-US",
+     "kind": "asr",
+     "fmt": "json3"
+    }
+   },
+   "hi-orig": {
+    "name": "Hindi (Original)",
+    "query": {
+     "lang": "hi",
+     "kind": "asr",
+     "fmt": "json3"
+    }
+   }
+  },
+  "audio_formats": [
+   {
+    "language": "en-US",
+    "language_preference": -1,
+    "format_note": "English (US), low",
+    "has_video": false
+   },
+   {
+    "language": "hi",
+    "language_preference": 10,
+    "format_note": "Hindi original (default), low",
+    "has_video": false
+   },
+   {
+    "language": "en-US",
+    "language_preference": -1,
+    "format_note": "English (US), medium",
+    "has_video": false
+   },
+   {
+    "language": "hi",
+    "language_preference": 10,
+    "format_note": "Hindi original (default), medium",
+    "has_video": false
+   }
+  ]
+ },
+ "players": [
+  {
+   "client": null,
+   "playability": "OK",
+   "format_audio_tracks": [],
+   "caption_tracks": [
+    {
+     "languageCode": "en-US",
+     "kind": "asr",
+     "vssId": "a.en-US",
+     "name": "English (United States) (auto-generated)",
+     "trackName": "",
+     "isTranslatable": true,
+     "query": {
+      "lang": "en-US",
+      "kind": "asr"
+     }
+    },
+    {
+     "languageCode": "hi",
+     "kind": "asr",
+     "vssId": "a.hi",
+     "name": "Hindi (auto-generated)",
+     "trackName": "",
+     "isTranslatable": true,
+     "query": {
+      "lang": "hi",
+      "kind": "asr"
+     }
+    }
+   ],
+   "caption_audio_tracks": [
+    {
+     "captionTrackIndices": [
+      1,
+      0
+     ],
+     "defaultCaptionTrackIndex": 0,
+     "hasDefaultTrack": true,
+     "audioTrackId": "hi.4",
+     "captionsInitialState": "CAPTIONS_INITIAL_STATE_ON_RECOMMENDED"
+    },
+    {
+     "captionTrackIndices": [
+      1,
+      0
+     ],
+     "defaultCaptionTrackIndex": 0,
+     "hasDefaultTrack": true,
+     "audioTrackId": "en-US.10",
+     "captionsInitialState": "CAPTIONS_INITIAL_STATE_OFF_RECOMMENDED"
+    }
+   ],
+   "default_audio_track_index": 0,
+   "translation_languages": [
+    "ab",
+    "aa",
+    "af",
+    "ak",
+    "sq",
+    "am",
+    "ar",
+    "hy",
+    "as",
+    "ay",
+    "az",
+    "bn",
+    "ba",
+    "eu",
+    "be",
+    "bho",
+    "bs",
+    "br",
+    "bg",
+    "my",
+    "ca",
+    "ceb",
+    "zh-Hans",
+    "zh-Hant",
+    "co",
+    "hr",
+    "cs",
+    "da",
+    "dv",
+    "nl",
+    "dz",
+    "en",
+    "eo",
+    "et",
+    "ee",
+    "fo",
+    "fj",
+    "fil",
+    "fi",
+    "fr",
+    "gaa",
+    "gl",
+    "lg",
+    "ka",
+    "de",
+    "el",
+    "gn",
+    "gu",
+    "ht",
+    "ha",
+    "haw",
+    "iw",
+    "hi",
+    "hmn",
+    "hu",
+    "is",
+    "ig",
+    "id",
+    "iu",
+    "ga",
+    "it",
+    "ja",
+    "jv",
+    "kl",
+    "kn",
+    "kk",
+    "kha",
+    "km",
+    "rw",
+    "ko",
+    "kri",
+    "ku",
+    "ky",
+    "lo",
+    "la",
+    "lv",
+    "ln",
+    "lt",
+    "lua",
+    "luo",
+    "lb",
+    "mk",
+    "mg",
+    "ms",
+    "ml",
+    "mt",
+    "gv",
+    "mi",
+    "mr",
+    "mn",
+    "mfe",
+    "ne",
+    "new",
+    "nso",
+    "no",
+    "ny",
+    "oc",
+    "or",
+    "om",
+    "os",
+    "pam",
+    "ps",
+    "fa",
+    "pl",
+    "pt",
+    "pt-PT",
+    "pa",
+    "qu",
+    "ro",
+    "rn",
+    "ru",
+    "sm",
+    "sg",
+    "sa",
+    "gd",
+    "sr",
+    "crs",
+    "sn",
+    "sd",
+    "si",
+    "sk",
+    "sl",
+    "so",
+    "st",
+    "es",
+    "su",
+    "sw",
+    "ss",
+    "sv",
+    "tg",
+    "ta",
+    "tt",
+    "te",
+    "th",
+    "bo",
+    "ti",
+    "to",
+    "ts",
+    "tn",
+    "tum",
+    "tr",
+    "tk",
+    "uk",
+    "ur",
+    "ug",
+    "uz",
+    "ve",
+    "vi",
+    "war",
+    "cy",
+    "fy",
+    "wo",
+    "xh",
+    "yi",
+    "yo",
+    "zu"
+   ]
+  },
+  {
+   "client": "visionos",
+   "playability": "OK",
+   "format_audio_tracks": [
+    {
+     "displayName": "English (US)",
+     "id": "en-US.10",
+     "audioIsDefault": false,
+     "isAutoDubbed": true
+    },
+    {
+     "displayName": "Hindi original",
+     "id": "hi.4",
+     "audioIsDefault": true
+    }
+   ],
+   "caption_tracks": [
+    {
+     "languageCode": "en-US",
+     "kind": "asr",
+     "vssId": "a.en-US",
+     "name": "English (United States) (auto-generated)",
+     "trackName": "",
+     "isTranslatable": true,
+     "query": {
+      "lang": "en-US",
+      "kind": "asr"
+     }
+    },
+    {
+     "languageCode": "hi",
+     "kind": "asr",
+     "vssId": "a.hi",
+     "name": "Hindi (auto-generated)",
+     "trackName": "",
+     "isTranslatable": true,
+     "query": {
+      "lang": "hi",
+      "kind": "asr"
+     }
+    }
+   ],
+   "caption_audio_tracks": [
+    {
+     "captionTrackIndices": [
+      1,
+      0
+     ],
+     "audioTrackId": "hi.4"
+    },
+    {
+     "captionTrackIndices": [
+      1,
+      0
+     ],
+     "audioTrackId": "en-US.10"
+    }
+   ],
+   "default_audio_track_index": 0,
+   "translation_languages": [
+    "ab",
+    "aa",
+    "af",
+    "ak",
+    "sq",
+    "am",
+    "ar",
+    "hy",
+    "as",
+    "ay",
+    "az",
+    "bn",
+    "ba",
+    "eu",
+    "be",
+    "bho",
+    "bs",
+    "br",
+    "bg",
+    "my",
+    "ca",
+    "ceb",
+    "zh-Hans",
+    "zh-Hant",
+    "co",
+    "hr",
+    "cs",
+    "da",
+    "dv",
+    "nl",
+    "dz",
+    "en",
+    "eo",
+    "et",
+    "ee",
+    "fo",
+    "fj",
+    "fil",
+    "fi",
+    "fr",
+    "gaa",
+    "gl",
+    "lg",
+    "ka",
+    "de",
+    "el",
+    "gn",
+    "gu",
+    "ht",
+    "ha",
+    "haw",
+    "iw",
+    "hi",
+    "hmn",
+    "hu",
+    "is",
+    "ig",
+    "id",
+    "iu",
+    "ga",
+    "it",
+    "ja",
+    "jv",
+    "kl",
+    "kn",
+    "kk",
+    "kha",
+    "km",
+    "rw",
+    "ko",
+    "kri",
+    "ku",
+    "ky",
+    "lo",
+    "la",
+    "lv",
+    "ln",
+    "lt",
+    "lua",
+    "luo",
+    "lb",
+    "mk",
+    "mg",
+    "ms",
+    "ml",
+    "mt",
+    "gv",
+    "mi",
+    "mr",
+    "mn",
+    "mfe",
+    "ne",
+    "new",
+    "nso",
+    "no",
+    "ny",
+    "oc",
+    "or",
+    "om",
+    "os",
+    "pam",
+    "ps",
+    "fa",
+    "pl",
+    "pt",
+    "pt-PT",
+    "pa",
+    "qu",
+    "ro",
+    "rn",
+    "ru",
+    "sm",
+    "sg",
+    "sa",
+    "gd",
+    "sr",
+    "crs",
+    "sn",
+    "sd",
+    "si",
+    "sk",
+    "sl",
+    "so",
+    "st",
+    "es",
+    "su",
+    "sw",
+    "ss",
+    "sv",
+    "tg",
+    "ta",
+    "tt",
+    "te",
+    "th",
+    "bo",
+    "ti",
+    "to",
+    "ts",
+    "tn",
+    "tum",
+    "tr",
+    "tk",
+    "uk",
+    "ur",
+    "ug",
+    "uz",
+    "ve",
+    "vi",
+    "war",
+    "cy",
+    "fy",
+    "wo",
+    "xh",
+    "yi",
+    "yo",
+    "zu"
+   ]
+  }
+ ]
+}

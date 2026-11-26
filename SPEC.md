@@ -22,19 +22,23 @@ One shared core engine, two front-ends:
 ### 4.1 Desktop window (main way to use it)
 Launched with `tubetext` (no arguments) or from a desktop shortcut. A single small window, top to bottom:
 
-1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). A **Paste** button next to it pastes from the clipboard.
+1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). Lines starting with `#` are ignored, as in `--file`. A **Paste** button next to it pastes from the clipboard.
 2. **Save to** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
 3. **Format** — two radio buttons: **Markdown (.md)** (default) and **Text (.txt)**.
 4. **Options** (checkboxes, remembered between runs):
    - Include timestamps — default ON
    - Also save an English version when the video is not in English — default ON
+   - Use Google Translate if YouTube refuses (sends the captions to Google) — default ON
+   - Save again even if it exists — default OFF, not remembered between runs
 5. **Get transcripts** button. Disabled while running; becomes **Stop** during a run.
-6. **Progress area** — one line per video: ⏳ working / ✅ saved (file name) / ⚠️ saved original only (reason) / ❌ failed (plain-English reason). A progress bar "3 of 7".
+6. **Progress area** — one line per video: ⏳ working / ✅ saved (file name) / ✅ already saved / ⚠️ saved original only (reason) / ❌ failed (plain-English reason). A progress bar "3 of 7".
 7. **Open folder** button — opens the output folder in Explorer when done.
 
 The window must never freeze: work runs in a background thread and sends updates to the UI through a `queue.Queue` polled with `after()`.
 
-Look: clean, native `ttk` theme, readable 10–11pt font, minimum width ~640px, resizable. No splash screens, no extra settings screens.
+Look: Windows 11 style with the `sv-ttk` (Sun Valley) theme, light or dark as Windows is set, dark title bar in dark mode. Segoe UI Variable, 10 pt body text, sizes scaled for the screen (per-monitor DPI aware). One accent button ("Get transcripts"), three numbered steps, a status list with coloured round icons, a drawn app icon, window title "TubeText". Resizable, minimum ~660×640 at 100 %. No splash screens, no extra settings screens.
+
+**Demo mode** (`TUBETEXT_FAKE_ENGINE=1`): a "DEMO MODE" banner at the top, made-up videos, nothing sent over the network, and files only go to a `_demo` subfolder of the chosen folder. The command line prints the same warning.
 
 ### 4.2 Command line
 ```
@@ -47,9 +51,11 @@ Options:
   -f, --format md|txt    default: md
   --no-timestamps
   --no-english           do not create the English version
+  --no-google            don't send captions to Google Translate
+  --force                save again even if the file already exists
   --version
 ```
-Exit code 0 = all saved, 1 = some failed, 2 = bad input. Prints one line per video and a summary.
+Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
 
 Also install a console-less launcher `tubetext-gui` (pyproject `[project.gui-scripts]`) so the desktop shortcut opens no black console window.
 
@@ -81,21 +87,25 @@ Needed: title, channel name, channel URL, upload date, duration, video URL.
 ### 6.2 Transcript — engine order
 - **Engine A: `youtube-transcript-api`** (fast, light). Use `YouTubeTranscriptApi().list(video_id)` then pick tracks (6.3) and `.fetch()`.
 - **Engine B: `yt-dlp`** — used when engine A raises `PoTokenRequired`, returns an empty transcript, or fails with an unexpected error. Download only the subtitle track (never media) in `json3` format to a temp folder, parse, delete temp files.
+- If yt-dlp's request for the video details is refused (429 or "not a bot"), the video counts as IP-blocked at once: no oEmbed, no engines.
 - Do **not** fall back on these, they're final: video unavailable / private / removed, age-restricted, members-only, no captions at all. Report them.
-- **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop.
+- **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop. 
+- **Translation refused** (a block or 429 only while asking for YouTube's translation): save the original, say that YouTube is refusing translations right now, and ask for no more YouTube translations in this batch. It does not count towards the IP-block stop. Human-made English tracks are still saved. No automatic retry: running the same links later fetches only the English.
 
 ### 6.3 Choosing the language tracks
 Definitions:
-- **Spoken language** = the language of YouTube's auto-generated (speech-recognition) track, if one exists. This is the best signal of what is actually spoken.
+- **Spoken language** = the language of the audio that YouTube marks as original (yt-dlp: `language_preference` 10). If there is no such mark: the language of the auto-generated track, if there is exactly one. Dubbed videos have one auto-generated track per dub, so the first one, or yt-dlp's `-orig` suffix, says nothing (DECISIONS D39).
 - **Original track** = pick in this order:
   1. a manual (human-made) track in the spoken language
-  2. the auto-generated track
+  2. the auto-generated track in the spoken language
   3. if there is no auto-generated track: the first manual track (prefer one marked as the default)
+  4. several auto-generated tracks and no usable mark: don't guess; report that the original language is unclear
 - **English track** (only if the original isn't English and the English option is on), in this order:
   1. a manual English track (`en`, `en-US`, `en-GB`, …)
-  2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track)
-  3. if the optional `[translate]` extra is installed and the user enabled it in config: `deep-translator` GoogleTranslator, in chunks ≤ 4,500 chars, keeping segment timestamps
-  4. otherwise: save the original only, mark ⚠️ "English translation not available for this video".
+  2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track). In practice YouTube refused every such request so far, so treat it as unreliable.
+  3. YouTube's English auto-dub: an auto-generated English track next to a non-English original can only be the captions of the English dub. `transcript_source: "auto-dubbed"`, `translated_from` = the original language, and the note says it is the captions of a machine-translated dub.
+  4. Google Translate (on by default; off with the window's checkbox or `--no-google`): our own small client for Google's public, unofficial endpoint `translate.googleapis.com/translate_a/single`. Text in the request body (POST), whole ~30 s paragraphs, at most 4,500 characters and a 1 s pause per request, the locked session (20 s timeout, only that host). `transcript_source: "machine-translated"`, `translated_by: "google"`. If Google refuses or answers in a new format: warn, save the original, and don't ask Google again in this batch.
+  5. otherwise: save the original only, mark ⚠️ "English translation not available for this video".
 
 If the original is English, save one file only.
 
@@ -112,7 +122,10 @@ e.g.  How Transformers Work [abc123DEF45].hi.md
 - Title sanitised for Windows: remove `<>:"/\|?*` and control characters, collapse whitespace, strip trailing dots/spaces, avoid reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`), cut to 100 characters on a word boundary.
 - Keep full path under 240 characters; shorten the title further if needed.
 - The video ID in the name makes the same video easy to spot and different videos with the same title never clash.
-- **If the file already exists, never overwrite.** Save as `… [id].hi (2).md`, `(3)`, etc.
+- Any kind of English (`en-US`, `en-GB`, …) is `en` in file names. Other codes stay as they are.
+- **Re-runs:** if the file for that video + language + format is already in the folder, skip it ("already saved") and fetch only what is missing, e.g. the English version. The title is ignored when looking, and numbered copies count. If nothing is missing, YouTube is not contacted and there is no pause. Options such as timestamps don't matter: use `--force` to save again with other options.
+- An already saved file is never changed. So if the English version is added later, it names the original as its companion, but the original still says `companion_file: null`.
+- **`--force` / "Save again even if it exists":** fetch everything again. Still never overwrite: save as `… [id].hi (2).md`, `(3)`, etc.
 
 ### 7.2 Markdown format
 ```markdown
@@ -125,10 +138,11 @@ channel_url: "https://www.youtube.com/@somechannel"
 upload_date: "2026-03-14"
 duration: "18:42"
 language: "hi"
+language_code: "hi"
 language_name: "Hindi"
-transcript_source: "auto-generated"   # manual | auto-generated | youtube-translated | machine-translated
-translated_from: null                 # e.g. "hi" on the English file
-companion_file: "How Transformers Work [abc123DEF45].en.md"   # or null
+transcript_source: "auto-generated"
+translated_from: null
+companion_file: "How Transformers Work [abc123DEF45].en.md"
 fetched_at: "2026-11-25T14:03:00+05:30"
 tool: "tubetext 0.1.0"
 ---
@@ -147,7 +161,10 @@ tool: "tubetext 0.1.0"
 
 [00:31](https://www.youtube.com/watch?v=abc123DEF45&t=31s) next paragraph …
 ```
-- All YAML values written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
+- `translated_by` is `"youtube"` (YouTube's translation or auto-dub), `"google"`, or `null` for originals and human-made captions.
+- `language` is the code from the file name; `language_code` is YouTube's full code, e.g. `en-US`.
+- `transcript_source` is one of: manual, auto-generated, youtube-translated, auto-dubbed, machine-translated. `translated_from` is e.g. "hi" on the English file. No comments in the real output.
+- All YAML values, except `null`, written as JSON-escaped double-quoted strings (valid YAML; titles with `:` or `"` can't break it).
 - **Timestamps ON:** group caption segments into paragraphs of about 30 seconds (setting `paragraph_seconds`, default 30), breaking at the first segment that crosses the limit. Each paragraph starts with a clickable timestamp. Use `h:mm:ss` for videos ≥ 1 hour.
 - **Timestamps OFF:** same paragraphs, no timestamps.
 - Clean text: decode HTML entities, remove `[Music]`/`[Applause]`-style tags only if they're the whole segment, collapse whitespace, join auto-caption fragments with single spaces. Never invent or correct words.
@@ -172,7 +189,7 @@ Fetched: 2026-11-25 14:03 by tubetext 0.1.0
 UTF-8 **with** BOM for `.txt` (so old Notepad shows Hindi correctly), UTF-8 **without** BOM for `.md`. Windows line endings are not required; use `\n`.
 
 ## 8. Settings (remembered)
-Stored as JSON at `platformdirs.user_config_dir("tubetext")/config.json` (on Windows: `%LOCALAPPDATA%\tubetext\…`).
+Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/config.json` (on Windows: `%LOCALAPPDATA%\tubetext\config.json`).
 ```json
 {
   "default_folder": "C:\\Users\\<you>\\Documents\\YouTube Transcripts",
@@ -182,7 +199,7 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext")/config.json` (on Win
   "paragraph_seconds": 30,
   "delay_seconds": [2, 4],
   "max_batch": 50,
-  "use_google_translate_fallback": false
+  "use_google_translate": true
 }
 ```
 - First run: default folder = `Documents\YouTube Transcripts` (create it).
@@ -195,7 +212,7 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext")/config.json` (on Win
 - Stop button finishes the current video, then stops cleanly.
 
 ## 10. Logging
-Rotating log at `platformdirs.user_log_dir("tubetext")/tubetext.log` (1 MB × 3). Log engine used, errors with tracebacks, timings. Never log transcript text. GUI has no log viewer in v0.1.0; README says where the log is.
+Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext.log` (1 MB × 3). Log engine used, errors with tracebacks, timings. Never log transcript text. GUI has no log viewer in v0.1.0; README says where the log is.
 
 ## 11. Project layout
 ```

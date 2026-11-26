@@ -1,0 +1,126 @@
+"""Data classes passed between the core modules."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+
+UNKNOWN = "unknown"
+
+
+class Source(StrEnum):
+    """Where a transcript's words come from."""
+
+    MANUAL = "manual"
+    AUTO = "auto-generated"
+    YOUTUBE_TRANSLATED = "youtube-translated"
+    AUTO_DUBBED = "auto-dubbed"
+    MACHINE_TRANSLATED = "machine-translated"
+
+
+class Status(StrEnum):
+    """The outcome for one video."""
+
+    SAVED = "saved"
+    SKIPPED = "already saved"
+    PARTIAL = "partial"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class Segment:
+    """One caption line and the second it starts at."""
+
+    start: float
+    text: str
+
+
+SegmentLoader = Callable[[], tuple[Segment, ...]]
+
+
+@dataclass(frozen=True)
+class Track:
+    """One caption track YouTube offers. The text is only fetched when asked for."""
+
+    language: str
+    language_name: str
+    is_generated: bool
+    fetch: SegmentLoader
+    fetch_english: SegmentLoader | None = None
+
+
+@dataclass(frozen=True)
+class VideoMeta:
+    """What is known about a video. Anything unknown is None."""
+
+    video_id: str
+    title: str
+    channel: str | None = None
+    channel_url: str | None = None
+    upload_date: str | None = None
+    duration: int | None = None
+    is_live: bool = False
+    original_audio: str | None = None
+
+
+@dataclass(frozen=True)
+class Transcript:
+    """Caption text in one language."""
+
+    language: str
+    language_name: str
+    source: Source
+    segments: tuple[Segment, ...]
+    translated_from: str | None = None
+    translated_from_name: str | None = None
+
+
+@dataclass(frozen=True)
+class Result:
+    """The outcome for one video, with the files written and a plain-English message."""
+
+    video_id: str
+    status: Status
+    files: tuple[Path, ...] = ()
+    message: str = ""
+    blocked: bool = False
+    used_network: bool = True
+    english_refused: bool = False
+    google_refused: bool = False
+
+
+@dataclass(frozen=True)
+class VideoStarted:
+    """Event: work on one video began."""
+
+    index: int
+    total: int
+    video_id: str
+
+
+@dataclass(frozen=True)
+class VideoFinished:
+    """Event: work on one video ended."""
+
+    index: int
+    total: int
+    result: Result
+
+
+@dataclass(frozen=True)
+class BatchStopped:
+    """Event: the batch ended early. ``not_processed`` lists the videos left over."""
+
+    message: str
+    not_processed: tuple[str, ...]
+
+
+Event = VideoStarted | VideoFinished | BatchStopped
+
+
+@dataclass(frozen=True)
+class BatchResult:
+    """The outcome of a whole batch."""
+
+    results: tuple[Result, ...] = ()
+    not_processed: tuple[str, ...] = ()
