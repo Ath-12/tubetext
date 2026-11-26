@@ -86,6 +86,18 @@ YouTube changes things often. If transcripts stop downloading, update first (in 
 - If you fetch a lot in a short time, YouTube may temporarily block your connection. Wait an hour or more, or switch networks. A phone tethered to the same home Wi-Fi is the same connection.
 - Doesn't work on cloud servers (YouTube blocks most of them). Run it on your own computer.
 
+## How much can I fetch?
+**Fact:** YouTube publishes no limit. It decides on its own when a connection has asked too often, and it can change that at any time.
+
+**Built in:** TubeText waits 2–4 seconds between videos, takes at most 50 links per run, and stops after 3 blocked videos in a row. After YouTube refuses one translation, it asks for no more translations in that run.
+
+**Guidance, not a guarantee:**
+- Fetch about 20 videos per run.
+- Take a 15–30 minute break between big runs.
+- Don't run the same links again and again. Already saved files are skipped, but missing English versions are asked for again each time.
+- If you are blocked, wait 30–60 minutes (sometimes longer) or switch network.
+- YouTube often refuses its own translation. Then the English comes from YouTube's English auto-dub, if there is one, or from Google Translate.
+
 ## Google Translate
 YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint (the one Google's own pages use): it needs no account or key, but Google may limit it or stop it at any time. Then you get the original only, and running the same links later fetches just the English.
 
