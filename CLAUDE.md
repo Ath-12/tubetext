@@ -29,7 +29,7 @@ All test runs, scratch files, build outputs and temporary environments go on E:.
 If two files conflict: SECURITY.md > SPEC.md > TASKS.md > README.md. Log the conflict in DECISIONS.md.
 
 ## Environment
-- OS: Windows 11. Python is installed. First thing: run `python --version`. Require Python ≥ 3.10. If lower, stop and tell the user.
+- OS: Windows 11. Python is installed. First thing: run `python --version`. Require Python ≥ 3.11 (DECISIONS D59). If lower, stop and tell the user.
 - Check that tkinter works: `python -c "import tkinter; tkinter.Tk().destroy()"`. If it fails, stop and tell the user to reinstall Python from python.org with "tcl/tk and IDLE" ticked.
 - Use a project virtual environment: `python -m venv .venv` and use `.venv\Scripts\python`. **Never** install packages globally or with `--user`.
 - Use PowerShell-compatible commands. Quote paths (the user's folders may contain spaces).

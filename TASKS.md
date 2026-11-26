@@ -156,3 +156,4 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 2026-11-26 · M8 done: real tests passed without a block; found and fixed two bugs (pasted notes read as links; the dub's language code) · next: M9 (Atharva opens the PR)
 - 2026-11-26 · Own Google Translate client (D55), on by default (D54); deep-translator removed · next: the one Google test, then M9
 - 2026-11-26 · Google test worked once (21.5 s, 55/55 paragraphs). M9: PR_v0.1.0.md written; all milestones done · next: Atharva opens the PR dev → main, checks CI, merges
+- 2026-11-26 · CI on the PR: Ubuntu/3.10 failed pip-audit (filelock fix needs 3.11; 3.10 is out of security support). Minimum raised to 3.11 (D59), CI matrix and setuptools upgrade fixed · next: CI re-runs on the PR

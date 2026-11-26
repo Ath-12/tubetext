@@ -7,7 +7,7 @@ name = "tubetext"
 dynamic = ["version"]
 description = "Save YouTube transcripts as Markdown or text files, in the folder you choose."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Atharva" }]
@@ -48,7 +48,7 @@ include = ["/src", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/SECURI
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -60,7 +60,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN", "D1", "S", "T20"]
 "src/tubetext/cli.py" = ["T20"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 
 [tool.pytest.ini_options]

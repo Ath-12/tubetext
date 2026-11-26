@@ -13,7 +13,7 @@ TubeText saves the transcript of any YouTube video that has captions as a **Mark
 
 ## Quick start (Windows)
 
-1. Install Python 3.10 or newer from [python.org](https://www.python.org/downloads/). In the installer, keep **"tcl/tk and IDLE"** ticked.
+1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). In the installer, keep **"tcl/tk and IDLE"** ticked.
 2. Get TubeText: on GitHub, **Code → Download ZIP**, and unzip it (or clone the repository).
 3. Open PowerShell in the TubeText folder (in Explorer: right-click the folder → **Open in Terminal**) and run these two lines:
    ```powershell

@@ -2,13 +2,13 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 UNKNOWN = "unknown"
 
 
-class Source(str, Enum):
+class Source(StrEnum):
     """Where a transcript's words come from."""
 
     MANUAL = "manual"
@@ -18,7 +18,7 @@ class Source(str, Enum):
     MACHINE_TRANSLATED = "machine-translated"
 
 
-class Status(str, Enum):
+class Status(StrEnum):
     """The outcome for one video."""
 
     SAVED = "saved"

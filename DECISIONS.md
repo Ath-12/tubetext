@@ -60,6 +60,7 @@
 | D56 | The setting is now `use_google_translate`; the old `use_google_translate_fallback` is ignored | Saved settings from before held `false` for the old key, which would have silently kept the new default off. |
 | D57 | Google gets whole ~30 s paragraphs, not single caption lines | More context, so better English, and fewer requests; the timestamps are those of the paragraphs. |
 | D58 | Test runs, scratch, builds and temporary environments go on E: (`E:\tubetext-scratch`, `E:\tubetext\tests\output`), never C: or OneDrive | Atharva's rule, 2026-11-26, after cleaning 52.9 MB of test data from C: and OneDrive. pytest needs `--basetemp` for this; it is not set in `pyproject.toml` because CI has no E: drive. |
+| D59 | Minimum Python is 3.11 (was 3.10). CI upgrades pip and setuptools before installing | CI on Python 3.10 failed pip-audit: the fixed `filelock` (pulled in by pip-audit) needs Python 3.11, so 3.10 could only get a version with 17 known vulnerabilities. Python 3.10's security support ended 2026-10-01. The code itself passed lint, types and tests on 3.10. The runner's own `setuptools` was also outdated. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
