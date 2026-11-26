@@ -62,7 +62,7 @@ If two files conflict: SECURITY.md > SPEC.md > TASKS.md > README.md. Log the con
 You may be cut off by session or usage limits at any moment. So:
 - Keep TASKS.md checkboxes up to date as you finish each item, not at the end.
 - Before you stop for any reason, add one line to the **Session log** at the bottom of TASKS.md: date, what you finished, what's next, anything broken.
-- When starting a new session: read CLAUDE.md, TASKS.md (incl. Session log), DECISIONS.md, then `git status` and `git log --oneline -15`. Continue from the first unchecked item. If there are uncommitted changes, check them with the test suite before continuing.
+- When starting a new session: first `git fetch origin` and bring `dev` up to date with `origin/main` (`git switch dev`, then `git merge --ff-only origin/main`; if that fails because `dev` has its own commits, stop and tell Atharva). Atharva merges PRs and Dependabot updates on GitHub, so local `dev` is often behind. Then read CLAUDE.md, TASKS.md (incl. Session log), DECISIONS.md, then `git status` and `git log --oneline -15`. Continue from the first unchecked item. If there are uncommitted changes, check them with the test suite before continuing.
 
 ## Things you must NOT do (also see SECURITY.md)
 - Do not push to `main`, force-push, delete branches, merge PRs, change repo visibility, create releases, or publish to PyPI. Atharva does those himself.
