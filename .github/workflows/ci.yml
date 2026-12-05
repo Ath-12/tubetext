@@ -1,9 +1,10 @@
 name: CI
 
-# While the repository is private (to save free Actions minutes): only pull
-# requests to main and manual runs.
-# When public: add push trigger and full matrix 3.11–3.13 on Windows + Ubuntu.
+# Runs on every push to main, on pull requests to main, and on demand.
+# Full matrix: Python 3.11–3.13 on Windows and Ubuntu.
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -19,13 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            python: "3.12"
-          - os: ubuntu-latest
-            python: "3.11"
-          - os: ubuntu-latest
-            python: "3.13"
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7
         with:
