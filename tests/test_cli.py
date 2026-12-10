@@ -78,8 +78,8 @@ def test_version_prints_number_only(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--version"])
     assert exit_info.value.code == 0
-    assert capsys.readouterr().out == "0.1.0\n"
-    assert __version__ == "0.1.0"
+    assert capsys.readouterr().out == "0.1.1\n"
+    assert __version__ == "0.1.1"
 
 
 def test_unknown_option_exits_with_bad_input_code() -> None:

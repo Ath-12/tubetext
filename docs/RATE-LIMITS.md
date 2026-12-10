@@ -1,0 +1,22 @@
+# How much can I fetch?
+
+**Fact:** YouTube publishes no limit. It decides on its own when a connection has asked too often, and it can change that at any time.
+
+## Built in
+
+- One video at a time, with a random 2–4 second pause between videos.
+- At most 50 links per run.
+- A stop after 3 blocked videos in a row.
+- After YouTube refuses one translation, no more translations are asked for in that run.
+
+## Guidance, not a guarantee
+
+- Fetch about 20 videos per run.
+- Take a 15–30 minute break between big runs.
+- Don't run the same links again and again. Already saved files are skipped, but missing English versions are asked for again each time.
+- If you are blocked, wait 30–60 minutes (sometimes longer) or switch network. A phone tethered to the same home Wi-Fi is the same connection.
+- YouTube often refuses its own translation. Then the English comes from YouTube's English auto-dub, if there is one, or from Google Translate. If both fail you get the original only; run the same links later to fetch just the English.
+
+## Why not on a server?
+
+YouTube blocks most cloud and datacenter addresses for transcript requests. Run TubeText on your own computer.
