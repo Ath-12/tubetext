@@ -9,9 +9,7 @@
 [![CI](https://github.com/Ath-12/tubetext/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Ath-12/tubetext/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Ath-12/tubetext/blob/main/LICENSE)
 [![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%20%E2%80%93%203.13-blue.svg?logo=python&logoColor=white)](https://www.python.org/downloads/)
-<!-- After the first PyPI release, uncomment:
 [![PyPI](https://img.shields.io/pypi/v/tubetext.svg)](https://pypi.org/project/tubetext/)
--->
 
 [Install](#quick-start) · [Quick start](#quick-start) · [Features](#features) · [FAQ](#faq)
 
@@ -168,7 +166,8 @@ Designed and specified by Atharva Palsuledesai ([spec](https://github.com/Ath-12
 - **No cookies, logins or telemetry.** yt-dlp plugins, JavaScript runtimes and its disk cache are off.
 - **File safety:** writes only inside the folder you chose, never overwrites, and untrusted titles or captions can't change a file's structure.
 - **Checks on every change:** 500+ offline tests, including security tests that read the source code; ruff, mypy, a coverage gate, and pip-audit in CI on Windows and Ubuntu; Dependabot for dependencies and actions.
-- **Releases** go to PyPI through Trusted Publishing: no stored tokens.
+- **CodeQL** (GitHub's code scanning) checks the Python code and the workflow files on `main`.
+- **Releases** go to PyPI through Trusted Publishing, with signed provenance: no stored tokens.
 - Report a vulnerability privately: see [SECURITY.md](https://github.com/Ath-12/tubetext/blob/main/SECURITY.md#reporting-vulnerabilities-for-the-public-repo).
 
 ## Responsible use
