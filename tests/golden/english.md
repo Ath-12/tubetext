@@ -14,7 +14,7 @@ translated_from: "hi"
 translated_by: "youtube"
 companion_file: "How Transformers Work [dQw4w9WgXcQ].hi.md"
 fetched_at: "2026-11-25T14:03:00+05:30"
-tool: "tubetext 0.1.0"
+tool: "tubetext 0.1.1"
 ---
 
 # How Transformers Work

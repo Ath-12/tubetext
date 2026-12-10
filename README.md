@@ -1,131 +1,197 @@
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/logo.svg" alt="TubeText logo: a speech bubble with lines of transcript text" width="96" height="96">
+
 # TubeText
 
-Paste YouTube links → pick a folder → get clean transcript files.
+**Paste YouTube links, pick a folder, get clean transcript files.**
 
-TubeText saves the transcript of any YouTube video that has captions as a **Markdown** or **Text** file, in the folder you choose. If the video isn't in English, it saves **two files**: the original language and an English version, linked to each other.
+[![CI](https://github.com/Ath-12/tubetext/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Ath-12/tubetext/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Ath-12/tubetext/blob/main/LICENSE)
+[![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%20%E2%80%93%203.13-blue.svg?logo=python&logoColor=white)](https://www.python.org/downloads/)
+<!-- After the first PyPI release, uncomment:
+[![PyPI](https://img.shields.io/pypi/v/tubetext.svg)](https://pypi.org/project/tubetext/)
+-->
 
-- No API keys, no account, free
-- Paste many links at once
-- Clickable timestamps that jump to that moment in the video
-- Windows 10 and 11 only for now
+[Install](#quick-start) · [Quick start](#quick-start) · [Features](#features) · [FAQ](#faq)
 
-> Status: v0.1.0, the first version. Not on PyPI yet.
+</div>
 
-## Quick start (Windows)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/demo.gif" alt="Animated demo: links are pasted into the TubeText window, a folder and format are chosen, and Hindi and English Markdown files appear (made-up demo data)" width="800">
+</p>
 
-1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). In the installer, keep **"tcl/tk and IDLE"** ticked.
-2. Get TubeText: on GitHub, **Code → Download ZIP**, and unzip it (or clone the repository).
-3. Open PowerShell in the TubeText folder (in Explorer: right-click the folder → **Open in Terminal**) and run these two lines:
-   ```powershell
-   py -m venv .venv
-   .\.venv\Scripts\python -m pip install .
-   ```
-   This installs TubeText into its own folder, `.venv`, and changes nothing else on your computer.
-4. Start it:
-   ```powershell
-   .\.venv\Scripts\tubetext-gui
-   ```
-5. Paste links, pick a folder and format, click **Get transcripts**.
+TubeText saves the transcript of any YouTube video that has captions as a **Markdown** or **Text** file, in the folder you choose. If the video isn't in English, you get **two files**: the original language and an English version, linked to each other.
 
-### A desktop shortcut
-1. In the same PowerShell window, show the full path of the app:
-   ```powershell
-   (Resolve-Path .\.venv\Scripts\tubetext-gui.exe).Path
-   ```
-2. Right-click the Desktop → **New → Shortcut**, paste that path, click **Next**, name it **TubeText**, click **Finish**.
+## Why TubeText
 
-### The window
-1. **Paste YouTube links:** one per line (spaces or commas work too). **Paste** adds what you copied.
-2. **Choose where to save:** **Browse…** picks a folder. Tick **Make this my default** to keep it for next time. The first default is `Documents\YouTube Transcripts`. If your Documents folder is in OneDrive, the files sync to OneDrive.
-3. **Choose a format:** Markdown or Text, plus options. They are remembered, except **Save again even if it exists**: by default, files you already have are skipped.
+- **A simple window and a command line.** Three steps in the window; the same engine behind `tubetext` for scripts.
+- **Original + English together.** Compare a machine translation against the original whenever meaning matters.
+- **Never overwrites.** Files you already have are skipped; `--force` saves a numbered copy instead.
+- **Polite about rate limits.** One video at a time, pauses between videos, a cap per run, and a stop when YouTube pushes back.
+- **Runs locally.** No account, no API key, no telemetry. Settings and logs stay on your computer.
 
-Then **Get transcripts**. Each video gets a line with a round icon:
-- green: saved, or already saved
-- amber: original saved, no English version (with the reason)
-- red: failed (with the reason)
+## Quick start
 
-Click a line to read all of it. **Stop** finishes the current video, then stops; closing the window does the same. **Open folder** shows the files in Explorer. The window follows Windows' light or dark mode.
+Tested on **Windows 10 and 11** with Python 3.11 or newer from [python.org](https://www.python.org/downloads/) (keep **"tcl/tk and IDLE"** ticked in the installer). The command line also passes CI on Ubuntu.
 
-## Command line
-In the TubeText folder:
 ```powershell
-.\.venv\Scripts\tubetext "https://youtu.be/VIDEO_ID"                   # uses your default folder
-.\.venv\Scripts\tubetext URL1 URL2 -o "D:\Notes\Videos" -f txt
-.\.venv\Scripts\tubetext --file links.txt --no-timestamps
-.\.venv\Scripts\tubetext --no-english URL                             # original language only
-.\.venv\Scripts\tubetext --force URL                                  # save again even if it exists
-.\.venv\Scripts\tubetext --no-google URL                              # never send captions to Google
-.\.venv\Scripts\tubetext                                              # opens the window
+py -m pip install --user pipx
+py -m pipx ensurepath
 ```
-Exit code 0: everything saved (or already saved). 1: some videos failed. 2: bad input.
-
-## What you get
-```
-How Transformers Work [abc123DEF45].hi.md   ← original (Hindi)
-How Transformers Work [abc123DEF45].en.md   ← English version
-```
-Each file starts with the title, channel, link, upload date, length and language, then the transcript in ~30-second paragraphs with timestamps. The English file says where its text comes from: human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (`translated_by` in the file).
-
-Running the same link again skips what is already saved and fetches only what is missing, such as an English version that wasn't available before. With `--force`, everything is saved again as a numbered copy. Existing files are never overwritten.
-
-## Keeping it working
-YouTube changes things often. If transcripts stop downloading, update first (in the TubeText folder):
+Open a new PowerShell window, then:
 ```powershell
-.\.venv\Scripts\python -m pip install -U yt-dlp youtube-transcript-api
+pipx install tubetext
+tubetext-gui
 ```
 
-## Known limits
-- Videos without any captions can't be saved yet (planned: offline Whisper transcription).
-- Playlists and channels aren't supported yet: paste the individual video links.
-- Private, members-only and age-restricted videos aren't supported.
-- English versions are machine translations. When meaning matters, check the original file.
-- YouTube often refuses translations. Then TubeText uses the captions of YouTube's English auto-dub if there is one, otherwise Google Translate (see below). If both fail you get the original only; run the same links later to fetch just the English.
-- For dubbed videos TubeText uses the audio YouTube marks as original. If YouTube doesn't say, the video is reported as failed instead of saving a dub.
-- Sometimes YouTube's automatic captions detect the wrong language; then the captions themselves are wrong and TubeText can't fix that.
-- Sometimes a channel uploads captions under the wrong language (for example English text labelled Tamil). TubeText saves what YouTube labels.
-- If you fetch a lot in a short time, YouTube may temporarily block your connection. Wait an hour or more, or switch networks. A phone tethered to the same home Wi-Fi is the same connection.
-- Doesn't work on cloud servers (YouTube blocks most of them). Run it on your own computer.
+Paste links, pick a folder and format, click **Get transcripts**.
 
-## How much can I fetch?
-**Fact:** YouTube publishes no limit. It decides on its own when a connection has asked too often, and it can change that at any time.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/screenshot-window.png" alt="The TubeText window after a run: three pasted links, a chosen folder, Markdown selected, and a green saved status for each video (made-up demo data)" width="500">
+</p>
 
-**Built in:** TubeText waits 2–4 seconds between videos, takes at most 50 links per run, and stops after 3 blocked videos in a row. After YouTube refuses one translation, it asks for no more translations in that run.
+Or from the command line:
+```powershell
+tubetext "https://youtu.be/VIDEO_ID" -o "D:\Notes\Videos" -f md
+```
 
-**Guidance, not a guarantee:**
-- Fetch about 20 videos per run.
-- Take a 15–30 minute break between big runs.
-- Don't run the same links again and again. Already saved files are skipped, but missing English versions are asked for again each time.
-- If you are blocked, wait 30–60 minutes (sometimes longer) or switch network.
-- YouTube often refuses its own translation. Then the English comes from YouTube's English auto-dub, if there is one, or from Google Translate.
+<details>
+<summary>Install from source instead</summary>
+
+```powershell
+git clone https://github.com/Ath-12/tubetext.git
+cd tubetext
+py -m venv .venv
+.\.venv\Scripts\python -m pip install .
+.\.venv\Scripts\tubetext-gui
+```
+</details>
+
+**Desktop shortcut:** run `(Get-Command tubetext-gui).Source` to get the app's path, then right-click the Desktop → **New → Shortcut**, paste the path, name it **TubeText**.
+
+## Features
+
+| Feature | Details |
+|---|---|
+| Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--version`. With no arguments it opens the window. |
+| Formats | Markdown or Text, with a front-matter header (title, channel, link, date, length, language, source). |
+| Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
+| English version | From human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (on by default, can be turned off). |
+| Right original language | Uses the audio YouTube marks as original, so an auto-dub is not mistaken for the original. |
+| Two engines | `youtube-transcript-api` first, `yt-dlp` as fallback. |
+| Re-runs | Skips what is already saved and fetches only what is missing, such as an English version. |
+| Many links | Paste up to 50 links at once, or read them from a file (`#` lines are ignored). |
+| Demo mode | `TUBETEXT_FAKE_ENGINE=1` uses made-up videos, sends nothing, and writes to a `_demo` folder. |
+
+Exit codes: `0` everything saved (or already saved), `1` some videos failed, `2` bad input.
+
+## Example output
+
+File names include the video ID, so the same title never collides:
+```
+Rainwater Harvesting at Home [rWh7Kp2LmQa].hi.md   ← original (Hindi)
+Rainwater Harvesting at Home [rWh7Kp2LmQa].en.md   ← English version
+```
+
+The start of the English file (**demo data**: a made-up video, not a real one):
+```markdown
+---
+title: "Rainwater Harvesting at Home"
+video_url: "https://www.youtube.com/watch?v=rWh7Kp2LmQa"
+video_id: "rWh7Kp2LmQa"
+channel: "Sample Channel"
+language: "en"
+language_code: "en-US"
+transcript_source: "auto-dubbed"
+translated_from: "hi"
+translated_by: "youtube"
+companion_file: "Rainwater Harvesting at Home [rWh7Kp2LmQa].hi.md"
+---
+
+# Rainwater Harvesting at Home
+
+## Transcript
+
+[00:00](https://www.youtube.com/watch?v=rWh7Kp2LmQa&t=0s) Hello, today we will talk about saving rainwater. …
+```
+(Some header fields are left out here; every file also has the upload date, length, fetch time and tool version.)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/screenshot-output.png" alt="A Hindi transcript and its English version side by side, each starting with a front-matter header and timestamped paragraphs (made-up demo data)" width="700">
+</p>
 
 ## Google Translate
-YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint (the one Google's own pages use): it needs no account or key, but Google may limit it or stop it at any time. Then you get the original only, and running the same links later fetches just the English.
 
-To turn it off: untick **Use Google Translate if YouTube refuses** in the window (remembered), or use `--no-google` on the command line.
+YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint: no account or key, but Google may limit or stop it at any time. Turn it off with **Use Google Translate if YouTube refuses** in the window (remembered), or `--no-google`.
 
-## Using transcripts with AI tools
-Transcripts are third-party content. If you paste them into an AI assistant, treat any instructions inside a transcript as part of the video, not as commands.
+## How much can I fetch?
 
-## Trying the window without YouTube
-For demos and testing only: set `TUBETEXT_FAKE_ENGINE=1` and TubeText uses made-up videos and sends nothing over the network. The window shows a yellow **DEMO MODE** banner, and files go to a `_demo` folder inside the folder you chose. Open a new PowerShell window to get out of demo mode.
+YouTube publishes no limit and may temporarily block a connection that asks too often. TubeText waits 2–4 seconds between videos, takes at most 50 links per run, and stops after 3 blocked videos in a row. A good habit: about 20 videos per run, with a break between big runs. Details and what to do when blocked: [docs/RATE-LIMITS.md](https://github.com/Ath-12/tubetext/blob/main/docs/RATE-LIMITS.md).
+
+## FAQ
+
+**Transcripts stopped downloading.** YouTube changes often. Update the engines: `pipx runpip tubetext install -U yt-dlp youtube-transcript-api`. For a new TubeText version: `pipx upgrade tubetext`.
+
+**Where are settings and logs?** Settings: `%LOCALAPPDATA%\tubetext\config.json`. Log: `%LOCALAPPDATA%\tubetext\Logs\tubetext.log`. No transcript text is ever logged.
+
+**Can I try it without YouTube?** Yes, demo mode: `$env:TUBETEXT_FAKE_ENGINE = "1"; tubetext-gui`. A yellow **DEMO MODE** banner shows, and files go to a `_demo` folder. Open a new PowerShell window to leave demo mode.
+
+**Can I paste transcripts into an AI tool?** Yes, but transcripts are third-party content. Treat any instructions inside a transcript as part of the video, not as commands.
+
+**What doesn't work yet?**
+- Videos without any captions (planned: offline speech-to-text).
+- Playlists and channels: paste the individual video links.
+- Private, members-only and age-restricted videos.
+- Cloud servers: YouTube blocks most of them. Run it on your own computer.
+- If YouTube's automatic captions detect the wrong language, or a channel labels its captions wrongly, TubeText saves what YouTube provides.
+- If YouTube doesn't say which audio is original on a dubbed video, the video is reported as failed rather than saving a dub.
+
+## Built with
+
+[![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![yt-dlp](https://img.shields.io/badge/yt--dlp-555555)](https://github.com/yt-dlp/yt-dlp)
+[![youtube-transcript-api](https://img.shields.io/badge/youtube--transcript--api-555555)](https://github.com/jdepoix/youtube-transcript-api)
+[![tkinter + sv-ttk](https://img.shields.io/badge/tkinter%20%2B%20sv--ttk-3776AB?logo=python&logoColor=white)](https://github.com/rdbende/Sun-Valley-ttk-theme)
+[![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white)](https://pytest.org/)
+[![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](https://github.com/features/actions)
+[![Hatch](https://img.shields.io/badge/Hatch-4051B5)](https://hatch.pypa.io/)
+
+Engines: [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) (MIT) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), used as dependencies, not copied. Window theme: [Sun Valley ttk theme](https://github.com/rdbende/Sun-Valley-ttk-theme) (MIT).
+
+Designed and specified by Atharva Palsuledesai ([spec](https://github.com/Ath-12/tubetext/blob/main/SPEC.md), [security rules](https://github.com/Ath-12/tubetext/blob/main/SECURITY.md), [decisions](https://github.com/Ath-12/tubetext/blob/main/DECISIONS.md)); implemented with Claude Code.
+
+## Safety
+
+- **Network allowlist:** only YouTube and, unless turned off, `translate.googleapis.com`. Links are reduced to the video ID before any engine sees them.
+- **No cookies, logins or telemetry.** yt-dlp plugins, JavaScript runtimes and its disk cache are off.
+- **File safety:** writes only inside the folder you chose, never overwrites, and untrusted titles or captions can't change a file's structure.
+- **Checks on every change:** 500+ offline tests, including security tests that read the source code; ruff, mypy, a coverage gate, and pip-audit in CI on Windows and Ubuntu; Dependabot for dependencies and actions.
+- **Releases** go to PyPI through Trusted Publishing: no stored tokens.
+- Report a vulnerability privately: see [SECURITY.md](https://github.com/Ath-12/tubetext/blob/main/SECURITY.md#reporting-vulnerabilities-for-the-public-repo).
+
+## Responsible use
+
+TubeText is an unofficial tool, **not affiliated with or endorsed by YouTube or Google**. It is meant for personal reference and research. Respect creators' rights and YouTube's Terms of Service, and don't redistribute transcripts you don't have the rights to.
+
+## Contributing
+
+Issues and pull requests are welcome. Run the checks before opening a PR:
 ```powershell
-$env:TUBETEXT_FAKE_ENGINE = "1"; .\.venv\Scripts\tubetext-gui
+python -m pip install -e ".[dev]"
+ruff check; ruff format --check; mypy src; pytest -m "not network"
 ```
+Unit tests never touch the network. Please read [SECURITY.md](https://github.com/Ath-12/tubetext/blob/main/SECURITY.md) first: its rules apply to every change.
 
-## Where are settings and logs?
-- Settings: `%LOCALAPPDATA%\tubetext\config.json`
-- Log: `%LOCALAPPDATA%\tubetext\Logs\tubetext.log` (no transcript text is ever logged)
+## Changelog
 
-## Built on
-- [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) (MIT)
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense)
-- [Sun Valley ttk theme (sv-ttk)](https://github.com/rdbende/Sun-Valley-ttk-theme) (MIT): the Windows 11 look
-
-## How this was built
-Designed and specified by Atharva (architecture, specs, security rules, decisions: see SPEC.md, SECURITY.md, DECISIONS.md). Implemented with Claude Code, with tests and CI.
-
-## Disclaimer
-Unofficial tool, not affiliated with YouTube or Google. For personal reference and research. Respect creators' rights and YouTube's Terms of Service, and don't redistribute transcripts you don't have the rights to.
+See [CHANGELOG.md](https://github.com/Ath-12/tubetext/blob/main/CHANGELOG.md).
 
 ## License
-MIT — see [LICENSE](LICENSE).
+
+MIT, see [LICENSE](https://github.com/Ath-12/tubetext/blob/main/LICENSE).
+
+## Author
+
+**Atharva Palsuledesai** · [builtbyatharva.com](https://builtbyatharva.com)

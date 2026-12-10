@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.1] — 2026-12-10
+
+Packaging and documentation release. The program itself is unchanged.
+
+### Added
+- Ready for PyPI: full package metadata (description, author, keywords, classifiers, project links) and a release workflow that publishes with PyPI Trusted Publishing, no stored tokens.
+- Logo, demo animation, screenshots and a social preview image in `docs/assets/`.
+- `docs/RATE-LIMITS.md`: the "How much can I fetch?" guidance.
+
+### Changed
+- README rewritten: install with `pipx install tubetext`, a features table, example output, safety and responsible-use sections. All images and links are absolute so they also work on PyPI.
+
 ## [0.1.0] — 2026-11-26
 
 First version.
