@@ -9,11 +9,10 @@ from itertools import takewhile
 from pathlib import Path
 
 from tubetext.core.clean import sections
-from tubetext.core.files import UNKNOWN_LANGUAGE, file_language, parse_name
+from tubetext.core.files import UNKNOWN_LANGUAGE, file_language, made_here, parse_name, read_edge
 from tubetext.core.formatters import (
     CLEAN,
     HEADING,
-    JSON_LINE,
     TEXT_RULE,
     escape_markdown,
     unescape_markdown,
@@ -24,15 +23,16 @@ from tubetext.core.subtitles import (
     JSON_KIND,
     json_chapters,
     json_segments,
+    json_values,
     read_cues,
     read_json,
-    source_of,
+    srt_notes,
 )
-from tubetext.core.urls import LinkError, canonical_url, is_video_id, moment_url, parse_video_id
+from tubetext.core.urls import LinkError, is_video_id, moment_url, parse_video_id
 
 READABLE = frozenset({".md", ".txt", ".srt", ".vtt", ".json"})
+_BY_RANK = (".md", ".txt", ".json", ".vtt", ".srt")
 MAX_FILE_BYTES = 50_000_000
-HEADER_CHARACTERS = 16_000
 DEMO_FOLDER = "_demo"
 _JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
 
@@ -53,6 +53,7 @@ _TEXT_KEYS = {
     "Title": "title",
     "Channel": "channel",
     "Video": "video_url",
+    "Source": "video_url",
     "Playlist": "playlist",
     "Language": "language_name",
     "Style": "text_style",
@@ -123,6 +124,15 @@ class SavedFile:
     language: str
     path: Path
     is_clean_copy: bool = False
+    copy: int = 1
+
+    @property
+    def rank(self) -> tuple[bool, int, int]:
+        """The best of several files of one video and language sorts first.
+
+        The user may have worked on Markdown and text files, so they come first.
+        """
+        return self.is_clean_copy, _BY_RANK.index(self.path.suffix.lower()), self.copy
 
 
 def read_header(content: str) -> Header | None:
@@ -130,6 +140,7 @@ def read_header(content: str) -> Header | None:
 
     Other programs may have rewritten the front matter: other quotes, another order,
     more keys, Windows line endings. Everything that can still be read is returned.
+    ``content`` can be the whole file or its ``read_edge``.
     """
     lines = content.removeprefix("\ufeff").splitlines()
     if lines and lines[0].rstrip() == "---":
@@ -138,10 +149,10 @@ def read_header(content: str) -> Header | None:
         header = _text_header(lines[: lines.index(TEXT_RULE)])
     elif lines and lines[0] == "WEBVTT" and "NOTE" in lines:
         header = _text_header(list(takewhile(str.strip, lines[lines.index("NOTE") + 1 :])))
-    elif lines and lines[0].rstrip() == "{":
-        header = _json_header(lines[1:])
+    elif content.lstrip("\ufeff \t\r\n").startswith("{"):
+        header = _json_header(content)
     else:
-        return None
+        header = _text_header(srt_notes(content))
     if header is None:
         return None
     if not is_video_id(header.get("video_id") or ""):
@@ -325,10 +336,8 @@ def _front_matter(lines: list[str]) -> Header | None:
     return None  # the front matter never ends
 
 
-def _json_header(lines: list[str]) -> Header | None:
-    """Read the values at the top of a JSON transcript, also if the end is cut off."""
-    found = (JSON_LINE.fullmatch(line.rstrip()) for line in lines)
-    header = {match[1]: _value(match[2]) for match in found if match}
+def _json_header(content: str) -> Header | None:
+    header = {key: _value(value) for key, value in json_values(content).items()}
     return header if header.get("kind") == JSON_KIND else None
 
 
@@ -342,7 +351,7 @@ def _value(text: str) -> str | None:
             value = json.loads(text)
         except ValueError:
             return text.strip('"')
-        return str(value)
+        return str(value).encode("utf-8", "replace").decode("utf-8")  # half an emoji: "?"
     if len(text) > 1 and text[0] == text[-1] == "'":
         return text[1:-1].replace("''", "'")
     return text
@@ -390,24 +399,27 @@ def _is_link(path: Path) -> bool:
 def identify(path: Path) -> SavedFile | None:
     """Say which video and language a file belongs to: by its name, else by its header."""
     parts = parse_name(path.name)
-    if parts is not None and _LANGUAGE_CODE.fullmatch(parts.language):
-        return SavedFile(parts.video_id, parts.language, path, parts.is_clean_copy)
+    if parts is not None and _LANGUAGE_CODE.fullmatch(parts.language) and made_here(path):
+        return SavedFile(parts.video_id, parts.language, path, parts.is_clean_copy, parts.copy)
     try:
-        with path.open(encoding="utf-8-sig") as stream:
-            start = stream.read(HEADER_CHARACTERS)
+        start = read_edge(path)
     except (OSError, UnicodeError):
         return None
     header = read_header(start)
     if header is None or not _is_transcript(header, start):
         return None
-    language = header.get("language") or header.get("language_code") or UNKNOWN_LANGUAGE
+    language = header.get("language") or header.get("language_code")
+    if language is None and parts is not None:
+        language = parts.language
     is_copy = "converted_from" in header
-    return SavedFile(header["video_id"] or "", file_language(language), path, is_copy)
+    return SavedFile(
+        header["video_id"] or "", file_language(language or UNKNOWN_LANGUAGE), path, is_copy
+    )
 
 
 def _is_transcript(header: Header, start: str) -> bool:
     """Tell a renamed transcript from a note about a video with a similar header."""
-    if header.get("kind") == JSON_KIND:
+    if header.get("kind") == JSON_KIND or srt_notes(start):
         return True
     if start.startswith(("Title: ", "WEBVTT")):  # read_header found the end of the header
         return any(
@@ -419,14 +431,19 @@ def _is_transcript(header: Header, start: str) -> bool:
     return bool(source and by_us) or (bool(source or by_us) and has_heading)
 
 
+def list_saved(root: Path) -> list[SavedFile]:
+    """Return every saved transcript below ``root``, the best file of a video first."""
+    found = (identify(path) for path in saved_files(root))
+    return sorted((file for file in found if file is not None), key=lambda file: file.rank)
+
+
 def find_videos(root: Path) -> dict[str, dict[str, Path]]:
     """Return every saved video below ``root``: video ID, then language, then file.
 
     A clean copy only counts if the file it was made from is gone.
     """
     videos: dict[str, dict[str, Path]] = {}
-    files = [found for path in saved_files(root) if (found := identify(path)) is not None]
-    for found in sorted(files, key=lambda found: found.is_clean_copy):
+    for found in list_saved(root):
         videos.setdefault(found.video_id, {}).setdefault(found.language, found.path)
     return videos
 
@@ -453,10 +470,12 @@ def read_saved(path: Path) -> SavedText | None:
     except UnicodeError:
         return None
     kind = path.suffix.lower()
-    header = _srt_header(content, path) if kind == ".srt" else read_header(content)
-    if header is None or not (kind == ".srt" or _is_transcript(header, content)):
+    header = read_header(content)
+    if header is None or not _is_transcript(header, content):
         return None
     name = parse_name(path.name)
+    if not header.get("title"):  # SRT
+        header["title"] = path.stem.partition(f" [{header['video_id']}]")[0]
     if name is not None and not header.get("language"):
         header["language"] = name.language
     if kind in {".md", ".txt"}:
@@ -472,13 +491,3 @@ def read_saved(path: Path) -> SavedText | None:
     else:
         lines = read_cues(content)
     return SavedText(header, tuple(lines), tuple(sections(lines, chapters)), timestamps=True)
-
-
-def _srt_header(content: str, path: Path) -> Header | None:
-    """SRT has no header: the last cue has the link, the file name the rest."""
-    try:
-        video_id = parse_video_id(source_of(content) or "")
-    except LinkError:
-        return None
-    title = path.stem.partition(f" [{video_id}]")[0]
-    return {"title": title, "video_id": video_id, "video_url": canonical_url(video_id)}

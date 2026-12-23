@@ -28,6 +28,7 @@ from tubetext.core.files import (
     check_below,
     file_language,
     find_saved,
+    read_edge,
     write_files,
 )
 from tubetext.core.google import GoogleTranslator
@@ -65,7 +66,6 @@ _log = logging.getLogger("tubetext.pipeline")
 MAX_BLOCKED_IN_A_ROW = 3
 STOPPED_MESSAGE = "Stopped."
 ENGLISH_FILE = "en"
-HEADER_CHARACTERS = 4000
 
 EventHandler = Callable[[Event], None]
 
@@ -276,8 +276,9 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
         files = _save(meta, new, options, services.now(), companion, job.playlist)
         languages = [file_language(transcript.language) for transcript in new]
         now_saved = saved | dict(zip(languages, files, strict=True))
+        spoken = new[0].translated_from or new[0].language
         lines = (new[0].segments, new[1].segments) if len(new) == 2 else None
-        pair, message = _side_by_side(now_saved, options, lines)
+        pair, message = _side_by_side(now_saved, options, file_language(spoken), lines)
         files += pair
     status = Status.SAVED if new else Status.SKIPPED
     if english.message:
@@ -297,10 +298,15 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
 def _side_by_side(
     saved: Mapping[str, Path],
     options: BatchOptions,
+    language: str | None = None,
     lines: tuple[tuple[Segment, ...], tuple[Segment, ...]] | None = None,
 ) -> tuple[tuple[Path, ...], str]:
-    """Make the side-by-side file if it is wanted and missing. Returns it and any problem."""
-    original = next((path for language, path in saved.items() if language != ENGLISH_FILE), None)
+    """Make the side-by-side file if it is wanted and missing. Returns it and any problem.
+
+    ``language`` is the original that was fetched or translated, if several are saved.
+    """
+    originals = {language: path for language, path in saved.items() if language != ENGLISH_FILE}
+    original = originals.get(language or "") or next(iter(originals.values()), None)
     english = saved.get(ENGLISH_FILE)
     if not options.side_by_side or original is None or english is None:
         return (), ""
@@ -342,8 +348,7 @@ def is_complete(saved: Mapping[str, Path], save_english: bool) -> bool:
         return False
     # Only English: complete if it was saved on its own, i.e. the video is in English.
     try:
-        with saved[ENGLISH_FILE].open(encoding="utf-8-sig") as stream:
-            return formatters.names_companion(stream.read(HEADER_CHARACTERS)) is False
+        return formatters.names_companion(read_edge(saved[ENGLISH_FILE])) is False
     except (OSError, UnicodeError):
         return False
 

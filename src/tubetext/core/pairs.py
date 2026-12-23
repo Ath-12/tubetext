@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tubetext.core.bilingual import Row, side_by_side
+from tubetext.core.clean import clean_lines
 from tubetext.core.files import FileSafetyError, write_beside
 from tubetext.core.formatters import (
     SIDE_BY_SIDE,
@@ -21,7 +22,7 @@ from tubetext.core.formatters import (
     timestamp,
 )
 from tubetext.core.models import UNKNOWN, Segment
-from tubetext.core.reader import Header, find_videos, read_saved
+from tubetext.core.reader import Header, SavedFile, list_saved, read_saved
 from tubetext.core.text import single_line
 from tubetext.core.urls import canonical_url, moment_url
 
@@ -88,6 +89,8 @@ def make_pair(
         if not (first.timestamps and second.timestamps):
             return Paired(original, reason=NO_TIMES, failed=True)
         segments = (first.segments, second.segments)
+    else:
+        segments = (clean_lines(segments[0]), clean_lines(segments[1]))
     pair = _Pair(
         header=first.header,
         names=(_language_name(first.header), "English"),
@@ -109,12 +112,54 @@ def make_pairs(
     folders: Iterable[Path], file_format: str = "md", *, another: bool = False
 ) -> Iterator[Paired]:
     """Write a side-by-side file for every saved video that has an English version."""
+    done: set[str] = set()
     for folder in folders:
-        for files in find_videos(folder).values():
-            originals = [path for language, path in files.items() if language != "en"]
-            if "en" in files:
-                for original in originals:
-                    yield make_pair(original, files["en"], file_format, another=another)
+        videos: dict[str, list[SavedFile]] = {}
+        for file in list_saved(folder):
+            videos.setdefault(file.video_id, []).append(file)
+        for video_id, files in videos.items():
+            choices = _choices(files)
+            if video_id not in done and choices:
+                done.add(video_id)
+                for originals in choices.values():
+                    yield _first_that_works(originals, file_format, another=another)
+
+
+def _choices(files: Sequence[SavedFile]) -> dict[str, list[tuple[Path, Path]]]:
+    """Return the possible pairs for every original language, the best first.
+
+    Two files that were saved together, with the same format and number, belong together.
+    """
+    english = [file for file in files if file.language == "en"]
+    choices: dict[str, list[tuple[Path, Path]]] = {}
+    if english:
+        for file in files:
+            if file.language != "en":
+                together = [other for other in english if _together(file, other)]
+                match = (together or english)[0]
+                choices.setdefault(file.language, []).append((file.path, match.path))
+    return choices
+
+
+def _together(one: SavedFile, other: SavedFile) -> bool:
+    return (one.path.parent, one.rank) == (other.path.parent, other.rank)
+
+
+def _first_that_works(
+    choices: Sequence[tuple[Path, Path]], file_format: str, *, another: bool
+) -> Paired:
+    """Try the files of a video until two have timestamps. Report the best ones otherwise."""
+    first: Paired | None = None
+    for original, english in choices:
+        try:
+            result = make_pair(original, english, file_format, another=another)
+        except Exception:  # one odd file never stops the others
+            _log.exception("a side-by-side file can't be made")
+            result = Paired(original, reason=UNREADABLE, failed=True)
+        if not result.failed:
+            return result
+        first = first or result
+    return first or Paired(Path(), reason=UNREADABLE, failed=True)
 
 
 def _language_name(header: Header) -> str:

@@ -9,7 +9,7 @@ from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from tubetext.core.clean import clean_lines, ends_sentence, join, short_lines
+from tubetext.core.clean import ends_sentence, join, short_lines
 from tubetext.core.models import Segment
 
 SHORT_ROW, LONG_ROW = 8.0, 25.0  # seconds; a row ends at the best place in between
@@ -38,7 +38,7 @@ class _Track:
 
     def __init__(self, segments: Sequence[Segment]) -> None:
         # A stable sort: lines with the same time keep their order.
-        parts = sorted(short_lines(clean_lines(segments)), key=lambda part: part.start)
+        parts = sorted(short_lines(segments), key=lambda part: part.start)
         self.lines: list[_Line] = []
         for position, part in enumerate(parts):
             end = part.start + (part.duration or max(len(part.text) / SLOW_SPEECH, 1.0))
@@ -79,7 +79,10 @@ class _Track:
 
 
 def side_by_side(original: Sequence[Segment], english: Sequence[Segment]) -> list[Row]:
-    """Match two tracks by time. Together the rows contain every line of both, in order."""
+    """Match two tracks by time. Together the rows contain every line of both, in order.
+
+    The lines must be tidy already, without empty ones: see ``clean_lines``.
+    """
     tracks = (_Track(original), _Track(english))
     starts = sorted({line.start for track in tracks for line in track.lines})
     rows: list[Row] = []

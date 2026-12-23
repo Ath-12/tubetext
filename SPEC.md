@@ -236,15 +236,16 @@ Off by default: window checkbox **Also save original and English side by side**,
 - One extra file next to the two: `<name of the original>+en.md`, for example `… [id].hi+en.md`. It is a table with time, original and English. If text files are chosen, it is a `.txt` with the two languages below each other. With the other formats it is Markdown.
 - **Matching is by time.** A row takes 8 to 25 seconds and ends where neither language is in the middle of a line, and preferably at the end of a sentence. A line belongs to the row in which its middle is spoken. If one language has nothing in a row, its cell is empty. Every line is in exactly one row.
 - Where a line is longer than 12 seconds, as in translations, the times of its sentences are estimated, so a sentence can be one row off. The file says so, and how the English was made.
-- The file is made from the two files on disk, also later and without network: by a normal run with the option on, or by `tubetext pair FOLDER …`. Files without timestamps can't be matched.
+- The file is made from the two files on disk, also later and without network: by a normal run with the option on, or by `tubetext pair FOLDER …`. Files without timestamps can't be matched. `pair` puts files together that were saved together; every original language gets a file of its own.
 - It never replaces a file, and doesn't count as a transcript when TubeText looks for saved videos.
 - Exit codes of `pair`: 0 fine, 1 some files couldn't be made, 2 nothing to pair was found.
 
 ### 7.7 SRT, WebVTT and JSON
 - Always with times. The names are the same as in 7.1, with the other ending. "Already saved" is decided per format.
-- **SRT and WebVTT:** cues don't overlap and have at most 84 characters (42 in scripts written without spaces). A longer line is split between words and its time is shared out. Without a length from YouTube, 8 characters per second are assumed.
+- Files with these endings only count as saved by TubeText if they say so inside, because other programs use the same names for their subtitles.
+- **SRT and WebVTT:** cues don't overlap; lines that start less than 0.3 seconds apart share the time. Cues have at most 84 characters (42 in scripts written without spaces). A longer line is split between words and its time is shared out. Without a length from YouTube, 8 characters per second are assumed.
 - **WebVTT** starts with `Kind`, `Language` and a comment with the same lines as the top of a text file. `&`, `<` and `>` are escaped.
-- **SRT** has no place for comments. A last cue of 2 seconds after the end of the speech has the link and how the captions were made. SRT has no escaping either: `<` before a letter becomes `‹` and `-->` becomes `->`.
+- **SRT** has no place for comments. A last cue of 2 seconds after the end of the speech has the link, how the captions were made, the playlist and the companion file. SRT has no escaping either: `<` before a letter becomes `‹`, `-->` becomes `->` and `{\` becomes `{ \`.
 - **JSON:** `kind` is `"tubetext-transcript"`, `version` is `1`, then the keys of the front matter (7.2), then `chapters` (`start`, `title`) and `segments` (`start`, `duration` or null, `text`), one per caption line. Times are in seconds.
 - With clean style, only repeats of rolling captions are removed; these formats have no paragraphs.
 

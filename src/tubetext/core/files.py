@@ -31,6 +31,13 @@ _SAVED_NAME = re.compile(
     r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \(([0-9]{1,3})\))?"
     r"(\.clean(?: \([0-9]{1,3}\))?)?\.([a-z]{1,8})"
 )
+# Other programs save files with these endings under the same names: yt-dlp, for example.
+_MADE_HERE = {
+    "srt": re.compile(r"\nSource: https://www\.youtube\.com/watch\?v=[\w-]{11}\n"),
+    "vtt": re.compile(r"\AWEBVTT\b[^\0]*\nFetched: .* by tubetext "),
+    "json": re.compile(r'\A\s*\{[^\0]*?"kind"\s*:\s*"tubetext-transcript"'),
+}
+EDGE = 16_000  # characters; what is known about a transcript is well within it
 _EXTENSIONS = {"md", "txt", "srt", "vtt", "json"}
 
 
@@ -85,6 +92,31 @@ def parse_name(name: str) -> SavedName | None:
     )
 
 
+def read_edge(path: Path) -> str:
+    """Return the part of a saved file that says what it is: the start, or the end of SRT.
+
+    Raises OSError or UnicodeError if it can't be read.
+    """
+    if path.suffix.lower() != ".srt":
+        with path.open(encoding="utf-8-sig") as stream:
+            return stream.read(EDGE)
+    with path.open("rb") as raw:
+        raw.seek(max(path.stat().st_size - EDGE, 0))
+        text = raw.read().decode("utf-8", "ignore")
+    return text.replace("\r\n", "\n")
+
+
+def made_here(path: Path) -> bool:
+    """Tell whether a file with a name like ours is ours. For Markdown and text the name counts."""
+    pattern = _MADE_HERE.get(path.suffix.lower().removeprefix("."))
+    if pattern is None:
+        return True
+    try:
+        return pattern.search(read_edge(path)) is not None
+    except (OSError, UnicodeError):
+        return False
+
+
 def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
     """Return the saved files of every video in a folder: video ID, then language."""
     found: dict[str, dict[str, tuple[tuple[bool, int], Path]]] = {}
@@ -97,7 +129,8 @@ def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
         if name is not None and name.extension == extension:
             files = found.setdefault(name.video_id, {})
             rank = (name.is_clean_copy, name.copy)
-            if name.language not in files or rank < files[name.language][0]:
+            better = name.language not in files or rank < files[name.language][0]
+            if better and made_here(path):
                 files[name.language] = (rank, path)
     return {
         video_id: {language: path for language, (_rank, path) in files.items()}

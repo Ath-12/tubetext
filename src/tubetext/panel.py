@@ -30,7 +30,7 @@ def describe(result: Result) -> str:
     if result.status is Status.SAVED:
         return f"Saved: {names}" + (f" — {result.message}" if result.message else "")
     if result.status is Status.SKIPPED:
-        return f"Already saved: {names}"
+        return f"Already saved: {names}" + (f" — {result.message}" if result.message else "")
     if result.status is Status.PARTIAL:
         return f"Saved original only: {names} — {result.message}"
     return f"Failed: {result.message}"

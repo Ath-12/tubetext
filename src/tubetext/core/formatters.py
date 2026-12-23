@@ -23,7 +23,7 @@ from tubetext.core.models import (
     Transcript,
     VideoMeta,
 )
-from tubetext.core.subtitles import render_json, render_srt, render_vtt
+from tubetext.core.subtitles import json_values, render_json, render_srt, render_vtt, srt_notes
 from tubetext.core.text import clean_text, paragraphs, single_line, strip_controls
 from tubetext.core.urls import canonical_url, moment_url, playlist_url
 
@@ -39,8 +39,6 @@ _LINE_START = re.compile(r"^([#>\-+*=~|_`\[])")
 _NUMBERED = re.compile(r"^(\d+)([.)])")
 _ESCAPED_START = re.compile(r"^\\([#>\-+*=~|_`\[])")
 _ESCAPED_NUMBER = re.compile(r"^(\d+)\\([.)])")
-JSON_LINE = re.compile(r'  "([a-z_]+)": (null|".*"),?')
-_SRT_START = re.compile(r"\d+\n\d{2}:\d{2}:\d{2},\d{3} --> ")
 _YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com"}
 
 
@@ -66,8 +64,7 @@ def render(document: Document, file_format: str) -> bytes:
         return render_text(document).encode("utf-8-sig")
     segments, meta = lines_of(document), document.meta
     if file_format == "srt":
-        label = _language_label(document.transcript)
-        return render_srt(segments, canonical_url(meta.video_id), label).encode("utf-8")
+        return render_srt(segments, _srt_notes(document)).encode("utf-8")
     if file_format == "vtt":
         language = single_line(document.transcript.language)
         return render_vtt(segments, language, _text_header(document)).encode("utf-8")
@@ -117,6 +114,15 @@ def render_text(document: Document) -> str:
     lines = [*_text_header(document), TEXT_RULE, ""]
     lines += text_body(document_sections(document), _body_style(document))
     return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _srt_notes(document: Document) -> list[str]:
+    return [
+        f"Source: {canonical_url(document.meta.video_id)}",
+        f"Language: {_language_label(document.transcript)}",
+        *_playlist_line(document.playlist),
+        *([f"Companion file: {document.companion}"] if document.companion else []),
+    ]
 
 
 def _text_header(document: Document) -> list[str]:
@@ -199,22 +205,24 @@ def _header_lines(content: str) -> tuple[bool, list[str]] | None:
     lines = content.split("\n")
     if lines[0] == "---" and "---" in lines[1:]:
         return True, lines[1 : lines.index("---", 1)]
-    if lines[0] == "{":
-        found = (JSON_LINE.fullmatch(line) for line in lines[1:])
-        return True, [f"{match[1]}: {match[2]}" for match in found if match]
+    if content.lstrip().startswith("{"):
+        return True, [f"{key}: {value}" for key, value in json_values(content).items()]
     if lines[0].startswith("Title: ") and TEXT_RULE in lines:
         return False, lines[: lines.index(TEXT_RULE)]
     if lines[0] == "WEBVTT" and "NOTE" in lines:
         return False, content.partition("\nNOTE\n")[2].partition("\n\n")[0].split("\n")
-    return None
+    notes = srt_notes(content)
+    return (False, notes) if notes else None
 
 
 def names_companion(content: str) -> bool | None:
-    """Tell from the start of a saved file whether it belongs to a pair; None if unclear."""
+    """Tell from what a saved file says about itself whether it belongs to a pair.
+
+    Returns None if that is unclear. ``content`` is the start of the file, or the end of SRT.
+    """
     header = _header_lines(content)
     if header is None:
-        # SRT can't say it. An English file on its own then counts as complete.
-        return False if _SRT_START.match(content) else None
+        return None
     is_data, lines = header
     if not is_data:
         return any(line.startswith(("Companion file: ", "Note: ")) for line in lines)

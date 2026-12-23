@@ -27,7 +27,9 @@ JSON_VERSION = 1
 _TAG_START = re.compile(r"<(?=[/!?a-zA-Z])")
 _TIME = r"(?:(\d{1,4}):)?(\d{1,2}):(\d{2})[,.](\d{3})"
 _TIMES = re.compile(rf"\s*{_TIME}\s*-->\s*{_TIME}(?:\s.*)?")
-_SOURCE = re.compile(r"\nSource: (https://www\.youtube\.com/watch\?v=[\w-]{11})(?:\n.+)?\s*$")
+_SOURCE = re.compile(r"Source: https://www\.youtube\.com/watch\?v=[\w-]{11}")
+_JSON_LISTS = re.compile(r'"(?:chapters|segments)"\s*:\s*\[')
+_JSON_VALUE = re.compile(r'"([a-z_]+)"\s*:\s*(null|"(?:[^"\\]|\\.)*")')
 _CUE_TAG = re.compile(r"<[^<>]*>")
 
 
@@ -41,20 +43,35 @@ class Cue:
 
 
 def cues(segments: Sequence[Segment]) -> list[Cue]:
-    """Return what is shown when: in order, one after the other, never too long to read."""
-    lines = sorted(
+    """Return what is shown when: in order, one after the other, never too long to read.
+
+    Lines that start at nearly the same time, such as two speakers, are shown together.
+    """
+    lines: list[Segment] = []
+    for line in sorted(
         (item for item in segments if item.text and math.isfinite(item.start)),
         key=lambda item: item.start,
-    )
-    result: list[Cue] = []
-    for position, line in enumerate(lines):
+    ):
         start = max(line.start, 0.0)
         length = line.duration or max(len(line.text) / SLOW_SPEECH, 1.0)
+        if lines and start - lines[-1].start < SHORTEST:
+            before = lines[-1]
+            end = max(before.start + (before.duration or 0.0), start + length)
+            text = f"{before.text}\n{line.text}"
+            lines[-1] = Segment(before.start, text, end - before.start)
+        else:
+            lines.append(Segment(start, line.text, length))
+    result: list[Cue] = []
+    for position, line in enumerate(lines):
+        start, length = line.start, max(line.duration or 0.0, SHORTEST)
         if position + 1 < len(lines):  # YouTube's automatic captions overlap
-            length = min(length, max(lines[position + 1].start, 0.0) - start)
-        length = max(length, SHORTEST)
-        limit = MAX_CUE // 2 if is_unspaced(line.text) else MAX_CUE  # those letters are wider
-        parts = split_text(line.text, limit)
+            length = min(length, lines[position + 1].start - start)
+        parts = [
+            part
+            for text in line.text.split("\n")
+            # The letters of scripts without spaces are wider.
+            for part in split_text(text, MAX_CUE // 2 if is_unspaced(text) else MAX_CUE)
+        ]
         whole = sum(map(len, parts))
         for part in parts:
             end = start + length * len(part) / whole
@@ -71,25 +88,35 @@ def split_text(text: str, limit: int) -> list[str]:
         cut = text.rfind(" ", first + 1, first + limit + 1)
         if cut < 0:
             cut = first + limit
-            while cut > first + 1 and unicodedata.category(text[cut])[0] == "M":
-                cut -= 1  # never between a letter and its vowel sign
+            while cut > first + 1 and _belongs(text[cut - 1], text[cut]):
+                cut -= 1
+            if cut == first + 1:
+                cut = first + limit
         parts.append(text[first:cut].strip())
         first = cut
     parts.append(text[first:].strip())
     return [part for part in parts if part]
 
 
+def _belongs(before: str, after: str) -> bool:
+    """Tell a vowel sign that belongs to its letter, and the inside of a number or a word."""
+    is_word = before.isascii() and after.isascii() and before.isalnum() and after.isalnum()
+    return is_word or unicodedata.category(after)[0] == "M"
+
+
 # ---- writing
 
 
-def render_srt(segments: Sequence[Segment], source: str, language: str) -> str:
-    """Return an SRT file. SRT has no place for notes, so the last cue says what this is."""
+def render_srt(segments: Sequence[Segment], notes: Sequence[str]) -> str:
+    """Return an SRT file. It has no place for notes, so they are the last cue."""
     shown = cues(segments)
     end = shown[-1].end if shown else 0.0
-    blocks = [*shown, Cue(end, end + LAST_CUE_SECONDS, f"Source: {source}\n{_srt_text(language)}")]
+    blocks = [(cue, _srt_text(cue.text)) for cue in shown]
+    last = Cue(end, end + LAST_CUE_SECONDS, "")
+    blocks.append((last, "\n".join(map(_srt_text, notes))))
     return "\n".join(
-        f"{number}\n{_stamp(cue.start, ',')} --> {_stamp(cue.end, ',')}\n{_srt_text(cue.text)}\n"
-        for number, cue in enumerate(blocks, start=1)
+        f"{number}\n{_stamp(cue.start, ',')} --> {_stamp(cue.end, ',')}\n{text}\n"
+        for number, (cue, text) in enumerate(blocks, start=1)
     )
 
 
@@ -132,8 +159,8 @@ def _stamp(seconds: float, separator: str) -> str:
 
 
 def _srt_text(text: str) -> str:
-    """SRT has no way to escape: players read ``<b>`` as a tag."""
-    return _TAG_START.sub("\u2039", _no_arrow(text))
+    """SRT has no way to escape: players read ``<b>`` and ``{\\b1}`` as a tag."""
+    return _TAG_START.sub("\u2039", _no_arrow(text)).replace("{\\", "{ \\")
 
 
 def _no_arrow(text: str) -> str:
@@ -192,10 +219,17 @@ def json_chapters(data: dict[str, Any]) -> list[Chapter]:
     return chapters
 
 
-def source_of(content: str) -> str | None:
-    """Return the link in the last cue of an SRT file of ours."""
-    found = _SOURCE.search(content)
-    return found[1] if found else None
+def srt_notes(content: str) -> list[str]:
+    """Return the notes in the last cue of an SRT file of ours, or nothing."""
+    before, _source, rest = content.replace("\r\n", "\n").rpartition("\nSource: ")
+    notes = f"Source: {rest}".strip().split("\n")
+    return notes if before and _SOURCE.fullmatch(notes[0]) else []
+
+
+def json_values(content: str) -> dict[str, str]:
+    """Return the values at the top of a JSON transcript as JSON, also if the end is missing."""
+    top = _JSON_LISTS.split(content, maxsplit=1)[0]
+    return {match[1]: match[2] for match in _JSON_VALUE.finditer(top)}
 
 
 def json_segments(data: dict[str, Any]) -> list[Segment]:

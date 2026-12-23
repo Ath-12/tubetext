@@ -10,7 +10,9 @@ import pytest
 from tests.conftest import ID, NOW, FakeEngine, make_meta, make_track
 from tubetext.core.bilingual import side_by_side
 from tubetext.core.convert import NOT_OURS, clean_copy
-from tubetext.core.models import Segment, Status, Track
+from tubetext.core.files import write_files
+from tubetext.core.formatters import Document, render
+from tubetext.core.models import Segment, Source, Status, Track, Transcript
 from tubetext.core.pairs import HAS_PAIR, NO_TIMES, make_pairs, pair_file
 from tubetext.core.pipeline import BatchOptions, Services, process_video
 from tubetext.core.reader import find_videos
@@ -194,3 +196,75 @@ def test_many_lines_at_the_same_time_do_not_take_forever() -> None:
     normal = [Segment(n * 2.0, f"word{n} more.") for n in range(20_000)]  # eleven hours
     assert len(side_by_side(normal, normal)) > 1000
     assert time.monotonic() - started < 20
+
+
+# ---- which files belong together
+
+
+def saved(folder: Path, language: str, name: str, file_format: str, **changes: object) -> Path:
+    """Save one file of the test video with the text ``name`` in every line."""
+    lines = tuple(Segment(n * 5.0, f"{name}-{n}.") for n in range(8))
+    transcript = Transcript(language, language.upper(), Source.AUTO, lines)
+    document = Document(make_meta(), transcript, None, NOW, **changes)  # type: ignore[arg-type]
+    content = render(document, file_format)
+    (path,) = write_files(folder, "T", ID, [language], file_format, lambda _names: [content])
+    return path
+
+
+def test_copies_are_matched_with_their_own_english(tmp_path: Path) -> None:
+    for number in ("first", "second"):
+        for language in ("hi", "en"):
+            saved(tmp_path, language, number, "md")
+    (result,) = make_pairs([tmp_path])
+    assert result.file is not None
+    assert result.file.name == f"T [{ID}].hi+en.md"
+    text = result.file.read_text("utf-8")
+    assert "first-0." in text
+    assert "second" not in text
+    assert [again.reason for again in make_pairs([tmp_path])] == [HAS_PAIR]
+
+
+def test_files_with_times_are_found_in_another_format(tmp_path: Path) -> None:
+    for file_format in ("md", "srt"):
+        for language in ("hi", "en"):
+            saved(tmp_path, language, "x", file_format, timestamps=file_format == "srt")
+    (result,) = make_pairs([tmp_path])
+    assert result.file is not None
+
+
+def test_every_original_gets_a_file(tmp_path: Path) -> None:
+    for language in ("ar", "hi", "en"):
+        saved(tmp_path, language, language, "md")
+    names = {result.file.name for result in make_pairs([tmp_path]) if result.file}
+    assert names == {f"T [{ID}].ar+en.md", f"T [{ID}].hi+en.md"}
+
+
+def test_an_older_file_in_another_language(tmp_path: Path) -> None:
+    saved(tmp_path, "ar", "arabic", "md")
+    run(tmp_path, force=False, save_english=True)
+    pairs = [path.name.partition("].")[2] for path in tmp_path.glob("*+en.md")]
+    assert pairs == ["hi+en.md"]
+    text = next(tmp_path.glob("*+en.md")).read_text("utf-8")
+    assert "arabic" not in text
+
+
+def test_one_odd_file_does_not_stop_the_others(tmp_path: Path) -> None:
+    for folder in ("a", "b"):
+        run(tmp_path / folder, side_by_side=False)
+    broken = next((tmp_path / "a").glob("*.hi.md"))
+    text = broken.read_text("utf-8").replace('title: "', 'title: "\\ud83d', 1)
+    broken.write_text(text, "utf-8")
+    results = list(make_pairs([tmp_path]))
+    assert [result.failed for result in results] == [False]
+
+
+def test_a_tag_at_the_end_of_a_long_line_is_kept(tmp_path: Path) -> None:
+    line = "word " * 17 + "[Applause]"
+    base = Transcript("hi", "Hindi", Source.AUTO, (Segment(0, line), Segment(20, "x")))
+    for language in ("hi", "en"):
+        document = Document(make_meta(), replace(base, language=language), None, NOW)
+        content = render(document, "srt")
+        write_files(tmp_path, "T", ID, [language], "srt", lambda _names, c=content: [c])
+    (result,) = make_pairs([tmp_path])
+    assert result.file is not None
+    assert result.file.read_text("utf-8").count("[Applause]") == 2

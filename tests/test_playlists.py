@@ -18,7 +18,7 @@ import pytest
 from tests.conftest import ID, NOW, FakeEngine, make_meta, make_track
 from tubetext.core import runner, ytdlp
 from tubetext.core.errors import ErrorKind, FetchError
-from tubetext.core.formatters import playlist_of
+from tubetext.core.formatters import FORMATS, playlist_of
 from tubetext.core.history import History
 from tubetext.core.metadata import read_playlist
 from tubetext.core.models import (
@@ -394,7 +394,7 @@ def test_folder_is_inside_the_chosen_one(tmp_path: Path, title: str) -> None:
     assert folder.resolve().parent == tmp_path.resolve()
 
 
-@pytest.mark.parametrize("file_format", ["md", "txt"])
+@pytest.mark.parametrize("file_format", FORMATS)
 def test_renamed_playlist_keeps_its_folder(tmp_path: Path, file_format: str) -> None:
     old = make_playlist(title="Old name")
     plan = make_plan(old, BatchOptions(tmp_path, file_format), History(tmp_path / "state"))

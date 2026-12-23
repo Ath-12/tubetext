@@ -10,15 +10,21 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from tubetext.core.files import FileSafetyError, find_all_saved, parse_name, sanitize_title
+from tubetext.core.files import (
+    FileSafetyError,
+    find_all_saved,
+    parse_name,
+    read_edge,
+    sanitize_title,
+)
 from tubetext.core.formatters import playlist_of
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, PlaylistPlace, VideoJob
-from tubetext.core.pipeline import HEADER_CHARACTERS, BatchOptions, is_complete
+from tubetext.core.pipeline import BatchOptions, is_complete
 from tubetext.core.text import single_line
 
 MAX_FOLDER_NAME = 60
-_READABLE = {".md", ".txt", ".vtt", ".json"}
+_READABLE = {".md", ".txt", ".srt", ".vtt", ".json"}
 
 
 @dataclass(frozen=True)
@@ -206,8 +212,7 @@ def _playlists_in(folder: Path) -> Counter[str]:
         if parse_name(path.name) is None:
             continue
         try:
-            with path.open(encoding="utf-8-sig") as stream:
-                playlist_id = playlist_of(stream.read(HEADER_CHARACTERS))
+            playlist_id = playlist_of(read_edge(path))
         except (OSError, UnicodeError):
             continue
         if playlist_id is not None:
