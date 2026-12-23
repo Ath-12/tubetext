@@ -380,3 +380,44 @@ def test_english_text_alone_is_never_logged(
     with caplog.at_level("DEBUG", "tubetext"):
         process_video(ID, BatchOptions(tmp_path), services)
     assert words not in caplog.text
+
+
+# ---- S10: AI programs
+
+
+def test_the_mcp_server_is_only_local() -> None:
+    """It talks over standard input and output. Nothing in the source opens a port."""
+    for path in SOURCE.rglob("*.py"):
+        text = path.read_text("utf-8")
+        for word in (
+            "streamable",
+            "sse_app",
+            "uvicorn",
+            "starlette",
+            "socketserver",
+            "http.server",
+        ):
+            assert word not in text, path.name
+    server = (SOURCE / "mcp_server.py").read_text("utf-8")
+    assert re.findall(r"\.run\((.*)\)", server) == ['transport="stdio"']
+
+
+def test_no_tool_can_change_a_limit_or_the_folder() -> None:
+    """The arguments of the tools are few, and none of them is a setting."""
+    tree = ast.parse((SOURCE / "mcp_server.py").read_text("utf-8"))
+    tools = {
+        node.name: {argument.arg for argument in node.args.args}
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+        and any("server.tool" in ast.unparse(decorator) for decorator in node.decorator_list)
+    }
+    assert tools == {
+        "save_videos": {"links", "whole_playlist", "subfolder"},
+        "sync_inbox": set(),
+        "job_status": {"job_id"},
+        "resume_job": {"job_id"},
+        "stop_job": {"job_id"},
+        "list_library": {"about", "page"},
+        "search_library": {"query", "video", "limit"},
+        "read_transcript": {"video", "page", "at_seconds", "language"},
+    }

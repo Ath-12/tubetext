@@ -12,6 +12,7 @@
 - A stop after 3 blocked videos in a row.
 - After YouTube refuses one translation, no more translations are asked for in that run.
 
+- AI programs that use the MCP server get at most 50 videos an hour and 150 a day, 40 playlist look-ups an hour, and nothing for an hour after a block. Everything fetched on this computer counts, also by you, and a restart doesn't reset it. These numbers are our own careful choice, not a rule by YouTube.
 - `tubetext doctor` sends nothing. `tubetext doctor --online` sends one request, and none while something is being fetched.
 
 ## Guidance, not a guarantee

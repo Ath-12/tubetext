@@ -61,8 +61,9 @@ def test_both_engines_fail(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", [ErrorKind.PO_TOKEN, ErrorKind.EMPTY, ErrorKind.UNKNOWN])
 def test_a_refusal_is_not_turned_into_no_captions(tmp_path: Path, kind: ErrorKind) -> None:
     """The first engine saw captions, or a refusal that TubeText can't sort."""
-    engines = (FakeEngine(error=kind), FakeEngine(error=ErrorKind.NO_CAPTIONS))
-    assert process_video(ID, BatchOptions(tmp_path), services(*engines)).error is kind
+    for second in (ErrorKind.NO_CAPTIONS, ErrorKind.UNKNOWN):
+        engines = (FakeEngine(error=kind), FakeEngine(error=second))
+        assert process_video(ID, BatchOptions(tmp_path), services(*engines)).error is kind
     engines = (FakeEngine(error=kind), FakeEngine(error=ErrorKind.BLOCKED))
     assert process_video(ID, BatchOptions(tmp_path), services(*engines)).error is ErrorKind.BLOCKED
 

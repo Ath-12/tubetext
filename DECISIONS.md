@@ -94,6 +94,12 @@
 | D90 | Captions without a single word are a failure of their own kind, tried again as rarely as "no captions" | An empty file looks like a success and would never be fetched again. |
 | D91 | The doctor's one request goes to the page of the first YouTube video, not to captions | It costs YouTube the least and still shows a block, a changed network or no internet. It can't show that captions are refused, and says so. |
 | D92 | After a refusal by engine A that isn't clear, "no captions" from engine B is not believed | yt-dlp also finds no captions when YouTube refuses the video. Believing it would hide a block and give up on a video that has captions. |
+| D93 | The MCP server is an optional extra with a program of its own, `tubetext-mcp` | The MCP library brings about 25 packages that most users don't need. |
+| D94 | The server uses the user's default folder, and tools may only name one folder inside it | An AI that was misled by a video must not write elsewhere. |
+| D95 | Saving returns a job number; jobs run in the server and stop with it | AI programs give up on an answer after about a minute. A background service would be more to install, to trust and to forget about. A job can go on later. |
+| D96 | Programs get 50 videos an hour and 150 a day, over all of TubeText; people are only counted | Nobody knows YouTube's limits. 50 is what one run takes; 150 leaves room for three runs. An AI in a loop would go on without end. |
+| D97 | Answers are plain text in two parts: ours and quotes. No structured output | Models read it equally well, it is shorter, and the border between us and the video stays visible. |
+| D98 | The server makes no attempt to find "bad" text in transcripts | A filter would miss most of it and give a false feeling of safety. Marking and saying so is honest. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

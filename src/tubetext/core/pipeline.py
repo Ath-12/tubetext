@@ -370,7 +370,7 @@ def _fetch_original(
             if _saved_original(saved, track) is None:
                 load = partial(_same, track.fetch())
         except FetchError as error:
-            if refusal is not None and error.kind is ErrorKind.NO_CAPTIONS:
+            if refusal is not None and error.kind in {ErrorKind.NO_CAPTIONS, ErrorKind.UNKNOWN}:
                 raise refusal from error  # it knew more: there are captions, or YouTube said no
             if position == len(engines) or not error.can_fall_back:
                 raise

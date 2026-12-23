@@ -38,8 +38,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = ["mcp>=2.4,<3"]
 dev = [
     "build>=1.2",
+    "mcp>=2.4,<3",
     "mypy>=1.11",
     "pip-audit>=2.7",
     "pytest>=8",
@@ -49,6 +51,7 @@ dev = [
 
 [project.scripts]
 tubetext = "tubetext.cli:main"
+tubetext-mcp = "tubetext.mcp_server:main"
 
 [project.gui-scripts]
 tubetext-gui = "tubetext.cli:window_main"

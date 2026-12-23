@@ -421,6 +421,12 @@ def summary(report: SyncReport) -> str:
     parts = [] if plan.jobs or report.errors else ["Nothing new."]
     if plan.left:
         parts.append(f"{_videos(plan.left)} left. Sync again to go on.")
+    return " ".join(filter(None, (*parts, plan_text(plan))))
+
+
+def plan_text(plan: SyncPlan) -> str:
+    """Say which videos are not asked for now."""
+    parts = []
     if plan.waiting:
         parts.append(f"{_videos(plan.waiting)} not complete yet, tried again later.")
     if plan.given_up:

@@ -1,0 +1,551 @@
+"""Fetching for programs that can't wait: a job runs in a thread and is remembered on disk.
+
+A program that uses TubeText, such as an AI agent, gets the number of a job at once and asks
+later how far it is. The limits are here and in the ledger, and nobody who starts a job can
+change them. A job that was cut off can go on: what is saved is not fetched again.
+"""
+
+import contextlib
+import json
+import logging
+import re
+import secrets
+import threading
+from collections.abc import Callable, Collection, Iterable
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from tubetext.core.config import read_patiently, write_json
+from tubetext.core.errors import ErrorKind, FetchError, explain
+from tubetext.core.files import FileSafetyError, check_below, ensure_folder, sanitize_title
+from tubetext.core.history import History
+from tubetext.core.inbox import Inbox, InboxError, plan_text, sync
+from tubetext.core.ledger import Ledger
+from tubetext.core.locks import file_lock
+from tubetext.core.models import (
+    BatchResult,
+    BatchStopped,
+    Event,
+    Result,
+    Status,
+    VideoFinished,
+    VideoJob,
+)
+from tubetext.core.pipeline import BatchOptions, Services, is_complete
+from tubetext.core.playlists import MAX_FOLDER_NAME, first_jobs, plan_run
+from tubetext.core.reader import find_videos
+from tubetext.core.runner import BusyError, fetch_lock, list_playlists, run_batch
+from tubetext.core.urls import parse_links
+
+_log = logging.getLogger("tubetext.jobs")
+FOLDER = "jobs"
+MOST_KEPT = 50
+MOST_LINKS = 50
+MOST_PLAYLISTS = 5
+LONGEST_REQUEST = 20_000  # characters
+SAVE, SYNC = "save", "sync"
+RUNNING, DONE, PAUSED, FAILED, INTERRUPTED = "running", "done", "paused", "failed", "interrupted"
+CLOSE_SECONDS = 90.0
+_JOB_ID = re.compile(r"[0-9a-f]{8}")
+# Asking again on the same day would give the same answer.
+_NOT_TODAY = {
+    ErrorKind.NO_CAPTIONS.value,
+    ErrorKind.NO_WORDS.value,
+    ErrorKind.PRIVATE.value,
+    ErrorKind.UNAVAILABLE.value,
+    ErrorKind.AGE_RESTRICTED.value,
+    ErrorKind.MEMBERS_ONLY.value,
+}
+_A_DAY = timedelta(hours=20)
+
+
+class JobError(Exception):
+    """A job can't be started or found. The message is safe to show, and says what to do."""
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What happened to one video. ``files`` are relative to the library folder."""
+
+    video_id: str
+    status: str
+    message: str = ""
+    files: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Job:
+    """One request and how far it is. Times are in UTC, as ISO text."""
+
+    job_id: str
+    kind: str
+    created: str
+    status: str = RUNNING
+    video_ids: tuple[str, ...] = ()
+    playlist_ids: tuple[str, ...] = ()
+    subfolder: str = ""
+    total: int = 0
+    left: int = 0  # not in ``total``: for a later run
+    outcomes: tuple[Outcome, ...] = ()
+    messages: tuple[str, ...] = ()
+    quoted: tuple[str, ...] = ()  # messages with a title in them: not our own words
+    again: str = ""  # when it makes sense to go on
+    updated: str = ""
+
+
+@dataclass(frozen=True)
+class Setup:
+    """How to fetch: the user's own choices, read again for every job."""
+
+    options: BatchOptions
+    make_services: Callable[[], Services]
+    limit: int
+
+
+class Jobs:
+    """The jobs of this computer. One can run at a time, here or in any other TubeText."""
+
+    def __init__(self, state: Path, setup: Callable[[], Setup]) -> None:
+        """Keep the jobs in ``state``."""
+        self._state = state
+        self._folder = state / FOLDER
+        self._setup = setup
+        self._mutex = threading.Lock()
+        self._stop = threading.Event()
+        self._worker: threading.Thread | None = None
+        self._current: Job | None = None
+        self._closing = False
+
+    # ---- starting
+
+    def save(self, links: str, *, whole_playlists: bool = False, subfolder: str = "") -> Job:
+        """Start saving videos and playlists."""
+        if len(links) > LONGEST_REQUEST:
+            raise JobError(f"That is too much at once. Give at most {MOST_LINKS} links.")
+        parsed = parse_links(links, whole_playlists)
+        if not parsed.video_ids and not parsed.playlist_ids:
+            raise JobError(" ".join(parsed.errors[:3]) or "Give at least one YouTube link.")
+        if len(parsed.video_ids) > MOST_LINKS or len(parsed.playlist_ids) > MOST_PLAYLISTS:
+            raise JobError(
+                f"One job takes at most {MOST_LINKS} videos and {MOST_PLAYLISTS} playlists. "
+                "Start with a part of them."
+            )
+        messages = list(parsed.errors[:5])
+        if parsed.offered:
+            messages.append(
+                "A link to a video is also part of a playlist. Only the video is saved. For all "
+                "of it use whole_playlist."
+            )
+        job = self._new(SAVE, messages)
+        job = replace(
+            job,
+            video_ids=parsed.video_ids,
+            playlist_ids=parsed.playlist_ids,
+            subfolder=subfolder.strip(),
+        )
+        return self._start(job)
+
+    def sync(self) -> Job:
+        """Start getting what is new in the user's inbox."""
+        return self._start(self._new(SYNC, []))
+
+    def resume(self, job_id: str) -> Job:
+        """Go on with a job that is not finished."""
+        job = self.get(job_id)
+        if job.status == RUNNING:
+            raise JobError(f"Job {job_id} is running already.")
+        if job.status == DONE:
+            raise JobError(f"Job {job_id} is finished. There is nothing left to do.")
+        finished = tuple(o for o in job.outcomes if o.status != Status.FAILED.value)
+        return self._start(
+            replace(
+                job, status=RUNNING, outcomes=finished, messages=(), quoted=(), again="", left=0
+            )
+        )
+
+    def _new(self, kind: str, messages: Iterable[str]) -> Job:
+        return Job(secrets.token_hex(4), kind, _now(), messages=tuple(messages))
+
+    def _start(self, job: Job) -> Job:
+        with self._mutex:
+            if self._closing:
+                raise JobError("TubeText is closing.")
+            current, worker = self._current, self._worker
+            if current is not None and worker is not None and worker.is_alive():
+                if current.status != RUNNING:
+                    worker.join(CLOSE_SECONDS)  # it is only tidying up
+                if worker.is_alive():
+                    raise JobError(
+                        f"Job {current.job_id} is still running, and only one can run at a time. "
+                        "Look at its progress, and start the next one when it is done."
+                    )
+            setup = self._setup()
+            if job.kind == SAVE:
+                folder = _subfolder(setup.options.folder, job.subfolder)
+                setup = replace(setup, options=replace(setup.options, folder=folder))
+                job, missing = _without_saved(job, setup.options, self._setup().options.folder)
+                if not missing and not job.playlist_ids:
+                    job = replace(job, status=DONE)
+                    self._write(job, must=True)
+                    return job
+            self._check_limits(job)
+            self._write(job, must=True)
+            self._stop.clear()
+            self._current = job
+            self._worker = threading.Thread(
+                target=self._work, args=(job, setup), name=f"tubetext-job-{job.job_id}", daemon=True
+            )
+            self._worker.start()
+        return job
+
+    def _check_limits(self, job: Job) -> None:
+        try:
+            with fetch_lock(self._state):
+                ledger = Ledger(self._state)
+        except BusyError as error:
+            raise JobError(f"{error} Nothing was started.") from error
+        if until := ledger.blocked_until():
+            raise JobError(
+                "YouTube blocked this internet connection a short while ago. Stop asking, tell "
+                f"the user, and try again {when(until)}. Asking earlier makes the block longer."
+            )
+        lists = len(job.playlist_ids)
+        if job.kind == SYNC:
+            lists = len(Inbox(self._state).playlists)
+            if not lists:
+                raise JobError(
+                    "The inbox is empty. The user can add playlists in the TubeText window or "
+                    "with: tubetext inbox add URL"
+                )
+        if not ledger.videos_left():
+            raise JobError(_limit_reached(ledger.videos_at(10)))
+        if lists > ledger.playlists_left():
+            raise JobError(_limit_reached(ledger.playlists_at(lists)))
+
+    # ---- working, in the thread
+
+    def _work(self, job: Job, setup: Setup) -> None:
+        # Another program that asks how the job is takes the lock for a moment.
+        with file_lock(self._lock(job.job_id), 2.0) as free:
+            if not free:  # another program went on with the same job in this moment
+                self._current = None
+                return
+            try:
+                services = setup.make_services()
+                try:
+                    run = self._run_sync if job.kind == SYNC else self._run_save
+                    run(setup, services)
+                finally:
+                    services.close()
+            except (BusyError, FileSafetyError, InboxError, JobError) as error:
+                self._end(PAUSED, str(error))
+            except Exception:
+                _log.exception("a job crashed")
+                self._end(FAILED, FetchError(ErrorKind.UNKNOWN).message)
+
+    def _run_save(self, setup: Setup, services: Services) -> None:
+        job, options = self._job(), setup.options
+        playlists, errors = list_playlists(
+            job.playlist_ids, services, options.delay_seconds, self._state, self._stop
+        )
+        self._update(messages=(*job.messages, *map(str, errors)))
+        if self._stop.is_set():
+            self._end(PAUSED, *self._why_stopped())
+            return
+        finished = {outcome.video_id for outcome in job.outcomes}
+        singles = [video_id for video_id in job.video_ids if video_id not in finished]
+        history = History(self._state)
+        links, plans = plan_run(playlists, singles, options, history)
+        everything, _none = first_jobs(links, plans, limit=1_000_000)
+        root = self._setup().options.folder
+        saved = _saved_videos(root, options)
+        jobs = [one for one in everything if one.video_id not in saved | finished]
+        if (there := sum(one.video_id in saved for one in everything if one.playlist)) > 0:
+            text = f"{there} of the playlist videos are saved already."
+            self._update(messages=(*self._job().messages, text))
+        known = [
+            outcome
+            for one in jobs
+            if (outcome := _known_failure(one.video_id, history)) is not None
+        ]
+        skip = {outcome.video_id for outcome in known}
+        jobs = [one for one in jobs if one.video_id not in skip]
+        self._update(outcomes=(*self._job().outcomes, *known))
+        if not jobs:
+            failed = bool(errors) and not playlists and not job.outcomes and not known
+            self._end(FAILED if failed else DONE)
+            return
+        self._run_jobs(jobs, setup, services, pause_first=bool(job.playlist_ids))
+
+    def _run_jobs(
+        self, jobs: list[VideoJob], setup: Setup, services: Services, *, pause_first: bool
+    ) -> None:
+        ledger = Ledger(self._state)
+        chosen = jobs[: min(setup.limit, ledger.videos_left())]
+        left = len(jobs) - len(chosen)
+        self._update(total=len(self._job().outcomes) + len(chosen), left=left)
+        if not chosen:
+            self._pause_for_limit()
+            return
+        batch = run_batch(
+            chosen,
+            setup.options,
+            services,
+            self._on_event,
+            self._state,
+            self._stop,
+            pause_first=pause_first,
+        )
+        self._finish(batch, left)
+
+    def _run_sync(self, setup: Setup, services: Services) -> None:
+        limit = min(setup.limit, Ledger(self._state).videos_left())
+        report = sync(
+            Inbox(self._state),
+            setup.options,
+            services,
+            self._on_event,
+            self._state,
+            limit,
+            stop=self._stop,
+            on_plan=lambda plan: self._update(
+                total=len(self._job().outcomes) + len(plan.jobs), left=plan.left
+            ),
+        )
+        self._update(quoted=report.errors)
+        if report.plan is None:
+            self._end(PAUSED, *self._why_stopped())
+            return
+        if text := plan_text(report.plan):
+            self._update(messages=(*self._job().messages, text))
+        self._finish(report.batch, report.plan.left)
+
+    def _on_event(self, event: Event) -> None:
+        if isinstance(event, VideoFinished):
+            outcomes = (*self._job().outcomes, _outcome(event.result, self._setup))
+            self._update(outcomes=outcomes)
+        elif isinstance(event, BatchStopped) and not self._stop.is_set():
+            self._update(messages=(*self._job().messages, event.message))
+
+    def _finish(self, batch: BatchResult, left: int) -> None:
+        if self._stop.is_set() and batch.not_processed:
+            self._end(PAUSED, *self._why_stopped())
+        elif left or batch.not_processed:
+            self._pause_for_limit()
+        else:
+            self._end(DONE)
+
+    def _pause_for_limit(self) -> None:
+        """Say when the rest may be fetched."""
+        ledger, job = Ledger(self._state), self._job()
+        rest = job.left + job.total - len(job.outcomes)
+        until = ledger.blocked_until() or ledger.videos_at(min(rest, 50))
+        self._update(again=until.isoformat(timespec="seconds"))
+        self._end(PAUSED)
+
+    def _why_stopped(self) -> tuple[str, ...]:
+        if not self._stop.is_set():
+            return ()
+        return ("TubeText was closed." if self._closing else "It was stopped.",)
+
+    def _job(self) -> Job:
+        if self._current is None:
+            raise RuntimeError("no job is running")
+        return self._current
+
+    def _update(self, **changes: object) -> None:
+        self._current = replace(self._job(), **changes)  # type: ignore[arg-type]
+        self._write(self._current)
+
+    def _end(self, status: str, *messages: str) -> None:
+        self._update(status=status, messages=(*self._job().messages, *messages))
+        _log.info("job %s: %s", self._job().job_id, status)
+
+    # ---- asking and stopping
+
+    def get(self, job_id: str) -> Job:
+        """Return a job. One that says it runs, but doesn't, was interrupted."""
+        if not _JOB_ID.fullmatch(job_id):
+            raise JobError("A job number has 8 signs, for example 1a2b3c4d.")
+        current = self._current
+        if current is not None and current.job_id == job_id:
+            return current  # the file can be a little older
+        job = _read(self._folder / f"{job_id}.json")
+        if job is None or job.job_id != job_id:
+            raise JobError(f"There is no job {job_id}.")
+        if job.status == RUNNING and not self._runs(job_id):
+            again = _read(self._folder / f"{job_id}.json")  # it may have ended just now
+            job = again or job
+            if job.status == RUNNING:
+                return replace(job, status=INTERRUPTED)
+        return job
+
+    def recent(self, count: int = 5) -> list[Job]:
+        """Return the newest jobs, the latest first."""
+        found = []
+        for path in self._files()[:count]:
+            with contextlib.suppress(JobError):
+                found.append(self.get(path.stem))
+        return found
+
+    def stop(self, job_id: str) -> Job:
+        """Stop a job of this program after the video it is working on."""
+        job = self.get(job_id)
+        with self._mutex:
+            is_mine = self._current is not None and self._current.job_id == job_id
+            if job.status != RUNNING:
+                raise JobError(f"Job {job_id} is not running.")
+            if not is_mine:
+                raise JobError(f"Job {job_id} runs in another program and can't be stopped here.")
+            self._stop.set()
+        return job
+
+    def close(self, seconds: float = CLOSE_SECONDS) -> None:
+        """Stop the running job and wait until the current video is finished."""
+        with self._mutex:
+            self._closing = True
+            self._stop.set()
+            worker = self._worker
+        if worker is not None:
+            worker.join(seconds)
+
+    def _runs(self, job_id: str) -> bool:
+        lock = self._lock(job_id)
+        if not lock.exists():
+            return False
+        with file_lock(lock) as free:
+            return not free
+
+    # ---- the files
+
+    def _lock(self, job_id: str) -> Path:
+        return self._folder / f"{job_id}.lock"
+
+    def _files(self) -> list[Path]:
+        try:
+            paths = [p for p in self._folder.glob("*.json") if _JOB_ID.fullmatch(p.stem)]
+            return sorted(paths, key=lambda path: path.stat().st_mtime, reverse=True)
+        except OSError:
+            return []
+
+    def _write(self, job: Job, *, must: bool = False) -> None:
+        is_new = must and not (self._folder / f"{job.job_id}.json").exists()
+        job = replace(job, updated=_now())
+        saved = write_json(self._folder / f"{job.job_id}.json", {"version": 1, **asdict(job)})
+        if must and not saved:
+            raise JobError(f"TubeText can't save anything in its own folder: {self._folder}")
+        if is_new:
+            for old in self._files()[MOST_KEPT:]:
+                with contextlib.suppress(OSError):
+                    old.with_suffix(".lock").unlink(missing_ok=True)  # refused while it runs
+                    old.unlink()
+
+
+def when(time: datetime) -> str:
+    """Say when, for a person and for a program that has no clock."""
+    minutes = max(1, round((time - datetime.now(UTC)).total_seconds() / 60))
+    much = f"{minutes} minutes" if minutes < 100 else f"{round(minutes / 60)} hours"
+    return f"in about {'1 minute' if minutes == 1 else much} (at {time.astimezone():%H:%M})"
+
+
+def _limit_reached(until: datetime) -> str:
+    return (
+        "The limit for programs is reached: at most 50 videos an hour and 150 a day, so that "
+        "YouTube doesn't block the user. It can't be changed. Stop asking, tell the user, and "
+        f"try again {when(until)}."
+    )
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _subfolder(root: Path, name: str) -> Path:
+    """Return a folder directly inside the library. Anything but a plain name is refused."""
+    if not name:
+        return ensure_folder(root)
+    plain = sanitize_title(name, "x", MAX_FOLDER_NAME)
+    if plain != name or name.startswith((".", "_")):
+        raise JobError(
+            "The subfolder must be one plain folder name of at most "
+            f'{MAX_FOLDER_NAME} letters, without \\ / : * ? " < > | and not beginning with . or _'
+        )
+    folder = root / name
+    check_below(folder, root)
+    return folder
+
+
+def _saved_videos(root: Path, options: BatchOptions) -> set[str]:
+    """Return the videos that are complete anywhere in the library, under any name."""
+    return {
+        video_id
+        for video_id, files in find_videos(root).items()
+        if is_complete(files, options.save_english)
+    }
+
+
+def _without_saved(job: Job, options: BatchOptions, root: Path) -> tuple[Job, Collection[str]]:
+    """Note the single videos that are saved already. Returns the job and the missing ones."""
+    files = find_videos(root)
+    noted = {outcome.video_id for outcome in job.outcomes}
+    saved = [
+        Outcome(video_id, Status.SKIPPED.value, "", _relative(files[video_id].values(), root))
+        for video_id in job.video_ids
+        if video_id not in noted
+        and video_id in files
+        and is_complete(files[video_id], options.save_english)
+    ]
+    outcomes = (*job.outcomes, *saved)
+    known = {outcome.video_id for outcome in outcomes}
+    missing = [video_id for video_id in job.video_ids if video_id not in known]
+    return replace(job, outcomes=outcomes, total=len(outcomes) + len(missing)), missing
+
+
+def _known_failure(video_id: str, history: History) -> Outcome | None:
+    """Return why it makes no sense to ask for a video again today."""
+    failure = history.failure(video_id)
+    if failure is None or failure.kind not in _NOT_TODAY:
+        return None
+    try:
+        ago = datetime.now(UTC) - datetime.fromisoformat(failure.last)
+    except (ValueError, TypeError):
+        return None
+    if not timedelta(0) <= ago < _A_DAY:
+        return None
+    message = f"{explain(failure.kind)} That was the answer today, so it was not asked again."
+    return Outcome(video_id, Status.FAILED.value, message)
+
+
+def _outcome(result: Result, setup: Callable[[], Setup]) -> Outcome:
+    files = _relative(result.files, setup().options.folder)
+    return Outcome(result.video_id, result.status.value, result.message, files)
+
+
+def _relative(files: Iterable[Path], root: Path) -> tuple[str, ...]:
+    root = root.resolve()
+    names = []
+    for file in files:
+        try:
+            names.append(file.resolve().relative_to(root).as_posix())
+        except (OSError, ValueError):
+            names.append(file.name)
+    return tuple(names)
+
+
+def _read(path: Path) -> Job | None:
+    try:
+        data = json.loads(read_patiently(path))
+        known = {key: data[key] for key in Job.__dataclass_fields__ if key in data}
+        for key in ("video_ids", "playlist_ids", "messages", "quoted"):
+            known[key] = tuple(map(str, known.get(key, ())))
+        known["outcomes"] = tuple(
+            Outcome(str(o["video_id"]), str(o["status"]), str(o["message"]), tuple(o["files"]))
+            for o in known.get("outcomes", ())
+        )
+        return Job(**known)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        _log.warning("a job can't be read", exc_info=True)
+        return None

@@ -29,6 +29,7 @@ class CheckWindow:
         self._checks: list[Check] = []
         self._asked = False
         self._closing = False
+        self._next: tuple[Settings, Path] | None = None
         self.window = tk.Toplevel(parent)
         self.background = Background(self.window)
         self.message = tk.StringVar(master=self.window)
@@ -106,8 +107,9 @@ class CheckWindow:
     def again(self, settings: Settings, chosen: Path) -> None:
         """Check everything anew, because something may have changed since."""
         if self.background.running:
+            self._next = (settings, chosen)  # after the one that runs now
             return
-        self._checks, self._asked = [], False
+        self._next, self._checks, self._asked = None, [], False
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         self.text.configure(state="disabled")
@@ -159,6 +161,9 @@ class CheckWindow:
     def _finish(self, outcome: Outcome) -> None:
         if self._closing:
             self.window.destroy()
+            return
+        if self._next is not None:
+            self.again(*self._next)
             return
         for button in (self.ask_button, self.copy_button):
             button.state(["!disabled"])

@@ -19,7 +19,7 @@ from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import check_window, gui, inbox_page, library_page, look, services
 from tubetext.background import CRASH_MESSAGE
 from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings
-from tubetext.core.doctor import Check, State
+from tubetext.core.doctor import Check, Place, State
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError
 from tubetext.core.history import History
@@ -1137,7 +1137,10 @@ def test_check_window(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None
 def test_check_window_closed_too_early(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
     app, go = library_app, threading.Event()
 
-    def slow(_place: object) -> Iterator[Check]:
+    seen: list[Place] = []
+
+    def slow(place: Place) -> Iterator[Check]:
+        seen.append(place)
         go.wait(5)
         yield Check("One", State.OK, "Fine.")
 
@@ -1147,9 +1150,17 @@ def test_check_window_closed_too_early(library_app: App, monkeypatch: pytest.Mon
     assert window is not None
     window.close()
     assert window.window.state() == "withdrawn"
+    app.folder.set("Q:\\another")
     app.check()  # changed their mind
     assert app.checks is window
     assert not window._closing
+    go.set()
+    wait_until(app, lambda: not window.background.running)
+    assert len(seen) == 2  # the folder was changed, so everything is checked again
+    assert seen[-1].chosen == Path("Q:\\another")
+    assert window.text.get("1.0", "end").count("Fine.") == 1
+    go.clear()
+    app.check()
     window.close()
     go.set()
     wait_until(app, lambda: not window.background.running)

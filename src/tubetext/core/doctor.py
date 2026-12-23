@@ -3,9 +3,9 @@
 Nothing is sent over the network, except one single request if the user asks for it.
 """
 
+import contextlib
 import importlib.metadata
 import logging
-import os
 import platform
 import re
 import secrets
@@ -42,6 +42,8 @@ _OTHER_KINDS = {
 }
 # What YouTube's page says about whether the video can be played.
 _PLAYABLE = re.compile(r'"playabilityStatus":\{.{0,500}')
+MCP_PART = "MCP server for AI programs"
+OPTIONAL = {MCP_PART: "mcp"}  # a part of TubeText and the package it needs
 _LOG_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\d\d,\d+ (?:ERROR|CRITICAL) .*")
 
 
@@ -83,6 +85,7 @@ def examine(place: Place, now: datetime | None = None) -> Iterator[Check]:
     chosen = place.chosen
     checks: tuple[tuple[str, Callable[[], Check]], ...] = (
         ("Versions", lambda: _versions(now.date())),
+        ("Optional parts", _optional_parts),
         ("Settings", lambda: _settings(place)),
         ("Your folder", lambda: _folder("Your folder", place.folder)),
         *(
@@ -173,6 +176,22 @@ def _versions(today: date) -> Check:
     return Check("Versions", State.OK, text)
 
 
+def _optional_parts() -> Check:
+    name = "Optional parts"
+    there = {part: _version(package) for part, package in OPTIONAL.items()}
+    text = ", ".join(f"{part}: {version or 'not installed'}" for part, version in there.items())
+    if version := there[MCP_PART]:
+        major = version.split(".")[0]
+        if major != "2":
+            return Check(
+                name,
+                State.PROBLEM,
+                f"{text}. TubeText needs version 2 of the mcp library.",
+                'Install it again: pipx install --force "tubetext[mcp]"',
+            )
+    return Check(name, State.OK, text)
+
+
 def _version(name: str) -> str | None:
     try:
         return importlib.metadata.version(name)
@@ -223,9 +242,7 @@ def _folder(name: str, folder: Path) -> Check:
         return Check(
             name, State.PROBLEM, f"{plain(place)} is not a folder.", "Choose another folder."
         )
-    # Windows lets only administrators put files directly on C:, but everybody make folders there.
-    system_drive = Path(f"{os.environ.get('SYSTEMDRIVE', 'C:')}\\")
-    if not (place != folder and place == system_drive) and (problem := _cannot_write(place)):
+    if problem := _cannot_write(place, in_new_folder=place != folder):
         return Check(
             name,
             State.PROBLEM,
@@ -248,30 +265,39 @@ def _own_folder(state: Path) -> Check:
         return Check(
             name,
             State.PROBLEM,
-            f"{problem} So settings and the inbox are lost.",
+            f"{problem.rstrip('.')}. So settings and the inbox are lost.",
             "Check the permissions of this folder.",
         )
     return Check(name, State.OK, f"Settings, inbox and search index are in {plain(state)}")
 
 
-def _cannot_write(folder: Path) -> str:
+def _cannot_write(folder: Path, *, in_new_folder: bool = False) -> str:
     """Make an empty file with a name of its own, and remove it. Returns what went wrong.
 
+    ``in_new_folder`` first makes a folder for it: on C:, Windows allows folders but no files.
     Python's ``tempfile`` tries again nearly forever if Windows denies access to a folder.
     """
-    file = folder / f".tubetext-{secrets.token_hex(8)}.tmp"
+    own = folder / f".tubetext-{secrets.token_hex(8)}.tmp"
+    file = own / "empty.tmp" if in_new_folder else own
     try:
+        if in_new_folder:
+            own.mkdir()
         file.open("xb").close()
     except OSError:
         _log.warning("no file can be made", exc_info=True)
+        if in_new_folder and own.is_dir():
+            with contextlib.suppress(OSError):
+                own.rmdir()
         return f"No files can be saved in {plain(folder)}."
     try:
         patiently(file.unlink)  # a virus scanner may look at it for a moment
+        if in_new_folder:
+            patiently(own.rmdir)
     except OSError:
-        _log.warning("the empty test file can't be removed", exc_info=True)
+        _log.warning("what was made for the test can't be removed", exc_info=True)
         return (
             f"Files can be made in {plain(folder)}, but not renamed or deleted, and saving needs "
-            f"that. An empty file was left there: {file.name}"
+            f"that. This was left there: {own.name}"
         )
     return ""
 

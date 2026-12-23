@@ -55,7 +55,7 @@ Enforce it this way:
 - No proxy-rotation features, no captcha bypass, no PO-token generation code of our own. If yt-dlp handles PO tokens internally, fine; we don't add our own workaround.
 
 ### S7. Dependencies (supply chain)
-- Only the dependencies listed in CLAUDE.md (incl. `sv-ttk`: theme files only, no network, no dependencies of its own). Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
+- Only the dependencies listed in CLAUDE.md (incl. `sv-ttk`: theme files only, no network, no dependencies of its own), and these optional extras, which a normal install doesn't bring: `mcp` (the official MCP library, `>=2.4,<3`). Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
 - Install only from PyPI. No `git+` URLs, no copied (vendored) third-party code.
 - Run `pip-audit` in CI. Fail CI on known vulnerabilities.
 - Enable Dependabot for pip and GitHub Actions (weekly).
@@ -71,6 +71,14 @@ Enforce it this way:
 ### S9. Legal hygiene
 - README states: unofficial tool, not affiliated with YouTube/Google; for personal reference and research; respect creators' rights and YouTube's Terms of Service; do not redistribute transcripts you don't have rights to.
 - Credit `youtube-transcript-api` (MIT) and `yt-dlp` (Unlicense) in README.
+
+### S10. AI programs (MCP server)
+- Local only: stdio, no port, no sign-in, no remote mode.
+- The AI is not trusted more than the videos it reads. Tools can't choose a folder outside the library, delete or change files, read anything but saved transcripts of the library, change settings or the inbox, or change a limit.
+- The limits for requests (SPEC §10.2) are kept on disk and hold across restarts and front-ends.
+- Everything from YouTube is returned as marked quotes, apart from our own messages, and can't close its own quote. The documentation says that this lowers the risk of prompt injection and doesn't remove it.
+- Answers contain no folder outside the library and no details of crashes.
+- Job files hold video IDs, playlist IDs and file names, no transcript text.
 
 ## Part B — Rules for Claude Code while building (auto mode)
 

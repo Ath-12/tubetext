@@ -66,6 +66,7 @@ tubetext pack PATH ... [options]     put saved transcripts into one file for an 
 tubetext search WORDS ... [options]  find words in everything that was saved (§7.9)
 tubetext doctor [--online]          say what is wrong and what to do about it (§10.1)
   --version
+tubetext-mcp                        MCP server for AI programs, started by them (§10.2, optional extra)
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
 
@@ -306,9 +307,22 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 ### 10.1 Doctor
 `tubetext doctor` and the **Check** button say what is wrong and what to do next: versions of TubeText, Python and the two YouTube libraries (yt-dlp older than 60 days is worth a note), settings, the user's folder (is there, can be written to, has 100 MB free), TubeText's own folder, the search index, whether a fetch is running, the failures of videos and playlists in the last 7 days by cause, and unexpected errors in the log.
 - **Nothing is sent** by itself. `--online` or **Ask YouTube once** sends exactly one request, for the page of one fixed public video, without following a redirect, and never while something is being fetched.
-- It repairs and changes nothing. It makes one empty file in every folder it tests (yours, another one chosen on the Save page, its own) to see whether saving works, and removes it at once.
+- It repairs and changes nothing. It makes one empty file in every folder it tests (yours, another one chosen on the Save page, its own) to see whether saving works, and removes it at once. For a folder that doesn't exist yet it makes an empty folder with that file in the nearest one that does.
 - **The report can be copied and shared:** no names or IDs of videos or playlists, and `~` for the user's own Windows folder. Other folder names are shown as they are.
 - Exit codes: 0 no problem, 1 a problem was found.
+
+### 10.2 MCP server for AI programs
+`tubetext-mcp` (optional extra `tubetext[mcp]`) is a local MCP server over stdio, for AI programs on the same computer. Setup: `docs/MCP.md`.
+- **Tools:** `save_videos`, `sync_inbox`, `job_status`, `resume_job`, `stop_job`, `list_library`, `search_library`, `read_transcript`. The reading ones are marked as read-only. No tool deletes, changes a file, or changes settings or the inbox.
+- **Folder:** always the user's default folder. `save_videos` may name one new or existing folder directly inside it: a plain name, checked, not beginning with `.` or `_`.
+- **Jobs:** saving and syncing answer at once with a job number and run in a thread of the server. A job is one JSON file in `jobs` next to the settings, written after every video. A job that was cut off is recognised by its lock and can go on; saved videos (anywhere in the library) are not fetched again. The latest 50 jobs are kept. When the AI program closes, the server finishes the current video if it gets the time.
+- **Limits** (`requests.json` next to the settings, for everything fetched on this computer): 50 videos in any hour, 150 in any day, 40 playlist look-ups in any hour, nothing for an hour after a block, one job at a time and never next to another fetch. A job takes at most 50 videos and 5 playlists; what doesn't fit is left for later and the answer says when. Tools have no argument for any of this. People are counted but not limited.
+- **The same answer isn't asked for twice:** a video that has no captions or no words, is private, removed, members-only or age-restricted is not tried again by a job for 20 hours.
+- **Short answers:** 20 videos per page of the list, at most 20 passages of 500 characters, transcripts in pages of about 6,000 characters, which begin with a chapter where that wastes little room. The first page lists the chapters.
+- **Quotes:** what comes from YouTube (titles, names, transcripts, file names) is a part of the answer of its own, between `<transcript>` tags that the text can't close. TubeText's own messages contain none of it, and no folder outside the library.
+- **Prompts:** quiz me on a video, where do these videos disagree, claims with timestamps, website FAQ. They are texts for the user's AI; TubeText calls no AI.
+- Settings are read again for every question. Damaged settings are an error, not a reason to use another folder.
+- Only protocol messages go to standard output. Our log gets no transcript text and no questions.
 
 ## 11. Project layout
 ```

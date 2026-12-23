@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import requests
@@ -35,12 +36,27 @@ def look(place: Place) -> dict[str, Check]:
 
 
 def test_all_is_well(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(doctor.importlib.metadata, "version", lambda _name: "2026.12.1")
+    monkeypatch.setattr(
+        doctor.importlib.metadata, "version", lambda name: "2.4.1" if name == "mcp" else "2026.12.1"
+    )
     checks = look(place)
     assert {check.state for check in checks.values()} == {State.OK}
     assert "yt-dlp 2026.12.1" in checks["Versions"].text
     assert list(place.folder.iterdir()) == []  # the test file is gone again
     assert "PROBLEM" not in report(checks.values())
+
+
+@pytest.mark.parametrize(
+    ("version", "state", "text"),
+    [(None, State.OK, "not installed"), ("2.9", State.OK, "2.9"), ("1.27.0", State.PROBLEM, "2")],
+)
+def test_the_optional_mcp_server(
+    place: Place, monkeypatch: pytest.MonkeyPatch, version: str | None, state: State, text: str
+) -> None:
+    monkeypatch.setattr(doctor, "_version", lambda name: version if name == "mcp" else "1.0")
+    check = look(place)["Optional parts"]
+    assert check.state is state
+    assert text in check.text
 
 
 def test_a_first_start_makes_no_folders(tmp_path: Path) -> None:
@@ -213,7 +229,7 @@ def test_a_new_folder_that_cannot_be_made(place: Place, monkeypatch: pytest.Monk
     assert look(new)["Your folder"].state is State.OK
     monkeypatch.setattr(doctor.shutil, "disk_usage", lambda _path: SimpleNamespace(free=5_000_000))
     assert "only 5 MB" in look(new)["Your folder"].text
-    monkeypatch.setattr(doctor, "_cannot_write", lambda _folder: "No files.")
+    monkeypatch.setattr(doctor, "_cannot_write", lambda _folder, **_more: "No files.")
     assert look(new)["Your folder"].text == "No files."
     assert not (place.folder / "a").exists()
 
@@ -253,16 +269,39 @@ def test_files_that_cannot_be_removed(place: Place, monkeypatch: pytest.MonkeyPa
     assert left.name in check.text
 
 
-@pytest.mark.parametrize("system", [True, False])
-def test_a_new_folder_directly_on_a_drive(
-    place: Place, monkeypatch: pytest.MonkeyPatch, system: bool
+def test_a_place_that_allows_only_new_folders(
+    place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = Path(place.folder.anchor)
-    monkeypatch.setenv("SYSTEMDRIVE", root.drive if system else "Q:")
-    monkeypatch.setattr(doctor, "_cannot_write", lambda folder: "no" if folder == root else "")
-    monkeypatch.setattr(doctor.shutil, "disk_usage", lambda _path: SimpleNamespace(free=10**9))
-    check = look(replace(place, folder=root / "tubetext-is-not-there"))["Your folder"]
-    assert check.state is (State.OK if system else State.PROBLEM)
+    """As directly on C:, for a user who is no administrator."""
+    real = Path.open
+
+    def no_files_there(path: Path, *arguments: Any, **more: Any) -> Any:
+        if path.parent == place.folder:
+            raise PermissionError
+        return real(path, *arguments, **more)
+
+    monkeypatch.setattr(Path, "open", no_files_there)
+    assert look(place)["Your folder"].state is State.PROBLEM
+    assert look(replace(place, folder=place.folder / "new"))["Your folder"].state is State.OK
+    assert list(place.folder.iterdir()) == []
+
+
+def test_a_new_folder_without_any_rights(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = Path.open
+
+    def denied(path: Path, *arguments: Any, **more: Any) -> Any:
+        if path.is_relative_to(place.folder):
+            raise PermissionError
+        return real(path, *arguments, **more)
+
+    new = replace(place, folder=place.folder / "new")
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", denied)
+        assert "No files can be saved" in look(new)["Your folder"].text
+    assert list(place.folder.iterdir()) == []
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "mkdir", denied)
+        assert "No files can be saved" in look(new)["Your folder"].text
 
 
 def test_the_check_leaves_no_lock_file(place: Place) -> None:

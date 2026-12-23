@@ -13,6 +13,7 @@ from pathlib import Path
 
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.history import History
+from tubetext.core.ledger import Ledger
 from tubetext.core.locks import file_lock
 from tubetext.core.models import (
     BatchResult,
@@ -91,7 +92,7 @@ def list_playlists(
         )
         errors.append(ListingError("", ErrorKind.UNKNOWN, message))
     with fetch_lock(state):
-        history = History(state)
+        history, ledger = History(state), Ledger(state)
         for number, playlist_id in enumerate(playlist_ids[:MAX_PLAYLISTS]):
             if number:
                 services.wait(stop, pause_seconds(delay_seconds))
@@ -100,10 +101,12 @@ def list_playlists(
             try:
                 playlists.append(services.playlist(playlist_id))
                 history.record_playlist(playlist_id, None)
+                ledger.add_playlist()
             except FetchError as error:
                 _log.warning("%s: %s", playlist_id, error, exc_info=True)
                 errors.append(ListingError(playlist_id, error.kind, error.message))
                 history.record_playlist(playlist_id, error.kind)
+                ledger.add_playlist(blocked=error.kind is ErrorKind.BLOCKED)
                 if error.kind is ErrorKind.BLOCKED:
                     break
     return playlists, errors
@@ -125,11 +128,13 @@ def run_batch(
     """
     stop = stop or threading.Event()
     with fetch_lock(state):
-        history = History(state)  # read now, so nothing written by another run gets lost
+        # Read now, so nothing written by another run gets lost.
+        history, ledger = History(state), Ledger(state)
 
         def record(event: Event) -> None:
             if isinstance(event, VideoFinished) and event.result.used_network:
                 history.record(event.result)
+                ledger.add_video(blocked=event.result.blocked)
             on_event(event)
 
         if pause_first and videos:

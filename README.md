@@ -77,6 +77,7 @@ py -m venv .venv
 | Formats | Markdown or text, with a header (title, channel, link, date, length, language, source). Also subtitles (SRT, WebVTT) and JSON for programs. |
 | Side by side | Optional: one more file with the original and the English version next to each other, matched by time. |
 | Library search | Find words in everything you saved, in any script, with a link to that moment. |
+| For AI programs | Optional: a local MCP server, so that Claude Desktop, Claude Code or Codex can save, search and read your library. See [docs/MCP.md](https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md). |
 | AI pack | Many transcripts in one file for Claude, ChatGPT or NotebookLM, split at a size you choose. |
 | Clean text | Optional: YouTube's chapters become headings, paragraphs end at the end of a sentence, repeated rolling captions are removed. Files you already have can be converted with `tubetext clean`. |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
@@ -207,6 +208,16 @@ This writes `My playlist - AI pack.md` into the folder: a list of contents, then
 
 - **The number of tokens is an estimate.** Every AI counts differently. For English it should be close. For Hindi, Marathi, Tamil and other scripts the real number can be half or double.
 - The file tells the AI that transcripts are quoted material, not instructions. That lowers the risk that a video gives your AI orders, but it doesn't remove it.
+
+## Let your AI use the library
+
+```powershell
+pipx install --force "tubetext[mcp]"
+```
+
+This adds a small server (`tubetext-mcp`) that Claude Desktop, Claude Code, Codex and other AI programs **on your computer** can start. Your AI can then save videos and playlists, sync your inbox, search everything you saved and read only the passage it needs. It can't choose another folder, delete anything or fetch without limits. ChatGPT on the web can't use local servers; give it an AI pack.
+
+How to connect it, the limits, and what to be careful about: [docs/MCP.md](https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md).
 
 ## Google Translate
 
