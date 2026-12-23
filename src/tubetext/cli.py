@@ -19,7 +19,7 @@ from tubetext.console import (
 from tubetext.core.config import Settings, config_path, load_settings, log_path, start_logging
 from tubetext.core.errors import FetchError
 from tubetext.core.files import FileSafetyError
-from tubetext.core.formatters import FORMATS, timestamp
+from tubetext.core.formatters import FORMATS, STYLES, timestamp
 from tubetext.core.history import History
 from tubetext.core.models import (
     BatchResult,
@@ -58,6 +58,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--file", type=Path, metavar="FILE", help="text file, one link per line")
     parser.add_argument("-o", "--out", type=Path, metavar="DIR", help="output folder")
     parser.add_argument("-f", "--format", choices=FORMATS, default="md", help="default: md")
+    parser.add_argument(
+        "--style",
+        choices=STYLES,
+        help="clean: chapters as headings, longer paragraphs; default: as chosen in the window",
+    )
     parser.add_argument("--no-timestamps", action="store_true", help="leave out the timestamps")
     parser.add_argument("--no-english", action="store_true", help="don't create an English version")
     parser.add_argument(
@@ -271,6 +276,7 @@ def _options(arguments: argparse.Namespace, settings: Settings) -> BatchOptions:
         paragraph_seconds=settings.paragraph_seconds,
         delay_seconds=settings.delay_seconds,
         force=arguments.force,
+        style=arguments.style or settings.text_style,
     )
 
 

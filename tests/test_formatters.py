@@ -10,17 +10,15 @@ from tests.conftest import ID, NOW, make_meta, segments
 from tubetext import __version__
 from tubetext.core.formatters import (
     Document,
-    clean_text,
     escape_markdown,
-    paragraphs,
     render,
     render_markdown,
     render_text,
     safe_channel_url,
-    single_line,
     timestamp,
 )
-from tubetext.core.models import Segment, Source, Transcript, VideoMeta
+from tubetext.core.models import Chapter, Segment, Source, Transcript, VideoMeta
+from tubetext.core.text import clean_text, paragraphs, single_line
 
 GOLDEN = Path(__file__).parent / "golden"
 
@@ -219,3 +217,10 @@ def test_clean_text(text: str, expected: str) -> None:
 def test_single_line_drops_direction_overrides_but_keeps_hindi_joiners() -> None:
     assert single_line("a‮b") == "ab"
     assert single_line("क्‍ष") == "क्‍ष"
+
+
+@pytest.mark.parametrize("file_format", ["md", "txt"])
+def test_golden_clean_style(file_format: str) -> None:
+    meta = replace(make_meta(), chapters=(Chapter(0, "Start"), Chapter(30, "# Let's go")))
+    doc = replace(document(companion=None), meta=meta, style="clean")
+    assert render(doc, file_format) == golden(f"clean.{file_format}")

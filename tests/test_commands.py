@@ -215,3 +215,30 @@ def test_the_log_says_how_a_sync_ended(run: Commands) -> None:
     assert "sync: 3 saved." in log()
     run("sync")
     assert "sync: 0 saved. Nothing new." in log()
+
+
+def test_clean_copies_from_the_command_line(
+    run: Commands, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run("inbox", "add", LINK)
+    run("sync")
+    run.calls.clear()
+    capsys.readouterr()
+    assert run("clean", str(run.folder)) == 0
+    output = capsys.readouterr().out
+    assert output.count("Saved: ") == 3
+    assert "3 clean copies made." in output
+    assert run("clean", str(run.folder)) == 0
+    output = capsys.readouterr().out
+    assert "0 clean copies made.\n6 already in clean style or with a clean copy." in output
+    first = sorted(run.folder.rglob("*.md"))[1]
+    assert run("clean", str(first), "--force") == 0
+    assert "(2).md" in capsys.readouterr().out
+    assert run("clean", str(run.state / "config.json"), str(run.folder / "missing.md")) == 1
+    errors = capsys.readouterr().err
+    assert "Not a transcript saved by TubeText." in errors
+    assert "The file can't be read." in errors
+    (run.folder / "empty").mkdir()
+    assert run("clean", str(run.folder / "empty")) == 2
+    assert "No transcripts saved by TubeText were found" in capsys.readouterr().err
+    assert run.calls == []  # YouTube was not asked for anything

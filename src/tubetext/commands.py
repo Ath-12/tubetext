@@ -18,6 +18,7 @@ from tubetext.console import (
 )
 from tubetext.core import config
 from tubetext.core.config import Settings, SettingsError
+from tubetext.core.convert import NOT_OURS, clean_copies
 from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
 from tubetext.core.models import BatchResult, Status
@@ -181,9 +182,47 @@ def _open_inbox(session: Session) -> Inbox:
     return inbox
 
 
+# ---- clean
+
+
+def _describe_clean(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Make clean copies of transcripts you saved earlier: longer paragraphs with one "
+        "timestamp each. The copies go next to the files, which stay as they are. "
+        "Nothing is downloaded."
+    )
+    parser.add_argument(
+        "paths", nargs="+", type=Path, metavar="PATH", help="a saved file, or a folder with them"
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="make another copy where there is one already"
+    )
+
+
+def _clean(arguments: argparse.Namespace, _session: Session) -> int:
+    made = passed = failed = 0
+    for result in clean_copies(arguments.paths, another=arguments.force):
+        if result.copy is not None:
+            made += 1
+            print(f"Saved: {result.copy}")
+        elif result.failed or result.reason == NOT_OURS:
+            failed += 1
+            complain(f"{result.source}: {result.reason}")
+        else:
+            passed += 1
+    if not made + passed + failed:
+        complain("No transcripts saved by TubeText were found there.")
+        return EXIT_BAD_INPUT
+    print(f"{made} clean {'copy' if made == 1 else 'copies'} made.")
+    if passed:
+        print(f"{passed} already in clean style or with a clean copy.")
+    return EXIT_SOME_FAILED if failed else EXIT_OK
+
+
 Describe = Callable[[argparse.ArgumentParser], None]
 Run = Callable[[argparse.Namespace, Session], int]
 COMMANDS: dict[str, tuple[Describe, Run]] = {
     "sync": (_describe_sync, _sync),
     "inbox": (_describe_inbox, _inbox),
+    "clean": (_describe_clean, _clean),
 }

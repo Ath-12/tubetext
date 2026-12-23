@@ -29,6 +29,7 @@ from tubetext.core.config import (
     save_settings,
     start_logging,
 )
+from tubetext.core.formatters import CLEAN, STANDARD
 from tubetext.core.history import History
 from tubetext.core.models import (
     BatchStopped,
@@ -112,6 +113,7 @@ class App:
         self.make_default = tk.BooleanVar(value=False)
         self.file_format = tk.StringVar(value=settings.format)
         self.timestamps = tk.BooleanVar(value=settings.timestamps)
+        self.clean = tk.BooleanVar(value=settings.text_style == CLEAN)
         self.save_english = tk.BooleanVar(value=settings.save_english)
         self.force = tk.BooleanVar(value=False)
         self.whole_playlist = tk.BooleanVar(value=False)
@@ -282,6 +284,7 @@ class App:
         )
         options = [
             ("Include timestamps", self.timestamps),
+            ("Clean text: chapters as headings, longer paragraphs", self.clean),
             ("Also save an English version when the video is not in English", self.save_english),
             (GOOGLE_OPTION, self.use_google),
             ("Save again even if it exists", self.force),
@@ -474,6 +477,7 @@ class App:
         changes: dict[str, object] = {
             "format": self.file_format.get(),
             "timestamps": self.timestamps.get(),
+            "text_style": CLEAN if self.clean.get() else STANDARD,
             "save_english": self.save_english.get(),
             "use_google_translate": self.use_google.get(),
         }

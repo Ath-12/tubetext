@@ -184,6 +184,7 @@ def test_settings_are_remembered(make_app: Callable[..., App], tmp_path: Path) -
     app = make_app()
     app.file_format.set("txt")
     app.timestamps.set(False)
+    app.clean.set(True)
     app.save_english.set(False)
     app.force.set(True)
     app.folder.set(str(tmp_path / "chosen"))
@@ -199,6 +200,7 @@ def test_settings_are_remembered(make_app: Callable[..., App], tmp_path: Path) -
         format="txt",
         timestamps=False,
         save_english=False,
+        text_style="clean",
     )
     assert [path.suffix for path in (tmp_path / "chosen").iterdir()] == [".txt"]
 

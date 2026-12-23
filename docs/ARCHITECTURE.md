@@ -19,11 +19,12 @@ core/pipeline.py                process_batch(): one video after another, with p
    |-- engines.py               caption tracks: EngineA (youtube-transcript-api), EngineB (yt-dlp)
    |-- languages.py             which track is the original, where English comes from
    |-- google.py                Google Translate, the last source for English
-   |-- formatters.py            Markdown and text; cleans and escapes untrusted text
+   |-- text.py, clean.py        caption lines -> paragraphs: standard, or clean with chapters
+   |-- formatters.py            Markdown and text; escapes untrusted text
    `-- files.py                 safe names, writes that never overwrite
 ```
 
-Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them).
+Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them), `convert.py` (clean copies of saved files).
 
 Rules that keep it simple:
 
@@ -41,7 +42,6 @@ Each step builds on the one before it. This section shrinks as the steps land.
 
 | Step | Where it goes |
 |---|---|
-| Clean text | A second way to turn segments into paragraphs, and a reader for files saved earlier. |
 | Side by side, SRT, VTT, JSON | More output formats behind `formatters.render`. |
 | AI pack | Joins saved files. Uses the reader, never the network. |
 | Library search | An SQLite index of the saved files, next to the settings. |

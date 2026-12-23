@@ -1,0 +1,205 @@
+"""Turn caption lines into text that reads well: chapters, paragraphs, no rolling repeats.
+
+Nothing that was said may change. Words are only regrouped; the only thing taken out
+are the repeats of rolling captions, and only if the whole track is made that way.
+"""
+
+import re
+import unicodedata
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, replace
+
+from tubetext.core.models import Chapter, Paragraph, Section, Segment
+from tubetext.core.text import clean_text
+
+# A paragraph ends at the first good place after ENOUGH characters, and at any line after
+# TOO_MUCH. A good place is the end of a sentence or, in text without punctuation, a pause.
+ENOUGH = 500
+TOO_MUCH = 1000
+PAUSE_SECONDS = 1.2
+LONG_SECONDS = 12  # a longer line is split into sentences, so their times can be estimated
+SLOW_SPEECH = 8  # characters per second
+
+_SENTENCE_END = re.compile(
+    "[.!?\u2026\u0964\u0965\u061f\u06d4\u3002\uff01\uff1f\uff0e]"  # also Hindi, Arabic, Chinese
+    "[\"'\u201d\u2019)\\]\u300d\u300f]*$"
+)
+_NOT_AN_END = re.compile(
+    r"(?:Mr|Mrs|Ms|Dr|Prof|St|vs|No|e\.g|i\.e)\.|(?:\w\.)+|\d+\.", re.IGNORECASE
+)
+# Scripts written without spaces between words.
+_UNSPACED_RANGES = (
+    "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3000-\u30ff\u31f0-\u31ff\u3400-\u4dbf"
+    "\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef"
+)
+_UNSPACED = re.compile(f"[{_UNSPACED_RANGES}]")
+# What is compared to find repeats: a word, or one character of an unspaced script.
+_UNIT = re.compile(rf"[{_UNSPACED_RANGES}]|[^\s{_UNSPACED_RANGES}]+")
+# Chinese and Japanese have no space after a sentence.
+_AFTER_FULL_STOP = re.compile("(?<=[\u3002\uff01\uff1f])(?=[^\\s\u300d\u300f\u201d\uff09])")
+_MIN_ROLLING_PAIRS = 3
+_MOSTLY = 0.7
+
+
+@dataclass(frozen=True)
+class _Piece:
+    """A run of text without white space. ``new_line`` is True for the first of a line."""
+
+    text: str
+    new_line: bool
+    start: float
+    chapter: int
+    line_ends: bool
+    pause_after: bool
+
+
+def sections(segments: Sequence[Segment], chapters: Sequence[Chapter] = ()) -> list[Section]:
+    """Return cleaned lines in paragraphs, in one section per chapter."""
+    chapters = sorted(chapters, key=lambda chapter: chapter.start)
+    pieces = list(_pieces(list(_short_lines(segments)), chapters))
+    result = []
+    for number in range(-1, len(chapters)):
+        own = [piece for piece in pieces if piece.chapter == number]
+        chapter = chapters[number] if number >= 0 else None
+        if own or chapter is not None:
+            result.append(Section(chapter, tuple(_paragraphs(own))))
+    return result
+
+
+def clean_lines(segments: Sequence[Segment]) -> list[Segment]:
+    """Tidy raw caption lines, drop tags such as ``[Music]`` and the repeats of rolling captions."""
+    cleaned = (replace(segment, text=clean_text(segment.text)) for segment in segments)
+    return without_rolling([segment for segment in cleaned if segment.text])
+
+
+# ---- rolling captions
+
+
+def without_rolling(segments: Sequence[Segment]) -> list[Segment]:
+    """Remove what rolling captions show twice.
+
+    In such a track most lines start with the end of the line before: "we go", "we go
+    home", "home and eat". In any other track repeated words were really said, as in a
+    song, so nothing is touched.
+    """
+    units = [[unit.group() for unit in _UNIT.finditer(segment.text)] for segment in segments]
+    overlaps = [_overlap(before, after) for before, after in zip(units, units[1:], strict=False)]
+    changing = rolling = 0
+    for overlap, before, after in zip(overlaps, units, units[1:], strict=False):
+        if before != after:
+            changing += 1
+            rolling += len(set(after[:overlap])) > 1  # "la la la" doesn't count
+    if rolling < _MIN_ROLLING_PAIRS or rolling < changing * _MOSTLY:
+        return list(segments)
+    result = list(segments[:1])
+    for segment, unit, overlap in zip(segments[1:], units[1:], overlaps, strict=True):
+        if overlap < len(unit):
+            new = list(_UNIT.finditer(segment.text))[overlap].start()
+            result.append(replace(segment, text=segment.text[new:]))
+    return result
+
+
+def _overlap(before: Sequence[str], after: Sequence[str]) -> int:
+    """Return how many units at the start of ``after`` are the end of ``before``."""
+    for size in range(min(len(before), len(after)), 0, -1):
+        if before[-size:] == after[:size]:
+            return size
+    return 0
+
+
+# ---- paragraphs
+
+
+def join(before: str, after: str) -> str:
+    """Join two pieces of text, with a space only where the script uses spaces."""
+    if not before or not after:
+        return before or after
+    if _UNSPACED.match(before[-1]) and _UNSPACED.match(after[0]):
+        return before + after
+    return f"{before} {after}"
+
+
+def _short_lines(segments: Sequence[Segment]) -> Iterator[Segment]:
+    """Split long lines into sentences.
+
+    Translated text and saved files come in blocks of half a minute. The time of a sentence
+    in a block is estimated from its place in it. Text without sentences stays whole.
+    """
+    for position, segment in enumerate(segments):
+        longest = _width(segment.text) / SLOW_SPEECH
+        if position + 1 < len(segments):
+            longest = min(longest, segments[position + 1].start - segment.start)
+        seconds = min(longest, segment.duration or longest)
+        parts = _sentences(segment.text) if seconds > LONG_SECONDS else [segment.text]
+        whole = sum(map(_width, parts))
+        passed = 0.0
+        for part in parts:
+            share = seconds * _width(part) / whole if len(parts) > 1 else 0.0
+            length = share if len(parts) > 1 and segment.duration is not None else segment.duration
+            yield Segment(segment.start + passed, part, length)
+            passed += share
+
+
+def _sentences(text: str) -> list[str]:
+    sentences: list[str] = []
+    words: list[str] = []
+    for word in _AFTER_FULL_STOP.sub(" ", text).split():
+        words.append(word)
+        if _ends_sentence(word):
+            sentences.append(" ".join(words))
+            words = []
+    return [*sentences, " ".join(words)] if words else sentences
+
+
+def _pieces(segments: Sequence[Segment], chapters: Sequence[Chapter]) -> Iterator[_Piece]:
+    chapter = -1
+    for position, segment in enumerate(segments):
+        following = segments[position + 1] if position + 1 < len(segments) else None
+        # A line belongs to the chapter in which most of it is spoken.
+        middle = segment.start + min(segment.duration or 0.0, 10.0) / 2
+        while chapter + 1 < len(chapters) and chapters[chapter + 1].start <= middle:
+            chapter += 1
+        silence = (
+            following.start - segment.start - segment.duration
+            if following is not None and segment.duration is not None
+            else 0.0
+        )
+        words = segment.text.split()
+        for number, word in enumerate(words, start=1):
+            last = number == len(words)
+            yield _Piece(
+                text=word,
+                new_line=number == 1,
+                start=max(segment.start, 0.0),
+                chapter=chapter,
+                line_ends=last,
+                pause_after=last and silence >= PAUSE_SECONDS,
+            )
+
+
+def _paragraphs(pieces: Sequence[_Piece]) -> Iterator[Paragraph]:
+    # A pause only counts in text without full stops; else it could split a sentence.
+    stops = sum(_ends_sentence(piece.text) for piece in pieces)
+    has_stops = stops * TOO_MUCH >= sum(_width(piece.text) + 1 for piece in pieces)
+    text, start, size = "", 0.0, 0
+    for piece in pieces:
+        if not text:
+            start = piece.start
+        text = join(text, piece.text) if piece.new_line else f"{text} {piece.text}".lstrip()
+        size += _width(piece.text) + 1
+        good_place = _ends_sentence(piece.text) if has_stops else piece.pause_after
+        enough = size >= ENOUGH and good_place
+        if enough or (size >= TOO_MUCH and piece.line_ends):
+            yield Paragraph(start, text)
+            text, size = "", 0
+    if text:
+        yield Paragraph(start, text)
+
+
+def _ends_sentence(word: str) -> bool:
+    return bool(_SENTENCE_END.search(word)) and not _NOT_AN_END.fullmatch(word)
+
+
+def _width(text: str) -> int:
+    """Count characters; a Chinese or Japanese one says about as much as three letters."""
+    return sum(3 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)

@@ -73,8 +73,9 @@ py -m venv .venv
 | Feature | Details |
 |---|---|
 | Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
-| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`. |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--style clean`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`. |
 | Formats | Markdown or Text, with a front-matter header (title, channel, link, date, length, language, source). |
+| Clean text | Optional: YouTube's chapters become headings, paragraphs end at the end of a sentence, repeated rolling captions are removed. Files you already have can be converted with `tubetext clean`. |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
 | English version | From human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (on by default, can be turned off). |
 | Right original language | Uses the audio YouTube marks as original, so an auto-dub is not mistaken for the original. |
@@ -158,6 +159,18 @@ tubetext inbox             # show the remembered playlists
 
 No window opens. The result is in the log and in the Inbox page ("Last sync"). Once or twice a day is enough: every sync asks YouTube for each playlist. To stop it, delete the task.
 </details>
+
+## Clean text
+
+Tick **Clean text** in the window (it is remembered), or add `--style clean`. For files you saved earlier:
+
+```powershell
+tubetext clean "C:\path\to\your\transcripts"
+```
+
+This writes a `….clean.md` next to each file and downloads nothing; your files stay as they are. Such copies have no chapters, because the older files don't contain them, and times inside a paragraph are estimated.
+
+The words and their order don't change. Expect better reading, not much smaller files: in our test with made-up speech, Markdown files got 3 to 8 % shorter and text files about 1 %. Only captions that repeat every line shrink a lot (about half).
 
 ## Google Translate
 

@@ -76,6 +76,10 @@
 | D72 | The inbox saves into the default folder, not the folder chosen on the Save page | A folder picked for one paste must not redirect every later sync, and `tubetext sync` only knows the settings. |
 | D73 | Unattended commands stop when the settings are damaged; the window goes on with the defaults and says so | Nobody reads a notice at 7 in the morning, and the defaults allow Google Translate. |
 | D74 | `tubetext-gui sync` works too | Task Scheduler would otherwise flash a console window. |
+| D75 | Clean text is a style next to the formats, called `text_style` in files and settings | It works for Markdown and text. `style` alone could clash with a key the user added to the front matter. |
+| D76 | Rolling captions are only cleaned if most of the track rolls | Taking out single repeats would change songs, and people who repeat themselves. |
+| D77 | A clean copy is a new file, `<name>.clean.md`; the header is copied as it is | Never replace a file, and keep what the user added to it. |
+| D78 | No token saving is promised | Measured on made-up speech: 3 to 8 % fewer characters in Markdown, about 1 % in text files. The standard style already joins lines into half-minute paragraphs. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

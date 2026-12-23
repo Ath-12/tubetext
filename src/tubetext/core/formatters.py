@@ -4,29 +4,31 @@ Titles, channel names and captions are untrusted: everything is cleaned and
 escaped here so it can't create front matter, headings, HTML or images (S5).
 """
 
-import html
 import json
 import re
-import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import quote, urlsplit
 
 from tubetext import __version__
+from tubetext.core.clean import clean_lines, sections
 from tubetext.core.languages import short_code
-from tubetext.core.models import UNKNOWN, PlaylistPlace, Segment, Source, Transcript, VideoMeta
-from tubetext.core.urls import canonical_url, playlist_url
+from tubetext.core.models import UNKNOWN, PlaylistPlace, Section, Source, Transcript, VideoMeta
+from tubetext.core.text import paragraphs, single_line, strip_controls
+from tubetext.core.urls import canonical_url, moment_url, playlist_url
 
 FORMATS = ("md", "txt")
+STANDARD, CLEAN = "standard", "clean"
+STYLES = (STANDARD, CLEAN)
 TOOL = f"tubetext {__version__}"
 TEXT_RULE = "-" * 40
 HEADING = "## Transcript"
 
-_NOISE = re.compile(r"\[[^\[\]]*\]")
-_BIDI_OVERRIDES = re.compile("[‪-‮⁦-⁩]")
 _LINE_START = re.compile(r"^([#>\-+*=~|_`\[])")
 _NUMBERED = re.compile(r"^(\d+)([.)])")
+_ESCAPED_START = re.compile(r"^\\([#>\-+*=~|_`\[])")
+_ESCAPED_NUMBER = re.compile(r"^(\d+)\\([.)])")
 _YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com"}
 
 
@@ -41,14 +43,7 @@ class Document:
     timestamps: bool = True
     paragraph_seconds: int = 30
     playlist: PlaylistPlace | None = None
-
-
-@dataclass(frozen=True)
-class Paragraph:
-    """About half a minute of text."""
-
-    start: float
-    text: str
+    style: str = STANDARD
 
 
 def render(document: Document, file_format: str) -> bytes:
@@ -63,14 +58,13 @@ def render(document: Document, file_format: str) -> bytes:
 def render_markdown(document: Document) -> str:
     """Return the Markdown file as text."""
     meta, transcript = document.meta, document.transcript
-    url = canonical_url(meta.video_id)
     lines = [
         _front_matter(document),
         "",
         f"# {escape_markdown(_title(meta))}",
         "",
         f"**Channel:** {_channel_link(meta)}",
-        f"**Video:** {url}",
+        f"**Video:** {canonical_url(meta.video_id)}",
         f"**Uploaded:** {meta.upload_date or UNKNOWN} · **Length:** {_length(meta)} · "
         f"**Language:** {escape_markdown(_language_label(transcript))}",
         "",
@@ -83,13 +77,7 @@ def render_markdown(document: Document) -> str:
             "",
         ]
     lines += [HEADING, ""]
-    hours = _needs_hours(document)
-    for paragraph in paragraphs(transcript.segments, document.paragraph_seconds):
-        text = escape_markdown(paragraph.text)
-        if document.timestamps:
-            seconds = int(paragraph.start)
-            text = f"[{timestamp(seconds, hours)}]({url}&t={seconds}s) {text}"
-        lines += [text, ""]
+    lines += markdown_body(document_sections(document), _body_style(document))
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -105,6 +93,7 @@ def render_text(document: Document) -> str:
         *_playlist_line(document.playlist),
         f"Uploaded: {meta.upload_date or UNKNOWN}   Length: {_length(meta)}",
         f"Language: {_language_label(transcript)}",
+        *([f"Style: {document.style}"] if document.style != STANDARD else []),
         f"Fetched: {document.fetched_at:%Y-%m-%d %H:%M} by {TOOL}",
     ]
     if transcript.translated_from is not None:
@@ -114,11 +103,60 @@ def render_text(document: Document) -> str:
     elif document.companion:
         lines.append(f"Companion file: {document.companion}")
     lines += [TEXT_RULE, ""]
-    hours = _needs_hours(document)
-    for paragraph in paragraphs(transcript.segments, document.paragraph_seconds):
-        prefix = f"[{timestamp(int(paragraph.start), hours)}] " if document.timestamps else ""
-        lines += [prefix + paragraph.text, ""]
+    lines += text_body(document_sections(document), _body_style(document))
     return "\n".join(lines).rstrip("\n") + "\n"
+
+
+@dataclass(frozen=True)
+class BodyStyle:
+    """How to write the text itself."""
+
+    video_id: str
+    timestamps: bool
+    hours: bool
+    short_links: bool = False  # fewer characters, so cheaper for an AI
+
+
+def _body_style(document: Document) -> BodyStyle:
+    return BodyStyle(
+        document.meta.video_id, document.timestamps, _needs_hours(document), document.style == CLEAN
+    )
+
+
+def document_sections(document: Document) -> list[Section]:
+    """Return the text of a document in the chosen style."""
+    segments = document.transcript.segments
+    if document.style == CLEAN:
+        return sections(clean_lines(segments), document.meta.chapters)
+    return [Section(None, tuple(paragraphs(segments, document.paragraph_seconds)))]
+
+
+def markdown_body(parts: Sequence[Section], style: BodyStyle) -> list[str]:
+    """Return the lines of the text: chapter headings, and paragraphs with a link in time."""
+    lines: list[str] = []
+    for part in parts:
+        if part.chapter is not None:
+            lines += [f"### {escape_markdown(single_line(part.chapter.title))}", ""]
+        for paragraph in part.paragraphs:
+            text = escape_markdown(paragraph.text)
+            if style.timestamps:
+                seconds = int(paragraph.start)
+                link = moment_url(style.video_id, seconds, short=style.short_links)
+                text = f"[{timestamp(seconds, style.hours)}]({link}) {text}"
+            lines += [text, ""]
+    return lines
+
+
+def text_body(parts: Sequence[Section], style: BodyStyle) -> list[str]:
+    """Return the lines of the text for a plain text file."""
+    lines: list[str] = []
+    for part in parts:
+        if part.chapter is not None:
+            lines += [f"=== {single_line(part.chapter.title)} ===", ""]
+        for paragraph in part.paragraphs:
+            stamp = timestamp(int(paragraph.start), style.hours)
+            lines += [f"[{stamp}] {paragraph.text}" if style.timestamps else paragraph.text, ""]
+    return lines
 
 
 def names_companion(content: str) -> bool | None:
@@ -149,51 +187,18 @@ def playlist_of(content: str) -> str | None:
     return next((match[1] for match in found if match), None)
 
 
-def paragraphs(segments: Sequence[Segment], seconds: int) -> list[Paragraph]:
-    """Group segments; a new paragraph starts once ``seconds`` have passed."""
-    result: list[Paragraph] = []
-    words: list[str] = []
-    start = 0.0
-    for segment in segments:
-        text = clean_text(segment.text)
-        if not text:
-            continue
-        if words and segment.start - start >= seconds:
-            result.append(Paragraph(start, " ".join(words)))
-            words = []
-        if not words:
-            start = max(segment.start, 0.0)
-        words.append(text)
-    if words:
-        result.append(Paragraph(start, " ".join(words)))
-    return result
-
-
-def clean_text(text: str) -> str:
-    """Decode entities, drop whole-segment tags such as ``[Music]``, tidy white space."""
-    cleaned = " ".join(strip_controls(html.unescape(text)).split())
-    return "" if _NOISE.fullmatch(cleaned) else cleaned
-
-
-def strip_controls(text: str) -> str:
-    """Remove control characters and broken characters, but keep white space."""
-    return "".join(
-        char
-        for char in text
-        if char.isspace() or unicodedata.category(char) not in {"Cc", "Cs", "Cn"}
-    )
-
-
-def single_line(text: str) -> str:
-    """Return text that is safe as a one-line value."""
-    return " ".join(_BIDI_OVERRIDES.sub("", strip_controls(text)).split())
-
-
 def escape_markdown(line: str) -> str:
     """Escape one line so it shows as plain words in Markdown."""
     line = line.replace("<", "&lt;").replace("![", "!\\[").replace("](", "]\\(")
     line = _NUMBERED.sub(r"\1\\\2", line)
     return _LINE_START.sub(r"\\\1", line)
+
+
+def unescape_markdown(line: str) -> str:
+    """Undo ``escape_markdown``."""
+    line = _ESCAPED_START.sub(r"\1", line)
+    line = _ESCAPED_NUMBER.sub(r"\1\2", line)
+    return line.replace("]\\(", "](").replace("!\\[", "![").replace("&lt;", "<")
 
 
 def timestamp(seconds: int, hours: bool) -> str:
@@ -241,6 +246,7 @@ def _front_matter(document: Document) -> str:
         ("translated_from", transcript.translated_from),
         ("translated_by", _translated_by(transcript)),
         ("companion_file", document.companion),
+        *([("text_style", document.style)] if document.style != STANDARD else []),
         ("fetched_at", document.fetched_at.isoformat(timespec="seconds")),
         ("tool", TOOL),
     ]

@@ -1,0 +1,16 @@
+﻿Title: How Transformers Work
+Channel: Some Channel (https://www.youtube.com/@somechannel)
+Video: https://www.youtube.com/watch?v=dQw4w9WgXcQ
+Uploaded: 2026-03-14   Length: 18:42
+Language: Hindi (auto-generated captions)
+Style: clean
+Fetched: 2026-11-25 14:03 by tubetext {version}
+----------------------------------------
+
+=== Start ===
+
+[00:00] नमस्ते दोस्तों आज हम & ट्रांसफॉर्मर [laughs] सीखेंगे
+
+=== # Let's go ===
+
+[00:30] चलिए शुरू करते हैं

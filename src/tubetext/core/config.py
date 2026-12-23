@@ -13,7 +13,7 @@ from typing import Any, TypeVar
 
 import platformdirs
 
-from tubetext.core.formatters import FORMATS
+from tubetext.core.formatters import FORMATS, STANDARD, STYLES
 
 _log = logging.getLogger("tubetext.config")
 APP = "tubetext"
@@ -65,6 +65,7 @@ class Settings:
     delay_seconds: tuple[float, float] = (2.0, 4.0)
     max_batch: int = MAX_BATCH
     use_google_translate: bool = True
+    text_style: str = STANDARD
 
     def __post_init__(self) -> None:
         """Refuse values that make no sense or break a safety limit."""
@@ -77,6 +78,7 @@ class Settings:
             _is_delay(self.delay_seconds),
             _is_int(self.max_batch) and 1 <= self.max_batch <= MAX_BATCH,
             isinstance(self.use_google_translate, bool),
+            self.text_style in STYLES,
         )
         if not all(checks):
             raise ValueError("invalid settings")

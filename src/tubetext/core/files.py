@@ -28,7 +28,8 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
 _LANGUAGE = re.compile(r"[A-Za-z0-9-]{1,35}")
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _SAVED_NAME = re.compile(
-    r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \(([0-9]{1,3})\))?\.([a-z]{1,8})"
+    r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \(([0-9]{1,3})\))?"
+    r"(\.clean(?: \([0-9]{1,3}\))?)?\.([a-z]{1,8})"
 )
 _EXTENSIONS = {"md", "txt"}
 
@@ -58,19 +59,20 @@ def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
     """Return the files already saved for a video, by language.
 
     The title is ignored, because it can change. Of several copies, the one
-    with the lowest number counts.
+    with the lowest number counts, and a clean copy only if there is nothing else.
     """
     return find_all_saved(folder, extension).get(video_id, {})
 
 
 @dataclass(frozen=True)
 class SavedName:
-    """What the name of a saved file says."""
+    """What the name of a saved file says. A clean copy was made from another saved file."""
 
     video_id: str
     language: str
     copy: int
     extension: str
+    is_clean_copy: bool = False
 
 
 def parse_name(name: str) -> SavedName | None:
@@ -78,12 +80,14 @@ def parse_name(name: str) -> SavedName | None:
     match = _SAVED_NAME.fullmatch(name)
     if match is None:
         return None
-    return SavedName(match[1], file_language(match[2]), int(match[3] or 1), match[4])
+    return SavedName(
+        match[1], file_language(match[2]), int(match[3] or 1), match[5], match[4] is not None
+    )
 
 
 def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
     """Return the saved files of every video in a folder: video ID, then language."""
-    found: dict[str, dict[str, tuple[int, Path]]] = {}
+    found: dict[str, dict[str, tuple[tuple[bool, int], Path]]] = {}
     try:
         paths = sorted(path for path in folder.iterdir() if path.is_file())
     except OSError:
@@ -92,10 +96,11 @@ def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
         name = parse_name(path.name)
         if name is not None and name.extension == extension:
             files = found.setdefault(name.video_id, {})
-            if name.language not in files or name.copy < files[name.language][0]:
-                files[name.language] = (name.copy, path)
+            rank = (name.is_clean_copy, name.copy)
+            if name.language not in files or rank < files[name.language][0]:
+                files[name.language] = (rank, path)
     return {
-        video_id: {language: path for language, (_copy, path) in files.items()}
+        video_id: {language: path for language, (_rank, path) in files.items()}
         for video_id, files in found.items()
     }
 
@@ -166,6 +171,22 @@ def write_files(
         contents = render(tuple(path.name for path in paths))
         if _write_all(paths, contents):
             return paths
+    raise FileSafetyError("There are too many copies of this transcript in the folder already.")
+
+
+def write_beside(source: Path, tag: str, content: bytes, *, another: bool = False) -> Path | None:
+    """Write a new file next to ``source``, named like it plus ``tag``.
+
+    Returns None if that name is taken; with ``another`` a number is added instead.
+    """
+    for copy in range(1, MAX_COPIES + 1):
+        number = f" ({copy})" if copy > 1 else ""
+        path = source.with_name(f"{source.stem}.{tag}{number}{source.suffix}")
+        if path.exists() or not _write_all([path], [content]):
+            if another:
+                continue
+            return None
+        return path
     raise FileSafetyError("There are too many copies of this transcript in the folder already.")
 
 

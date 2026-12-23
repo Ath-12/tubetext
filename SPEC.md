@@ -59,6 +59,7 @@ Options:
 
 tubetext sync [--retry]             get what is new in the remembered playlists (§5.3)
 tubetext inbox [add|remove URL ...]  show or change the remembered playlists
+tubetext clean PATH ... [--force]    make clean copies of saved files (§7.4)
   --version
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
@@ -214,7 +215,18 @@ Fetched: 2026-11-25 14:03 by tubetext 0.1.0
 [00:31] text …
 ```
 
-### 7.4 Encoding
+### 7.4 Clean style
+Chosen with the window's checkbox or `--style clean`, remembered as `text_style` in the settings. The default stays `standard` (7.2, 7.3).
+- **Chapters** of the video become headings: `### Title` in Markdown, `=== Title ===` in text files. A caption line belongs to the chapter in which most of it is spoken.
+- **Paragraphs** end at the first end of a sentence after 500 characters, at the latest after about 1,000. In text without punctuation a pause of 1.2 seconds counts instead. Chinese and Japanese characters count three times, and are joined without spaces.
+- **Rolling captions:** if most lines of a track start with the end of the line before, the repeats are removed. In any other track repeated words were really said and stay.
+- Nothing else changes: the words and their order are the same as in the standard style.
+- Links to a moment are short: `https://youtu.be/ID?t=90`. Front matter gets `text_style: "clean"`, text files a `Style: clean` line.
+- When a line is longer than 12 seconds (a translation, or a saved file), the time of a sentence in it is estimated from its place in the line.
+- **`tubetext clean PATH …`** makes clean copies of saved files, or of all saved files in a folder, without network. The copy is `<name>.clean.md` next to the file, with the same header plus `converted_from`, and the user's own headings below the transcript. Rolling captions in such files are not removed and there are no chapters, because the file doesn't have the information. A file that has a copy is passed over; `--force` makes a numbered one. A copy only counts as "already saved" if its source is gone.
+- Exit codes of `clean`: 0 fine, 1 some files couldn't be converted, 2 no transcripts found.
+
+### 7.5 Encoding
 UTF-8 **with** BOM for `.txt` (so old Notepad shows Hindi correctly), UTF-8 **without** BOM for `.md`. Windows line endings are not required; use `\n`.
 
 ## 8. Settings (remembered)
@@ -228,7 +240,8 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/con
   "paragraph_seconds": 30,
   "delay_seconds": [2, 4],
   "max_batch": 50,
-  "use_google_translate": true
+  "use_google_translate": true,
+  "text_style": "standard"
 }
 ```
 - First run: default folder = `Documents\YouTube Transcripts` (create it).

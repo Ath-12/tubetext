@@ -1,0 +1,215 @@
+"""Tests for clean copies of files that were saved earlier."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import ID, NOW, make_meta
+from tubetext.core import convert
+from tubetext.core.convert import (
+    CLEAN_ALREADY,
+    HAS_COPY,
+    NO_TEXT,
+    NOT_OURS,
+    clean_copies,
+    clean_copy,
+)
+from tubetext.core.files import find_saved, parse_name, write_files
+from tubetext.core.formatters import Document, escape_markdown, render, unescape_markdown
+from tubetext.core.models import Chapter, PlaylistPlace, Segment, Source, Transcript
+from tubetext.core.reader import find_videos, read_body, read_header
+
+TEXT = "नमस्ते दोस्तों। आज हम <b>पानी</b> के बारे में सीखेंगे। 1. पहला [link](x) # tag ![a](b)"
+
+
+def save(folder: Path, file_format: str = "md", **changes: object) -> Path:
+    lines = tuple(Segment(n * 5.0, f"{TEXT} {n}") for n in range(40))
+    transcript = Transcript("hi", "Hindi", Source.AUTO, lines)
+    place = PlaylistPlace("PLaaaaaaaaaaaaaaaa", "Course: one", 3)
+    document = Document(make_meta(), transcript, None, NOW, playlist=place, **changes)  # type: ignore[arg-type]
+    content = render(document, file_format)
+    (path,) = write_files(folder, "Water", ID, ["hi"], file_format, lambda _names: [content])
+    return path
+
+
+def words(path: Path) -> list[str]:
+    body = read_body(path.read_text("utf-8-sig"))
+    assert body is not None
+    return " ".join(p.text for part in body.sections for p in part.paragraphs).split()
+
+
+@pytest.mark.parametrize("file_format", ["md", "txt"])
+@pytest.mark.parametrize("timestamps", [True, False])
+def test_the_copy_says_the_same(tmp_path: Path, file_format: str, timestamps: bool) -> None:
+    source = save(tmp_path, file_format, timestamps=timestamps)
+    before = source.read_bytes()
+    result = clean_copy(source)
+    assert result.copy == tmp_path / f"Water [{ID}].hi.clean.{file_format}"
+    assert source.read_bytes() == before
+    assert words(result.copy) == words(source)
+    old, new = (read_header(path.read_text("utf-8-sig")) for path in (source, result.copy))
+    assert old is not None
+    assert new is not None
+    assert new.pop("text_style", "").startswith("clean")  # type: ignore[union-attr]
+    assert new.pop("converted_from") == source.name
+    assert new == old
+    assert ("youtu.be" in result.copy.read_text("utf-8")) == (timestamps and file_format == "md")
+
+
+def test_times_of_the_copy(tmp_path: Path) -> None:
+    copy = clean_copy(save(tmp_path)).copy
+    assert copy is not None
+    body = read_body(copy.read_text("utf-8"))
+    assert body is not None
+    starts = [p.start for part in body.sections for p in part.paragraphs]
+    assert starts[0] == 0
+    assert starts == sorted(set(starts))
+    assert 150 < starts[-1] < 200
+
+
+def test_nothing_is_converted_twice(tmp_path: Path) -> None:
+    source = save(tmp_path)
+    copy = clean_copy(source).copy
+    assert copy is not None
+    assert clean_copy(source).reason == HAS_COPY
+    assert clean_copy(copy).reason == CLEAN_ALREADY
+    renamed = copy.rename(tmp_path / "my own name.md")
+    assert clean_copy(renamed).reason == CLEAN_ALREADY
+    again = clean_copy(source).copy
+    assert again == copy
+    another = clean_copy(source, another=True).copy
+    assert another == tmp_path / f"Water [{ID}].hi.clean (2).md"
+
+
+def test_text_files_know_that_they_are_copies(tmp_path: Path) -> None:
+    copy = clean_copy(save(tmp_path, "txt")).copy
+    assert copy is not None
+    assert clean_copy(copy.rename(tmp_path / "x.txt")).reason == CLEAN_ALREADY
+
+
+def test_what_the_user_changed_is_kept(tmp_path: Path) -> None:
+    source = save(tmp_path)
+    content = source.read_text("utf-8")
+    content = content.replace("title:", "tags: [water, course]\ntitle:")
+    content = content.replace("## Transcript\n", "## Transcript\n\nmy own remark\n")
+    content += "\n## My notes\n\n- dig a *hole*\n"
+    renamed = tmp_path / "Lesson 1.md"
+    renamed.write_text(content.replace("\n", "\r\n"), "utf-8", newline="")
+    copy = clean_copy(renamed).copy
+    assert copy == tmp_path / "Lesson 1.clean.md"
+    result = copy.read_text("utf-8")
+    assert "\ntags: [water, course]\n" in result
+    assert "my own remark" in result
+    assert result.endswith("\n## My notes\n\n- dig a *hole*\n")
+
+
+def test_chapters_stay_apart(tmp_path: Path) -> None:
+    source = save(tmp_path)
+    content = source.read_text("utf-8")
+    middle = content.index("[01:30]")
+    source.write_text(f"{content[:middle]}### Digging\n\n{content[middle:]}", "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    body = read_body(copy.read_text("utf-8"))
+    assert body is not None
+    names = [part.chapter.title if part.chapter else None for part in body.sections]
+    assert names == [None, "Digging"]
+    assert body.sections[1].paragraphs[0].start == 90
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (b"# My notes", NOT_OURS),
+        (b"\xff\xfe\x00\x01", NOT_OURS),
+        (f'---\nvideo_id: "{ID}"\n---\n\ntext'.encode(), NO_TEXT),
+        (f'---\nvideo_id: "{ID}"\n---\n\n## Transcript\n'.encode(), NO_TEXT),
+    ],
+)
+def test_files_that_cannot_be_converted(tmp_path: Path, content: bytes, reason: str) -> None:
+    path = tmp_path / "x.md"
+    path.write_bytes(content)
+    assert clean_copy(path).reason == reason
+    assert [item.name for item in tmp_path.iterdir()] == ["x.md"]
+
+
+def test_a_folder(tmp_path: Path) -> None:
+    save(tmp_path / "a")
+    save(tmp_path / "b" / "c", "txt")
+    (tmp_path / "notes.md").write_text("# mine")
+    results = list(clean_copies([tmp_path]))
+    assert [result.copy is not None for result in results] == [True, True]
+    assert {result.reason for result in clean_copies([tmp_path])} == {HAS_COPY, CLEAN_ALREADY}
+    (missing,) = clean_copies([tmp_path / "missing.md"])
+    assert missing.failed
+
+
+def test_a_huge_file_is_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = save(tmp_path)
+    monkeypatch.setattr(convert, "MAX_FILE_BYTES", 100)
+    assert clean_copy(source).copy is None
+
+
+def test_a_copy_only_counts_when_the_original_is_gone(tmp_path: Path) -> None:
+    source = save(tmp_path)
+    copy = clean_copy(source).copy
+    assert copy is not None
+    assert find_saved(tmp_path, ID, "md") == {"hi": source}
+    assert find_videos(tmp_path) == {ID: {"hi": source}}
+    source.unlink()
+    assert find_saved(tmp_path, ID, "md") == {"hi": copy}
+    assert find_videos(tmp_path) == {ID: {"hi": copy}}
+
+
+@pytest.mark.parametrize(
+    ("name", "copy", "is_clean"),
+    [
+        (f"A [{ID}].hi.md", 1, False),
+        (f"A [{ID}].hi (2).md", 2, False),
+        (f"A [{ID}].hi.clean.md", 1, True),
+        (f"A [{ID}].hi (2).clean (3).md", 2, True),
+    ],
+)
+def test_names(name: str, copy: int, is_clean: bool) -> None:
+    parsed = parse_name(name)
+    assert parsed is not None
+    assert (parsed.language, parsed.copy, parsed.is_clean_copy) == ("hi", copy, is_clean)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# x",
+        "1. a",
+        "2) b",
+        "- c",
+        "<b>",
+        "![x](y)",
+        "[a](b) [c](d)",
+        "> q",
+        "plain",
+        "`x`",
+        "\u0967.",
+    ],
+)
+def test_unescaping_undoes_escaping(text: str) -> None:
+    assert unescape_markdown(escape_markdown(text)) == text
+
+
+def test_a_line_that_looks_like_a_chapter_in_a_plain_text_file() -> None:
+    header = f"Title: x\nVideo: https://youtu.be/{ID}\n{{}}{'-' * 40}\n\n=== hello ===\n"
+    said = read_body(header.format(""))
+    assert said is not None
+    assert said.sections[0].chapter is None
+    clean = read_body(header.format("Style: clean\n"))
+    assert clean is not None
+    assert clean.sections[0].chapter == Chapter(0, "hello")
+
+
+def test_the_header_of_a_clean_file_is_valid(tmp_path: Path) -> None:
+    source = save(tmp_path).rename(tmp_path / "It's \u0939 & more.md")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    line = next(x for x in copy.read_text("utf-8").splitlines() if x.startswith("converted_from"))
+    assert json.loads(line.partition(": ")[2]) == source.name

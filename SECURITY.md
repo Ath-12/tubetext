@@ -31,6 +31,7 @@ Enforce it this way:
 ### S4. File-system safety
 - A playlist folder is a sanitised name directly inside the chosen folder, and a video's own folder is checked to be inside the chosen folder before anything is fetched.
 - Write only inside the folder the user chose (or the default). After building the target path, resolve it and assert it is inside the chosen folder (`Path.resolve()` + `is_relative_to`). If not, refuse.
+- `tubetext clean` writes its copies next to the files the user named, with the same name plus `.clean`. In a folder it does not follow links or junctions.
 - File names come only from the sanitiser in `files.py` (SPEC §7.1). It must neutralise `..`, `/`, `\`, drive letters, reserved names, control characters and trailing dots/spaces.
 - **Never overwrite** an existing file; pick a new `(n)` name.
 - Write whole files only: write to a uniquely named `.tmp` in the same folder, then move it to the final name with an operation that fails if that name exists (never `os.replace` for transcripts). On a clash, pick the next `(n)`. Clean the `.tmp` on failure.

@@ -38,6 +38,30 @@ class Segment:
     duration: float | None = None
 
 
+@dataclass(frozen=True)
+class Paragraph:
+    """Some lines of text and the second the first one starts at."""
+
+    start: float
+    text: str
+
+
+@dataclass(frozen=True)
+class Chapter:
+    """A chapter as the channel named it, and the second it starts at."""
+
+    start: float
+    title: str
+
+
+@dataclass(frozen=True)
+class Section:
+    """The paragraphs of one chapter, or of the text before or without chapters."""
+
+    chapter: Chapter | None
+    paragraphs: tuple[Paragraph, ...]
+
+
 SegmentLoader = Callable[[], tuple[Segment, ...]]
 
 
@@ -64,6 +88,7 @@ class VideoMeta:
     duration: int | None = None
     is_live: bool = False
     original_audio: str | None = None
+    chapters: tuple[Chapter, ...] = ()
 
 
 @dataclass(frozen=True)

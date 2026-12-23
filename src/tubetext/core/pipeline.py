@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from tubetext.core import formatters
+from tubetext.core.clean import clean_lines
 from tubetext.core.config import MAX_BATCH, Settings
 from tubetext.core.engines import Engine, EngineA, EngineB
 from tubetext.core.errors import (
@@ -81,6 +82,7 @@ class BatchOptions:
     force: bool = False
     use_youtube_translation: bool = True
     use_google_translation: bool = True
+    style: str = formatters.STANDARD
 
 
 @dataclass(frozen=True)
@@ -360,7 +362,7 @@ def _fetch_english(
             original.track,
             original.load,
             loaders,
-            services.translator,
+            _translator(options, services),
             use_youtube,
             options.use_google_translation,
         )
@@ -382,6 +384,14 @@ def _fetch_english(
     return _English(
         None, message, refused=refused, google_refused=google_refused, postponed=postponed
     )
+
+
+def _translator(options: BatchOptions, services: Services) -> Translator | None:
+    """Return Google Translate. In clean style it gets text without rolling repeats."""
+    translator = services.translator
+    if translator is None or options.style != formatters.CLEAN:
+        return translator
+    return lambda segments, language: translator(tuple(clean_lines(segments)), language)
 
 
 def _save(
@@ -408,6 +418,7 @@ def _save(
                     timestamps=options.timestamps,
                     paragraph_seconds=options.paragraph_seconds,
                     playlist=playlist,
+                    style=options.style,
                 ),
                 options.file_format,
             )

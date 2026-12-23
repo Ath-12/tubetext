@@ -56,6 +56,13 @@ def canonical_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
+def moment_url(video_id: str, seconds: int, *, short: bool = False) -> str:
+    """Return the link that starts a video at a certain second."""
+    if short:
+        return f"https://youtu.be/{video_id}?t={seconds}"
+    return f"{canonical_url(video_id)}&t={seconds}s"
+
+
 def playlist_url(playlist_id: str) -> str:
     """Return the one address form a playlist is listed with."""
     return f"https://www.youtube.com/playlist?list={check_playlist_id(playlist_id)}"

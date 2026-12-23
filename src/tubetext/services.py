@@ -13,7 +13,7 @@ from pathlib import Path
 from tubetext.core import config
 from tubetext.core.config import Settings
 from tubetext.core.errors import ErrorKind, FetchError
-from tubetext.core.models import ListedVideo, Playlist, Segment, Track, VideoMeta
+from tubetext.core.models import Chapter, ListedVideo, Playlist, Segment, Track, VideoMeta
 from tubetext.core.pipeline import BatchOptions, Services, default_services
 
 FAKE_ENGINE_VARIABLE = "TUBETEXT_FAKE_ENGINE"
@@ -45,6 +45,7 @@ def saved_options(settings: Settings, demo: bool) -> BatchOptions:
         save_english=settings.save_english,
         paragraph_seconds=settings.paragraph_seconds,
         delay_seconds=settings.delay_seconds,
+        style=settings.text_style,
     )
 
 
@@ -104,6 +105,7 @@ def _demo_meta(video_id: str) -> VideoMeta:
         channel="TubeText demo",
         upload_date="2026-01-01",
         duration=72,
+        chapters=(Chapter(0, "First chapter"), Chapter(36, "Second chapter")),
     )
 
 

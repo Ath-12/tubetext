@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tubetext.core.files import UNKNOWN_LANGUAGE, file_language, parse_name
-from tubetext.core.formatters import HEADING, TEXT_RULE
+from tubetext.core.formatters import HEADING, TEXT_RULE, unescape_markdown
 from tubetext.core.languages import ENGLISH_NAME
+from tubetext.core.models import Chapter, Paragraph, Section
 from tubetext.core.urls import LinkError, is_video_id, parse_video_id
 
 READABLE = frozenset({".md", ".txt"})
@@ -36,9 +37,33 @@ _TEXT_KEYS = {
     "Video": "video_url",
     "Playlist": "playlist",
     "Language": "language_name",
+    "Style": "text_style",
 }
 
 Header = dict[str, str | None]
+
+_STAMP = re.compile(
+    r"\[(?:(\d{1,3}):)?(\d{1,3}):(\d{2})\](?:\([^()\s]*[?&]t=(\d{1,7})s?\))?(?:\s+(.*))?"
+)
+_OTHER_PART = re.compile(r"#{1,2}\s")
+_CHAPTER = re.compile(r"#{3,6}\s+(.*)")
+_MADE_FROM = re.compile(r"\(made from: (.*)\)")
+_NEVER = re.compile(r"(?!)")
+_TEXT_CHAPTER = re.compile(r"=== (.*) ===")
+
+
+@dataclass(frozen=True)
+class Body:
+    """A saved file, split into its text and the lines before and after it.
+
+    ``after`` holds what the user wrote under a heading of their own below the text.
+    """
+
+    before: tuple[str, ...]
+    sections: tuple[Section, ...]
+    after: tuple[str, ...]
+    timestamps: bool
+    hours: bool
 
 
 @dataclass(frozen=True)
@@ -48,6 +73,7 @@ class SavedFile:
     video_id: str
     language: str
     path: Path
+    is_clean_copy: bool = False
 
 
 def read_header(content: str) -> Header | None:
@@ -71,6 +97,61 @@ def read_header(content: str) -> Header | None:
         except LinkError:
             return None
     return header
+
+
+def read_body(content: str) -> Body | None:
+    """Read the text of a saved file, or return None if it can't be found.
+
+    Lines the user wrote between the paragraphs are read as text too, so nothing is lost.
+    """
+    lines = content.removeprefix("\ufeff").splitlines()
+    is_text = bool(lines) and lines[0].startswith("Title: ")
+    first = next(
+        (
+            n
+            for n, line in enumerate(lines, 1)
+            if line.rstrip() == (TEXT_RULE if is_text else HEADING)
+        ),
+        None,
+    )
+    if first is None:
+        return None
+    end = len(lines)
+    if not is_text:
+        end = next((n for n in range(first, end) if _OTHER_PART.match(lines[n])), end)
+    chapter_line = _TEXT_CHAPTER if is_text else _CHAPTER
+    if is_text and not any(line.startswith("Style: ") for line in lines[:first]):
+        chapter_line = _NEVER  # such a line is something that was said
+    found: list[Section] = []
+    chapter: Chapter | None = None
+    paragraphs: list[Paragraph] = []
+    stamped = hours = False
+    start = 0.0
+    for line in map(str.strip, lines[first:end]):
+        title = chapter_line.fullmatch(line)
+        stamp = _STAMP.fullmatch(line)
+        if title:
+            if paragraphs or chapter:
+                found.append(Section(chapter, tuple(paragraphs)))
+            chapter, paragraphs = Chapter(start, _plain(title[1], is_text)), []
+            continue
+        if stamp:
+            stamped, hours = True, hours or stamp[1] is not None
+            start = float(stamp[4] or _seconds(stamp))
+            line = stamp[5] or ""  # noqa: PLW2901 - the rest of the line
+        if line:
+            paragraphs.append(Paragraph(start, _plain(line, is_text)))
+    if paragraphs or chapter:
+        found.append(Section(chapter, tuple(paragraphs)))
+    return Body(tuple(lines[:first]), tuple(found), tuple(lines[end:]), stamped, hours)
+
+
+def _plain(line: str, is_text: bool) -> str:
+    return line if is_text else unescape_markdown(line)
+
+
+def _seconds(stamp: re.Match[str]) -> int:
+    return int(stamp[1] or 0) * 3600 + int(stamp[2]) * 60 + int(stamp[3])
 
 
 def _front_matter(lines: list[str]) -> Header | None:
@@ -110,6 +191,8 @@ def _text_header(lines: list[str]) -> Header:
     name = (header.get("language_name") or "").split(" (")[0]
     header["language_name"] = name or None
     header["language"] = "en" if name.startswith(ENGLISH_NAME) else None
+    if made := _MADE_FROM.search(header.get("text_style") or ""):
+        header["converted_from"] = made[1]
     return header
 
 
@@ -140,7 +223,7 @@ def identify(path: Path) -> SavedFile | None:
     """Say which video and language a file belongs to: by its name, else by its header."""
     parts = parse_name(path.name)
     if parts is not None and _LANGUAGE_CODE.fullmatch(parts.language):
-        return SavedFile(parts.video_id, parts.language, path)
+        return SavedFile(parts.video_id, parts.language, path, parts.is_clean_copy)
     try:
         with path.open(encoding="utf-8-sig") as stream:
             start = stream.read(HEADER_CHARACTERS)
@@ -150,7 +233,8 @@ def identify(path: Path) -> SavedFile | None:
     if header is None or not _is_transcript(header, start):
         return None
     language = header.get("language") or header.get("language_code") or UNKNOWN_LANGUAGE
-    return SavedFile(header["video_id"] or "", file_language(language), path)
+    is_copy = "converted_from" in header
+    return SavedFile(header["video_id"] or "", file_language(language), path, is_copy)
 
 
 def _is_transcript(header: Header, start: str) -> bool:
@@ -166,10 +250,12 @@ def _is_transcript(header: Header, start: str) -> bool:
 
 
 def find_videos(root: Path) -> dict[str, dict[str, Path]]:
-    """Return every saved video below ``root``: video ID, then language, then file."""
+    """Return every saved video below ``root``: video ID, then language, then file.
+
+    A clean copy only counts if the file it was made from is gone.
+    """
     videos: dict[str, dict[str, Path]] = {}
-    for path in saved_files(root):
-        found = identify(path)
-        if found is not None:
-            videos.setdefault(found.video_id, {}).setdefault(found.language, path)
+    files = [found for path in saved_files(root) if (found := identify(path)) is not None]
+    for found in sorted(files, key=lambda found: found.is_clean_copy):
+        videos.setdefault(found.video_id, {}).setdefault(found.language, found.path)
     return videos

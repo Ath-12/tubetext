@@ -5,6 +5,7 @@ import re
 import sys
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -463,3 +464,18 @@ def test_second_fetch_is_refused(
     with fetch_lock(own_state):
         assert playlist_cli("video000001")[0] == 1
     assert "already fetching" in capsys.readouterr().err
+
+
+def test_style_switch_and_remembered_style(run: Runner) -> None:
+    def style() -> bool:
+        return 'text_style: "clean"' in (run.out / run.files()[-1]).read_text("utf-8")
+
+    assert run(VIDEO_IDS[0], "-o", str(run.out)) == 0
+    assert not style()
+    assert run(VIDEO_IDS[1], "-o", str(run.out), "--style", "clean") == 0
+    assert style()
+    save_settings(replace(Settings(), text_style="clean"), run.config)
+    assert run(VIDEO_IDS[2], "-o", str(run.out)) == 0
+    assert style()
+    assert run(VIDEO_IDS[3], "-o", str(run.out), "--style", "standard") == 0
+    assert not style()

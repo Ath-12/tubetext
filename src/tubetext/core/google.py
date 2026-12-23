@@ -19,9 +19,9 @@ from typing import Any
 import requests
 
 from tubetext.core.errors import ErrorKind, FetchError
-from tubetext.core.formatters import Paragraph, paragraphs
-from tubetext.core.models import Segment
+from tubetext.core.models import Paragraph, Segment
 from tubetext.core.network import GOOGLE_TRANSLATE_HOSTS, LockedSession
+from tubetext.core.text import paragraphs
 
 _log = logging.getLogger("tubetext.google")
 

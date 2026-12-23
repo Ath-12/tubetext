@@ -7,12 +7,13 @@ from typing import Any
 import requests
 
 from tubetext.core.errors import ErrorKind, FetchError, classify_text
-from tubetext.core.formatters import single_line
-from tubetext.core.models import ListedVideo, Playlist, VideoMeta
+from tubetext.core.models import Chapter, ListedVideo, Playlist, VideoMeta
+from tubetext.core.text import single_line
 from tubetext.core.urls import canonical_url, is_video_id
 from tubetext.core.ytdlp import CUT_SHORT, Info, YtDlpClient
 
 _log = logging.getLogger("tubetext.metadata")
+MAX_CHAPTERS, MAX_CHAPTER_TITLE, MAX_CHAPTER_START = 500, 200, 10**7
 OEMBED_URL = "https://www.youtube.com/oembed"
 _LIVE_STATES = {"is_live", "is_upcoming"}
 ORIGINAL_AUDIO = 10  # yt-dlp's language_preference for audio labelled "original"
@@ -69,6 +70,7 @@ def _from_info(video_id: str, info: Info) -> VideoMeta | None:
         duration=_duration(info.get("duration")),
         is_live=info.get("live_status") in _LIVE_STATES,
         original_audio=_original_audio(info.get("formats")),
+        chapters=_chapters(info.get("chapters")),
     )
 
 
@@ -130,6 +132,21 @@ def _original_audio(formats: Any) -> str | None:  # noqa: ANN401 - untrusted inp
         if isinstance(item, dict) and item.get("language_preference") == ORIGINAL_AUDIO
     } - {None}
     return languages.pop() if len(languages) == 1 else None
+
+
+def _chapters(items: Any) -> tuple[Chapter, ...]:  # noqa: ANN401 - untrusted input
+    """Return the chapters in the order of time. Odd ones are left out."""
+    chapters = []
+    for item in items if isinstance(items, list) else ():
+        start = item.get("start_time") if isinstance(item, dict) else None
+        title = _text(item.get("title")) if isinstance(item, dict) else None
+        title = single_line(title or "")
+        # yt-dlp makes up a name for the time before the first chapter.
+        if not title or title.startswith("<Untitled Chapter"):
+            continue
+        if isinstance(start, int | float) and 0 <= start < MAX_CHAPTER_START:
+            chapters.append(Chapter(float(start), title[:MAX_CHAPTER_TITLE]))
+    return tuple(sorted(chapters, key=lambda chapter: chapter.start)[:MAX_CHAPTERS])
 
 
 def _text(value: Any) -> str | None:  # noqa: ANN401 - untrusted input

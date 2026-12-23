@@ -11,10 +11,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from tubetext.core.files import FileSafetyError, find_all_saved, parse_name, sanitize_title
-from tubetext.core.formatters import playlist_of, single_line
+from tubetext.core.formatters import playlist_of
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, PlaylistPlace, VideoJob
 from tubetext.core.pipeline import HEADER_CHARACTERS, BatchOptions, is_complete
+from tubetext.core.text import single_line
 
 MAX_FOLDER_NAME = 60
 _READABLE = {".md", ".txt"}
