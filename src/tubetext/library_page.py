@@ -97,6 +97,8 @@ class LibraryPage:
         # Searching is possible while videos are fetched, so it has a thread of its own.
         self.background = Background(window)
         self._again = False
+        self._tool_runs = False
+        self._kept = ""  # what a tool made: it stays when the page is shown again after it
         self._made_in: Path | None = None
         self._shown: dict[str, _Row] = {}
         self.question = tk.StringVar(master=page)
@@ -203,7 +205,7 @@ class LibraryPage:
         folder = self._host.default_folder()
         if not folder.is_dir():
             self._fill([])
-            self.message.set(NO_FOLDER.format(folder))
+            self._say(NO_FOLDER.format(folder))
             return
         self._made_in = None
         if not self._shown:
@@ -220,6 +222,7 @@ class LibraryPage:
             self.message.set(f"Reading your files: {event.done} of {event.count}")
         elif isinstance(event, _Made):
             self._made_in = event.folder
+            self._kept = event.message
             self.message.set(event.message)
         elif isinstance(event, _Answer):
             self._show(event)
@@ -227,12 +230,20 @@ class LibraryPage:
     def _finish(self, outcome: Outcome) -> None:
         self.tools.state(["!disabled"])
         if outcome.message:
-            self.message.set(outcome.message)
+            self._say(outcome.message)
+            if self._tool_runs:
+                self._kept = outcome.message
+        self._tool_runs = False
         again, self._again = self._again, False
         if again and not outcome.stopped:
             self.refresh()
         else:
+            self._kept = ""
             self._host.idle()
+
+    def _say(self, text: str) -> None:
+        kept, self._kept = self._kept, ""
+        self.message.set(f"{kept}\n{text}" if kept else text)
 
     def _show(self, answered: _Answer) -> None:
         changes, found = answered.changes, answered.found
@@ -245,10 +256,10 @@ class LibraryPage:
             if len(answered.newest) < changes.videos:
                 text += f" These are the newest {len(answered.newest)}. Search to find others."
         if changes.unreadable:
-            text += f" No text was found in {files(changes.unreadable)}."
+            text += f" No text could be read from {files(changes.unreadable)}."
         if not changes.complete:
             text += f" {BEING_UPDATED}"
-        self.message.set(text)
+        self._say(text)
 
     def _fill(
         self, rows: list[tuple[tuple[str, str, str], _Row]], *, is_search: bool = False
@@ -319,6 +330,7 @@ class LibraryPage:
         if not chosen or self.background.running:
             return
         self.tools.state(["disabled"])
+        self._tool_runs = True
         self.message.set("Working\u2026")
         self.background.start(_tool_work(tool, Path(chosen)), self._event, self._finish)
 

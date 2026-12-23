@@ -193,7 +193,7 @@ Open the **Library** page, or:
 tubetext search water cycle
 ```
 
-You get the passages with these words, each with a link that starts the video at that moment. `plant` also finds `plants`; for an exact phrase use quotes: `tubetext search '"water cycle"'`. All files in your folder and its subfolders are searched, also those from older versions and ones you renamed or moved.
+You get the passages with these words, each with a link that starts the video at that moment. `plant` also finds `plants`; words in quotes must follow each other: `tubetext search "water cycle"`. All files in your folder and its subfolders are searched, also those from older versions and ones you renamed or moved.
 
 The first search reads all files, which takes about 15 seconds for 1,000 videos of 45 minutes. After that only changes are read. The index is a file next to TubeText's settings and holds the text of your transcripts. You can delete it at any time (`%LOCALAPPDATA%\tubetext\index`).
 

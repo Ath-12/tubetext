@@ -51,6 +51,58 @@ def test_scripts_without_spaces() -> None:
     assert [thai[a:b] for a, b in find_words(thai, [fold("ไทย")])] == ["ไทย"]
 
 
+@pytest.mark.parametrize(
+    ("text", "word"),
+    [
+        ("我的iPhone很好用", "iphone"),
+        ("在2024年发布", "2024"),
+        ("私はPythonを使う", "python"),
+        ("ใช้Googleค้นหา", "google"),
+        ("第3章", "3章"),
+        ("二〇二四年", "〇二"),
+        ("בית־ספר", "ספר"),
+        ("בית־ספר", "בית ספר"),
+        ("나라를 사랑", "나라"),
+        ("はじめまして", "はじ"),
+    ],
+)
+def test_words_between_other_letters(text: str, word: str) -> None:
+    assert f" {fold(word)}" in f" {fold(text)}"
+    ((start, end),) = find_words(text, [fold(word)])
+    assert fold(word) in fold(text[start:end])
+
+
+@pytest.mark.parametrize(
+    ("text", "word"),
+    [
+        ("はじめまして", "はし"),
+        ("かぎ", "かき"),
+        ("バズ", "バス"),
+        ("한국", "하"),
+        ("나란히", "나라"),
+    ],
+)
+def test_a_part_of_a_letter_is_not_a_letter(text: str, word: str) -> None:
+    assert f" {fold(word)}" not in f" {fold(text)}"
+    assert find_words(text, [fold(word)]) == []
+
+
+def test_finding_phrases() -> None:
+    text = "Water is wet. The water cycle, the Water\u00a0Cycles."
+    found = [text[a:b] for a, b in find_words(text, ["water cycle"])]
+    assert found == ["water cycle,", "Water\u00a0Cycles."]
+
+
+def test_places_and_words_agree() -> None:
+    chance = random.Random(7)  # noqa: S311
+    letters = "ab 雨水ไทน้はし\u3099ﾊﾞ한हिं9,\u200d\u05be"
+    for _ in range(500):
+        text = "".join(chance.choice(letters) for _ in range(25))
+        words = fold(text).split()
+        for word in words[:3]:
+            assert find_words(text, [word]), (text, word)
+
+
 def test_finding_words() -> None:
     text = "The Plants eat; a plant's light."
     assert [text[a:b] for a, b in find_words(text, ["plant"])] == ["Plants", "plant's"]

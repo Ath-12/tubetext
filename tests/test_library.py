@@ -249,6 +249,17 @@ def test_questions_that_are_too_long(shelf: Shelf) -> None:
     assert question_words('a  A "b c" d"e') == ["a", "b c", "d", "e"]
 
 
+def test_a_note_below_a_heading_belongs_to_the_chapter(shelf: Shelf) -> None:
+    chapters = (Chapter(0, "Start"), Chapter(40, "Second"))
+    file = save(shelf.folder, text="one light|two shadow", style=CLEAN, chapters=chapters)
+    text = file.read_text("utf-8")
+    heading = "## Second\n"
+    assert heading in text
+    file.write_text(text.replace(heading, f"{heading}\nmy remark\n"), "utf-8")
+    assert [hit.start for hit in shelf.ask("second").hits] == [40]
+    assert [hit.start for hit in shelf.ask("remark").hits] == [40]
+
+
 def test_the_newest_videos(shelf: Shelf) -> None:
     place = PlaylistPlace("PLaaaaaaaaaaaaaaaa", "Course", 3)
     save(shelf.folder, "video000001", language="hi", playlist=place)
@@ -322,9 +333,82 @@ def test_files_that_cannot_be_read(shelf: Shelf, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(library_module, "read_saved", read)
     found = shelf.ask("light")
     assert [hit.entry.path for hit in found.hits] == [good]
-    assert shelf.update().unreadable == 1
+    assert shelf.update().unreadable == 2
     monkeypatch.undo()
     assert shelf.ask("light").videos == 2  # the locked one is tried again
+
+
+def test_a_changed_file_that_is_locked_is_still_found(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = save(shelf.folder)
+    shelf.update()
+    file.write_text(file.read_text("utf-8") + "\nplants eat shadow\n", "utf-8")
+    monkeypatch.setattr(library_module, "_identify", lambda _path: None)
+    assert shelf.ask("light").videos == 1
+    assert shelf.update().unreadable == 1
+    monkeypatch.undo()
+    assert shelf.update().unreadable == 0
+    assert shelf.ask("shadow").videos == 1
+
+
+def test_a_new_beginning_during_an_update(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The numbers of the files change then. No text may end up under another video."""
+    save(shelf.folder, "video000009", "zebra", title="zulu")
+    shelf.update()
+    names = ("alpha", "beta", "gamma", "delta")
+    for number, name in enumerate(names):
+        save(shelf.folder, f"video00000{number}", name, title=name)
+    monkeypatch.setattr(library_module, "_BATCH_SECONDS", 0.0)
+    calls = 0
+
+    def begin_anew(_done: int, _count: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 6:  # the four are known, and two of them are read
+            with Library(shelf.state, shelf.folder) as other:
+                other.forget()
+                other.update()
+
+    with Library(shelf.state, shelf.folder) as library:
+        library.update(begin_anew)
+    assert calls > 6
+    for name in (*names, "zebra"):
+        (hit,) = [hit for hit in shelf.ask(name).hits if not hit.is_title]
+        assert hit.text == name
+        assert hit.entry.title in {name, "zulu"}
+        assert name in hit.entry.path.read_text("utf-8")
+
+
+def test_removed_text_is_wiped_from_the_index(shelf: Shelf) -> None:
+    save(shelf.folder, "video000001")
+    for number in range(30):
+        save(shelf.folder, f"video1{number:05}", "common words " * 50)
+    file = save(shelf.folder, "video000002", "a secretword that was said")
+    shelf.update()
+    assert b"secretword" in shelf.index.read_bytes()
+    file.unlink()
+    shelf.update()
+    left = b"".join(path.read_bytes() for path in shelf.index.parent.iterdir())
+    assert b"secretword" not in left
+
+
+def test_damage_that_shows_up_later(shelf: Shelf) -> None:
+    for number in range(40):
+        save(shelf.folder, f"video{number:06}", "light " * 400)
+    shelf.update()
+    good = shelf.index.read_bytes()
+    size = 4096
+    for page in range(1, len(good) // size, 5):
+        shelf.index.write_bytes(good[: page * size] + b"\xa5" * size + good[(page + 1) * size :])
+        for _attempt in range(3):
+            try:
+                if shelf.ask("light").videos == 40:
+                    break
+            except LibraryError as error:
+                assert "Search again" in str(error)  # noqa: PT017
+        else:
+            pytest.fail(f"page {page} was not repaired")
 
 
 def test_two_at_the_same_time(shelf: Shelf) -> None:

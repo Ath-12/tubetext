@@ -24,7 +24,7 @@ from tubetext.core.convert import NOT_OURS, ONLY_TEXT, clean_copies
 from tubetext.core.files import FileSafetyError
 from tubetext.core.formatters import timestamp
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
-from tubetext.core.library import Library, LibraryError, excerpt
+from tubetext.core.library import QUOTES, Library, LibraryError, excerpt
 from tubetext.core.models import BatchResult, Status
 from tubetext.core.pack import (
     DEFAULT_SIZE,
@@ -359,8 +359,7 @@ def _describe_search(parser: argparse.ArgumentParser) -> None:
         "words",
         nargs="*",
         metavar="WORD",
-        help="words to find, in any order; for an exact phrase put quotes inside single "
-        "quotes: '\"like this\"'",
+        help='words to find, in any order; "in quotes" they must follow each other',
     )
     parser.add_argument(
         "-o", "--folder", type=Path, metavar="DIR", help="search here instead of in your folder"
@@ -380,7 +379,11 @@ def _count(text: str) -> int:
 
 
 def _search(arguments: argparse.Namespace, session: Session) -> int:
-    question = " ".join(arguments.words)
+    # The shell has taken the quotes away: "water cycle" arrives as one word with a space.
+    question = " ".join(
+        f'"{word}"' if len(word.split()) > 1 and not set(word) & QUOTES else word
+        for word in arguments.words
+    )
     if not arguments.rebuild and not question.strip():
         complain("Write what to search for, for example: tubetext search water cycle")
         return EXIT_BAD_INPUT
@@ -391,7 +394,7 @@ def _search(arguments: argparse.Namespace, session: Session) -> int:
                 library.forget()
             changes = library.update(_say_progress())
             if changes.unreadable:
-                complain(f"No text was found in {files(changes.unreadable)}.")
+                complain(f"No text could be read from {files(changes.unreadable)}.")
             if not changes.complete:
                 complain(BEING_UPDATED)
             if not question.strip():
@@ -408,6 +411,8 @@ def _search(arguments: argparse.Namespace, session: Session) -> int:
         print(f"   {hit.url}")
         print(f"   {hit.entry.path}\n")
     print(answer(found, changes.videos))
+    if not found.hits and any(len(word.split()) > 1 for word in arguments.words):
+        print("Words in quotes must follow each other. Without quotes they can stand anywhere.")
     return EXIT_OK if found.hits else EXIT_SOME_FAILED
 
 

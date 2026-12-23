@@ -10,7 +10,7 @@ import queue
 import threading
 import tkinter as tk
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError
@@ -43,6 +43,7 @@ class Background:
         self._events: queue.Queue[object] = queue.Queue()
         self.stop = threading.Event()
         self.worker: threading.Thread | None = None
+        self._failed = False
 
     @property
     def running(self) -> bool:
@@ -79,9 +80,14 @@ class Background:
                 break
             if isinstance(event, Outcome):
                 self.worker = None
-                on_end(event)
+                failed, self._failed = self._failed, False
+                on_end(replace(event, message=event.message or CRASH_MESSAGE) if failed else event)
                 return
-            on_event(event)
+            try:
+                on_event(event)
+            except Exception:  # or nothing would ever be handed over again
+                _log.exception("something can't be shown")
+                self._failed = True
         self._window.after(POLL_MS, self._poll, on_event, on_end)
 
 

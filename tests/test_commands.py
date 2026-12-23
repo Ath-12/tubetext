@@ -310,6 +310,20 @@ def test_search_from_the_command_line(
     assert run.calls == []
 
 
+def test_quoted_words_arrive_without_quotes(
+    run: Commands, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run("inbox", "add", LINK)
+    run("sync")
+    capsys.readouterr()
+    assert run("search", "transformers work") == 0
+    for phrase in ("work transformers", '"work transformers"', "\u201cwork transformers\u201d"):
+        assert run("search", phrase) == 1
+        assert "Without quotes they can stand anywhere." in capsys.readouterr().out
+    assert run("search", "work", "transformers") == 0
+    assert run("search", "\u201cwork", "transformers\u201d") == 1
+
+
 @pytest.mark.parametrize("number", ["0", "-1", "201", "x"])
 def test_search_with_a_wrong_number(run: Commands, number: str) -> None:
     with pytest.raises(SystemExit):

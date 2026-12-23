@@ -28,17 +28,17 @@ _NOT_AN_END = re.compile(
     r"(?:Mr|Mrs|Ms|Dr|Prof|St|vs|No|e\.g|i\.e)\.|(?:\w\.)+|\d+\.", re.IGNORECASE
 )
 # Scripts written without spaces between words.
-_UNSPACED_RANGES = (
+UNSPACED_RANGES = (
     "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3000-\u30ff\u31f0-\u31ff\u3400-\u4dbf"
     "\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef"
 )
-_UNSPACED = re.compile(f"[{_UNSPACED_RANGES}]")
+_UNSPACED = re.compile(f"[{UNSPACED_RANGES}]")
 # What is compared to find repeats: a word, or one character of an unspaced script.
-_UNIT = re.compile(rf"[{_UNSPACED_RANGES}]|[^\s{_UNSPACED_RANGES}]+")
+_UNIT = re.compile(rf"[{UNSPACED_RANGES}]|[^\s{UNSPACED_RANGES}]+")
 # Chinese and Japanese have no space after a sentence. No cut before a closing sign or
 # another script, because joining the two again would add a space.
 _AFTER_FULL_STOP = re.compile(
-    rf"(?<=[\u3002\uff01\uff1f])(?=[{_UNSPACED_RANGES}])"
+    rf"(?<=[\u3002\uff01\uff1f])(?=[{UNSPACED_RANGES}])"
     "(?![\u3001-\u3003\u3009\u300b\u300d\u300f\u3011\u3015\u3017\u3019\u301b\u301e\u301f"
     "\uff01\uff09\uff0c-\uff0e\uff1a\uff1b\uff1f\uff3d\uff5d])"
 )

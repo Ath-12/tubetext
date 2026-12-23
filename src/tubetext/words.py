@@ -50,5 +50,5 @@ def when(stamp: str | None) -> str:
         return "Never"
     try:
         return f"{datetime.fromisoformat(stamp).astimezone():%d %b %Y, %H:%M}"
-    except (ValueError, OSError):
+    except (ValueError, OSError, OverflowError):
         return "Unknown"

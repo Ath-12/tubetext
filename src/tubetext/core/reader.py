@@ -318,11 +318,17 @@ def _link_start(video_id: str, *, short: bool) -> str:
 def _as_text(
     blocks: Iterable[Paragraph | Chapter | Kept], link: str | None
 ) -> Iterator[Paragraph | Chapter]:
-    for block in blocks:
+    blocks = tuple(blocks)
+    for position, block in enumerate(blocks):
         if not isinstance(block, Kept):
             yield block
             continue
         is_text, start = link is None, block.start
+        if position and isinstance(blocks[position - 1], Chapter):
+            # A note right below a heading belongs to this chapter, not to the text before it.
+            later = (other for other in blocks[position + 1 :] if not isinstance(other, Kept))
+            if isinstance(first := next(later, None), Paragraph):
+                start = first.start
         for line in map(str.strip, block.lines):
             heading = None if is_text else _CHAPTER.fullmatch(line)
             stamp = None if is_text else _stamp(line, link)

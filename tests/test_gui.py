@@ -17,8 +17,10 @@ import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import gui, inbox_page, library_page, look, services
+from tubetext.background import CRASH_MESSAGE
 from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
+from tubetext.core.files import FileSafetyError
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, Result, Status, Track
 from tubetext.core.pipeline import Services
@@ -26,6 +28,7 @@ from tubetext.core.runner import fetch_lock
 from tubetext.gui import HINT, App
 from tubetext.panel import describe
 from tubetext.picker import PlaylistPicker
+from tubetext.words import when
 
 VIDEO_IDS = [f"video{number:06}" for number in range(3)]
 
@@ -1004,6 +1007,45 @@ def test_tools_for_a_folder(
     library_done(app)
     assert app.library.message.get().startswith(message)
     assert len(list((tmp_path / "out").iterdir())) == count
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_result_of_a_tool_stays_when_the_page_is_shown_again(
+    library_app: App, monkeypatch: pytest.MonkeyPatch, *, fails: bool
+) -> None:
+    app = library_app
+
+    def tool(_folder: Path) -> str:
+        if fails:
+            raise FileSafetyError("The disk is full.")
+        return "Made 1 clean copy."
+
+    monkeypatch.setattr(
+        library_page.filedialog, "askdirectory", lambda **_options: app.settings.default_folder
+    )
+    app.library.make(tool)
+    app.library.refresh()
+    library_done(app)
+    result = "The disk is full." if fails else "Made 1 clean copy."
+    assert app.library.message.get() == f"{result}\n3 videos saved."
+    assert ask(app, "") == "3 videos saved."
+
+
+def test_something_that_cannot_be_shown_does_not_stop_the_page(
+    library_app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_answer: object) -> None:
+        raise OverflowError
+
+    monkeypatch.setattr(library_app.library, "_show", broken)
+    assert ask(library_app, "") == CRASH_MESSAGE
+    monkeypatch.undo()
+    assert ask(library_app, "") == "3 videos saved."
+
+
+@pytest.mark.parametrize("stamp", ["0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-12:00", "x"])
+def test_odd_times(stamp: str) -> None:
+    assert when(stamp) == "Unknown"
 
 
 def test_no_folder_chosen(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -35,18 +35,18 @@ from tubetext.core.urls import canonical_url, moment_url
 _log = logging.getLogger("tubetext.library")
 
 INDEX_FOLDER = "index"
-VERSION = 1  # another number: every index is made again
+VERSION = 2  # another number: every index is made again
 LONGEST_PASSAGE = 1500  # characters
 MOST_WORDS = 32
 PER_VIDEO = 5  # passages of one video in a list of results
 _BATCH_SECONDS = 1.0  # how long others may have to wait for the index
 _WAIT_SECONDS = 5.0
 _TITLE, _CHAPTER, _TEXT = range(3)
-_QUOTES = dict.fromkeys(map(ord, "\u201c\u201d\u201e\u00ab\u00bb"), '"')
+QUOTES = frozenset('"\u201c\u201d\u201e\u00ab\u00bb')
 _ENDINGS = ("", "-wal", "-shm")
 # SQLite splits this at spaces only, because ``fold`` leaves nothing else.
 _TABLES = """
-CREATE TABLE about(root TEXT NOT NULL);
+CREATE TABLE about(root TEXT NOT NULL, has_removed INTEGER NOT NULL);
 CREATE TABLE file(
     id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE, modified INTEGER, size INTEGER,
     video TEXT, language TEXT, is_copy INTEGER, copy INTEGER, state INTEGER NOT NULL DEFAULT 0,
@@ -161,6 +161,7 @@ class Library:
                 _log.warning("the index is damaged and is made again", exc_info=True)
                 self._delete(self._file)
                 self._base = self._open()
+        self._locked = 0
 
     def __enter__(self) -> "Library":
         """Allow ``with``."""
@@ -193,6 +194,7 @@ class Library:
             base.execute("PRAGMA trusted_schema=OFF")
             base.execute("PRAGMA journal_mode=WAL")  # reading never waits for writing
             base.execute("PRAGMA synchronous=NORMAL")
+            base.execute("PRAGMA secure_delete=ON")  # removed text is really gone (S8)
             if _version(base) != VERSION:
                 with _transaction(base):
                     if _version(base) != VERSION:  # not made by another TubeText meanwhile
@@ -211,7 +213,7 @@ class Library:
             base.execute(f"DROP TABLE {name}")
         for command in _TABLES.split(";"):
             base.execute(command)
-        base.execute("INSERT INTO about VALUES (?)", (str(self.root),))
+        base.execute("INSERT INTO about VALUES (?, 0)", (str(self.root),))
         base.execute(f"PRAGMA user_version = {VERSION}")
 
     def _delete(self, file: Path) -> None:
@@ -233,9 +235,27 @@ class Library:
             except sqlite3.DatabaseError as error:
                 if not _is_damaged(error):
                     raise
-                self._base.close()
-                self._delete(self._file)
-                self._base = self._open()
+                self._renew()
+
+    def _renew(self) -> None:
+        self._base.close()
+        self._delete(self._file)
+        self._base = self._open()
+
+    @contextlib.contextmanager
+    def _reading(self) -> Iterator[None]:
+        """Ask the index. Damage that shows only now is repaired by a new index."""
+        with _plainly():
+            try:
+                yield
+            except sqlite3.DatabaseError as error:
+                if not _is_broken(error):
+                    raise
+                _log.warning("the index is damaged and is made again", exc_info=True)
+                self._renew()
+                raise LibraryError(
+                    "The search index was damaged, so TubeText began a new one. Search again."
+                ) from error
 
     def update(
         self,
@@ -243,23 +263,36 @@ class Library:
         stop: Callable[[], bool] = lambda: False,
     ) -> Changes:
         """Bring the index up to date with the files. What was done stays if it is stopped."""
-        complete = True
         with _plainly():
             try:
-                complete = self._note_files(progress, stop) and self._read_files(progress, stop)
+                changes = self._bring_up_to_date(progress, stop)
             except sqlite3.DatabaseError as error:
-                if not _is_busy(error):
+                if not _is_broken(error):
                     raise
-                _log.info("another TubeText is updating the index")
-                complete = False
-            videos, unreadable = self._base.execute(
-                "SELECT count(DISTINCT video), count(CASE WHEN state = ? AND NOT EXISTS "
-                "(SELECT 1 FROM passage WHERE file = file.id AND kind = ?) THEN 1 END) FROM file "
-                "WHERE video IS NOT NULL",
-                (_INDEXED, _TEXT),
-            ).fetchone()
+                _log.warning("the index is damaged and is made again", exc_info=True)
+                self._renew()
+                changes = self._bring_up_to_date(progress, stop)
         self._remove_old()
-        return Changes(videos, unreadable, complete)
+        return changes
+
+    def _bring_up_to_date(self, progress: Progress, stop: Callable[[], bool]) -> Changes:
+        self._locked = 0
+        try:
+            complete = self._note_files(progress, stop) and self._read_files(progress, stop)
+            if complete:
+                self._wipe()
+        except sqlite3.DatabaseError as error:
+            if not _is_busy(error):
+                raise
+            _log.info("another TubeText is updating the index")
+            complete = False
+        videos, unreadable = self._base.execute(
+            "SELECT count(DISTINCT video), count(CASE WHEN state = ? AND NOT EXISTS "
+            "(SELECT 1 FROM passage WHERE file = file.id AND kind = ?) THEN 1 END) FROM file "
+            "WHERE video IS NOT NULL",
+            (_INDEXED, _TEXT),
+        ).fetchone()
+        return Changes(videos, unreadable + self._locked, complete)
 
     def _note_files(self, progress: Progress, stop: Callable[[], bool]) -> bool:
         """Compare the folder with the index, and note which video every new file is about."""
@@ -287,9 +320,10 @@ class Library:
 
         def note(item: tuple[Path, str, int, int]) -> None:
             path, name, modified, size = item
-            self._forget_file(name)
             if (saved := _identify(path)) is None:
-                return  # can't be opened now, so it is looked at again next time
+                self._locked += 1
+                return  # can't be opened now, so what is known stays until the next time
+            self._forget_file(name)
             self._base.execute(
                 "INSERT INTO file(path, modified, size, video, language, is_copy, copy) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -302,7 +336,7 @@ class Library:
     def _read_files(self, progress: Progress, stop: Callable[[], bool]) -> bool:
         """Put the text of the best file of every video and language into the index."""
         best: dict[tuple[str, str], tuple[int, int, SavedFile]] = {}
-        others: list[int] = []
+        others: list[tuple[int, SavedFile]] = []
         for number, name, state, video, language, is_copy, copy in self._base.execute(
             "SELECT id, path, state, video, language, is_copy, copy FROM file "
             "WHERE video IS NOT NULL ORDER BY path"
@@ -314,9 +348,12 @@ class Library:
                 now, before = before, now
             best[video, language] = now
             if before is not None and before[1] != _OTHER:
-                others.append(before[0])
+                others.append((before[0], before[2]))
 
-        def set_aside(number: int) -> None:
+        def set_aside(item: tuple[int, SavedFile]) -> None:
+            number, saved = item
+            if not self._still_there(number, saved):
+                return
             self._drop(number)
             self._base.execute("UPDATE file SET state = ? WHERE id = ?", (_OTHER, number))
 
@@ -354,15 +391,32 @@ class Library:
         self._base.execute(
             "DELETE FROM words WHERE rowid IN (SELECT id FROM passage WHERE file = ?)", (number,)
         )
-        self._base.execute("DELETE FROM passage WHERE file = ?", (number,))
+        if self._base.execute("DELETE FROM passage WHERE file = ?", (number,)).rowcount:
+            self._base.execute("UPDATE about SET has_removed = 1")
+
+    def _wipe(self) -> None:
+        """Get rid of removed words. SQLite only marks them as removed until it is told to."""
+        if self._base.execute("SELECT has_removed FROM about").fetchone()[0]:
+            with _transaction(self._base):
+                self._base.execute("INSERT INTO words(words) VALUES ('optimize')")
+                self._base.execute("UPDATE about SET has_removed = 0")
+
+    def _still_there(self, number: int, saved: SavedFile) -> bool:
+        """Tell whether a number still means this file. Another TubeText may have begun anew."""
+        name = str(saved.path.relative_to(self.root))
+        row = self._base.execute("SELECT 1 FROM file WHERE id = ? AND path = ?", (number, name))
+        return row.fetchone() is not None
 
     def _add(self, item: tuple[int, SavedFile]) -> None:
         number, saved = item
+        if not self._still_there(number, saved):
+            return
         self._drop(number)
         try:
             text = read_saved(saved.path)
         except OSError:
             _log.warning("a file can't be read", exc_info=True)
+            self._locked += 1
             return
         except Exception:  # one odd file never stops the others
             _log.exception("a file can't be read")
@@ -379,12 +433,10 @@ class Library:
             "saved": single_line(header.get("fetched_at") or "") or _modified(saved.path),
             "state": _INDEXED,
         }
-        changed = self._base.execute(
+        self._base.execute(
             f"UPDATE file SET {', '.join(f'{key} = ?' for key in facts)} WHERE id = ?",  # noqa: S608
             (*facts.values(), number),
-        ).rowcount
-        if not changed:
-            return  # another TubeText removed it meanwhile
+        )
         for kind, start, words in _passages(text, str(facts["title"]), str(facts["channel"])):
             row = self._base.execute(
                 "INSERT INTO passage(file, kind, start, text) VALUES (?, ?, ?, ?)",
@@ -419,7 +471,7 @@ class Library:
             raise LibraryError("Type a word to search for.")
         if len(words) > MOST_WORDS:
             raise LibraryError(f"Search for at most {MOST_WORDS} words.")
-        with _plainly():
+        with self._reading():
             found = self._ask(words, " AND ", limit, video_id)
             if not found.hits and len(words) > 1:
                 found = self._ask(words, " OR ", limit, video_id)
@@ -466,7 +518,7 @@ class Library:
         """
         wanted = [f" {word}" for word in question_words(about)]
         groups: dict[str, list[Entry]] = {}
-        with _plainly():
+        with self._reading():
             for facts in self._base.execute(
                 f"SELECT {_FACTS} FROM file WHERE state = ? "  # noqa: S608
                 "ORDER BY substr(saved, 1, 19) DESC, modified DESC, playlist, position, path",
@@ -486,7 +538,7 @@ class Library:
 
     def files(self, video_id: str) -> list[Entry]:
         """Return the saved languages of a video, the original first."""
-        with _plainly():
+        with self._reading():
             rows = self._base.execute(
                 f"SELECT {_FACTS} FROM file WHERE state = ? AND video = ? "  # noqa: S608
                 "ORDER BY language = 'en', language",
@@ -534,7 +586,7 @@ def excerpt(hit: Hit, width: int) -> tuple[str, tuple[tuple[int, int], ...]]:
 
 def question_words(question: str) -> list[str]:
     """Return the folded words and quoted phrases of a question, each only once."""
-    parts = question.translate(_QUOTES).split('"')
+    parts = question.translate(dict.fromkeys(map(ord, QUOTES), '"')).split('"')
     found = [
         fold(piece)
         for number, part in enumerate(parts)
@@ -617,6 +669,11 @@ def _is_busy(error: sqlite3.Error) -> bool:
 def _is_damaged(error: sqlite3.Error) -> bool:
     code = getattr(error, "sqlite_errorcode", 0) & 0xFF
     return code in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_ERROR}
+
+
+def _is_broken(error: sqlite3.Error) -> bool:
+    code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+    return code in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
 
 
 @contextlib.contextmanager
