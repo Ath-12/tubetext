@@ -16,6 +16,7 @@ from tubetext.core.models import (
 )
 from tubetext.look import Ui
 
+CANNOT_OPEN = "The folder can't be opened."
 _KINDS = {
     Status.SAVED: "saved",
     Status.SKIPPED: "saved",
@@ -34,6 +35,15 @@ def describe(result: Result) -> str:
     if result.status is Status.PARTIAL:
         return f"Saved original only: {names} — {result.message}"
     return f"Failed: {result.message}"
+
+
+def open_folder(folder: Path | None) -> bool:
+    """Open a folder in Explorer, the only program TubeText starts (S3)."""
+    starter = getattr(os, "startfile", None)
+    if folder is None or not folder.is_dir() or starter is None:
+        return False
+    starter(str(folder))
+    return True
 
 
 class RunPanel:
@@ -181,10 +191,6 @@ class RunPanel:
             self.message.set(f"{name}: {text}" if name else str(text))
 
     def open_folder(self) -> None:
-        """Open the output folder in Explorer (the only program TubeText starts, S3)."""
-        folder = self.folder
-        starter = getattr(os, "startfile", None)
-        if folder is None or not folder.is_dir() or starter is None:
-            self.message.set("The folder can't be opened.")
-            return
-        starter(str(folder))
+        """Open the output folder in Explorer."""
+        if not open_folder(self.folder):
+            self.message.set(CANNOT_OPEN)

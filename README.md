@@ -73,9 +73,10 @@ py -m venv .venv
 | Feature | Details |
 |---|---|
 | Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
-| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`. |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`. |
 | Formats | Markdown or text, with a header (title, channel, link, date, length, language, source). Also subtitles (SRT, WebVTT) and JSON for programs. |
 | Side by side | Optional: one more file with the original and the English version next to each other, matched by time. |
+| Library search | Find words in everything you saved, in any script, with a link to that moment. |
 | AI pack | Many transcripts in one file for Claude, ChatGPT or NotebookLM, split at a size you choose. |
 | Clean text | Optional: YouTube's chapters become headings, paragraphs end at the end of a sentence, repeated rolling captions are removed. Files you already have can be converted with `tubetext clean`. |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
@@ -183,6 +184,18 @@ tubetext pair "C:\path\to\your\transcripts"
 ```
 
 The two are matched by time. Translations come in long blocks, so a sentence can be one row too early or too late; nothing is left out. Files saved without timestamps can't be matched.
+
+## Search your library
+
+Open the **Library** page, or:
+
+```powershell
+tubetext search water cycle
+```
+
+You get the passages with these words, each with a link that starts the video at that moment. `plant` also finds `plants`; for an exact phrase use quotes: `tubetext search '"water cycle"'`. All files in your folder and its subfolders are searched, also those from older versions and ones you renamed or moved.
+
+The first search reads all files, which takes about 15 seconds for 1,000 videos of 45 minutes. After that only changes are read. The index is a file next to TubeText's settings and holds the text of your transcripts. You can delete it at any time (`%LOCALAPPDATA%\tubetext\index`).
 
 ## One file for an AI
 

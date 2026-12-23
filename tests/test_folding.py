@@ -1,0 +1,72 @@
+"""Tests for comparing words in all scripts."""
+
+import random
+import time
+import unicodedata
+
+import pytest
+
+from tubetext.core.folding import find_words, fold
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("हिन्दी", "हिंदी"),  # the same word, written with a letter or a dot
+        ("सम्बन्ध", "संबंध"),
+        ("पढ़ना", "पढना"),
+        ("हूँ", "हूं"),
+        ("क़लम", unicodedata.normalize("NFD", "क़लम")),
+        ("Café", "CAFE"),
+        ("Straße", "strasse"),
+        ("ｆｕｌｌ", "full"),
+        ("مُحَمَّد", "محمد"),
+        ("کتـــاب", "کتاب"),
+        ("कर\u200dना", "करना"),
+        ("don't", "DON'T"),
+    ],
+)
+def test_the_same_word(one: str, other: str) -> None:
+    assert fold(one) == fold(other)
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [("पानी", "पाणी"), ("कम", "काम"), ("மரம்", "மறம்"), ("か", "が"), ("water", "waiter")],
+)
+def test_another_word(one: str, other: str) -> None:
+    assert fold(one) != fold(other)
+
+
+@pytest.mark.parametrize("word", ["हिंदी", "வணக்கம்", "వాక్యం", "বাংলা", "ਪੰਜਾਬੀ", "नमस्कार", "كتاب"])
+def test_words_with_vowel_signs_stay_whole(word: str) -> None:
+    assert " " not in fold(word)
+
+
+def test_scripts_without_spaces() -> None:
+    assert fold("雨水很简单") == "雨 水 很 简 单"
+    text = "下雨水很多,雨水好"
+    assert [text[a:b] for a, b in find_words(text, [fold("雨水")])] == ["雨水", "雨水"]
+    thai = "ภาษาไทยง่าย"
+    assert [thai[a:b] for a, b in find_words(thai, [fold("ไทย")])] == ["ไทย"]
+
+
+def test_finding_words() -> None:
+    text = "The Plants eat; a plant's light."
+    assert [text[a:b] for a, b in find_words(text, ["plant"])] == ["Plants", "plant's"]
+    assert find_words(text, ["ant"]) == []
+    assert find_words(text, [""]) == []
+
+
+def test_only_words_are_left() -> None:
+    chance = random.Random(4)  # noqa: S311
+    for _ in range(300):
+        text = "".join(chr(chance.randrange(1, 0x1FFFF)) for _ in range(40)) + '"*^(){}:-\0'
+        for char in fold(text).replace(" ", ""):
+            assert unicodedata.category(char)[0] in "LNM"
+
+
+def test_a_long_text_without_spaces_takes_no_time() -> None:
+    started = time.monotonic()
+    assert len(find_words("雨水很简单" * 300, [fold("雨水")])) == 300
+    assert time.monotonic() - started < 5

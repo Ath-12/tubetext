@@ -87,6 +87,9 @@
 | D83 | An AI pack takes the English version if there is one | Fewer tokens, and AI models know English best. The file says when it is a machine translation. `--language original` changes it. |
 | D84 | Tokens are estimated from the kind of letters; no tokenizer is added | Every model has its own, some are not public, and they are big. OpenAI published 31 tokens (GPT-4o) and 90 (GPT-4) for one Hindi sentence; the estimate says 52. For the same sentence in English: 24, 27 and 25. |
 | D85 | Transcripts in a pack stand between `<transcript>` tags and `<` is escaped inside | A caption can't fake the end of its own quote. A random marker would be harder to read and gives nothing more. |
+| D86 | TubeText splits and compares words itself (`folding.py`); SQLite only stores them | SQLite's own rules cut Hindi and Tamil words at every vowel sign, and its Unicode tables differ between versions. |
+| D87 | One index per folder, next to the settings, checked before every search | No background program is needed, the user's folder stays clean, and searching another folder doesn't throw the first index away. |
+| D88 | The window copies links and doesn't open the browser | SECURITY S3 allows only Explorer. Opening links would be nicer; that needs a change of S3 by Atharva. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

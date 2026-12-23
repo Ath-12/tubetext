@@ -9,8 +9,9 @@
 - **Side by side** (optional): original and English in one table, matched by time. `tubetext pair` makes it for files you already have.
 - **SRT, WebVTT and JSON** output.
 - **AI pack:** `tubetext pack` puts many saved transcripts into one file with a list of contents, links and an estimated number of tokens, split at a size you choose.
-- The window has pages now: Save and Inbox.
-- Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
+- **Library:** search everything you saved, in the window or with `tubetext search`. Each result has a link to that moment of the video. Works for Hindi, Marathi, Tamil, Arabic, Chinese and other scripts, and with files saved by 0.1.1.
+- The window has pages now: Save, Inbox and Library. The Library page also makes clean copies, side-by-side files and AI packs from a folder.
+- Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
 - Only one TubeText fetches at a time, so two windows can't break the pauses.
 
 ### Fixed

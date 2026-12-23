@@ -111,15 +111,20 @@ class Body:
         found: list[Section] = []
         chapter: Chapter | None = None
         paragraphs: list[Paragraph] = []
+
+        def close() -> None:
+            if chapter and paragraphs:  # the heading itself has no time in the file
+                found.append(Section(Chapter(paragraphs[0].start, chapter.title), (*paragraphs,)))
+            elif chapter or paragraphs:
+                found.append(Section(chapter, (*paragraphs,)))
+
         for block in _as_text(self.blocks, self.link):
             if isinstance(block, Paragraph):
                 paragraphs.append(block)
                 continue
-            if paragraphs or chapter:
-                found.append(Section(chapter, tuple(paragraphs)))
+            close()
             chapter, paragraphs = block, []
-        if paragraphs or chapter:
-            found.append(Section(chapter, tuple(paragraphs)))
+        close()
         return tuple(found)
 
 

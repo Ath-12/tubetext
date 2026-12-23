@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import InboxError
+from tubetext.core.library import LibraryError
 from tubetext.core.runner import BusyError
 
 _log = logging.getLogger("tubetext.background")
@@ -89,7 +90,7 @@ def _guarded(work: Work, put: Put, stop: threading.Event) -> None:
     message = ""
     try:
         work(put, stop)
-    except (BusyError, FileSafetyError, InboxError) as error:
+    except (BusyError, FileSafetyError, InboxError, LibraryError) as error:
         message = str(error)
     except Exception:
         _log.exception("the work crashed")

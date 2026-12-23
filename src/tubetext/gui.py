@@ -42,6 +42,7 @@ from tubetext.core.playlists import Links, Plan, first_jobs, plan_run
 from tubetext.core.runner import list_playlists, run_batch
 from tubetext.core.urls import ParsedLinks, parse_links
 from tubetext.inbox_page import InboxPage
+from tubetext.library_page import LibraryPage
 from tubetext.panel import RunPanel
 from tubetext.picker import PlaylistPicker
 from tubetext.words import left_over
@@ -167,6 +168,8 @@ class App:
         self._build_save_page(self._add_page("Save"))
         self._inbox_page = self._add_page("Inbox")
         self.inbox = InboxPage(self._inbox_page, self.ui, self)
+        self._library_page = self._add_page("Library")
+        self.library = LibraryPage(self._library_page, self.root, self.ui, self)
         self.tabs.bind("<<NotebookTabChanged>>", lambda _event: self._page_changed())
 
     def _add_page(self, name: str) -> ttk.Frame:
@@ -179,6 +182,8 @@ class App:
         shown = str(self.tabs.select())  # type: ignore[no-untyped-call]
         if shown == str(self._inbox_page):
             self.inbox.refresh()
+        elif shown == str(self._library_page):
+            self.library.refresh()
 
     def _build_save_page(self, page: ttk.Frame) -> None:
         row = self._build_links(page, 0)
@@ -543,11 +548,16 @@ class App:
     def busy(self, page: object | None) -> None:
         """Let only the page that is fetching use its button, or all if ``page`` is None."""
         if page is None and self._closing:
-            self.root.destroy()
+            self.idle()
             return
         for other in (self, self.inbox):
             if other is not page:
                 other.panel.button.state(["!disabled"] if page is None else ["disabled"])
+
+    def idle(self) -> None:
+        """Close the window now if the user wanted that, once nothing is being done."""
+        if self._closing and not self.running and not self.library.background.running:
+            self.root.destroy()
 
     # ---- other buttons and closing
 
@@ -557,12 +567,11 @@ class App:
 
     def close(self) -> None:
         """Close the window. A running batch first finishes the current video."""
-        if not self.running:
-            self.root.destroy()
-            return
         self._closing = True
         self.background.stop.set()
+        self.library.background.stop.set()
         self.root.withdraw()
+        self.idle()
 
     def _report_crash(self, *_details: object) -> None:
         _log.error("error in the window", exc_info=sys.exc_info())

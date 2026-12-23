@@ -16,7 +16,7 @@ from tkinter import ttk
 import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
-from tubetext import gui, inbox_page, look, services
+from tubetext import gui, inbox_page, library_page, look, services
 from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.history import History
@@ -81,9 +81,10 @@ def make_app(root: tk.Tk, tmp_path: Path) -> Iterator[Callable[..., App]]:
 
     yield build
     for app in apps:
-        app.background.stop.set()
-        if app.background.worker is not None:
-            app.background.worker.join(5)
+        for background in (app.background, app.library.background):
+            background.stop.set()
+            if background.worker is not None:
+                background.worker.join(5)
     apps.clear()
     gc.collect()  # free tkinter objects here, in the window's thread
 
@@ -891,3 +892,143 @@ def test_format_list(make_app: Callable[..., App], tmp_path: Path) -> None:
 def _widgets(widget: tk.Misc) -> list[tk.Misc]:
     children = widget.winfo_children()
     return [*children, *(found for child in children for found in _widgets(child))]
+
+
+# ---- the library page
+
+
+@pytest.fixture
+def library_app(make_app: Callable[..., App], tmp_path: Path) -> App:
+    """A window with three saved videos."""
+    app = make_app()
+    type_links(app, "\n".join(VIDEO_IDS))
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    return app
+
+
+def open_library(app: App) -> None:
+    app.tabs.select(2)
+    app.root.update()
+    library_done(app)
+
+
+def library_done(app: App) -> None:
+    wait_until(app, lambda: not app.library.background.running)
+
+
+def library_lines(app: App) -> list[tuple[str, ...]]:
+    lines = app.library.list
+    return [tuple(map(str, lines.item(row, "values"))) for row in lines.get_children()]
+
+
+def ask(app: App, question: str) -> str:
+    app.library.question.set(question)
+    app.library.refresh()
+    library_done(app)
+    return app.library.message.get()
+
+
+def test_library_without_files(make_app: Callable[..., App], tmp_path: Path) -> None:
+    app = make_app()
+    open_library(app)
+    assert app.library.message.get() == f"Nothing saved yet in {tmp_path / 'out'}"
+    (tmp_path / "out").mkdir()
+    assert ask(app, "") == library_page.EMPTY
+    assert "disabled" in app.library.copy_button.state()
+
+
+def test_library_shows_and_finds(library_app: App, own_state: Path) -> None:
+    app = library_app
+    open_library(app)
+    assert app.library.message.get() == "3 videos saved."
+    assert [line[0] for line in library_lines(app)] == ["How Transformers Work"] * 3
+    assert "English" in library_lines(app)[0][2]
+    assert ask(app, "transformers") == "Found in 3 places in 3 videos."
+    assert ask(app, "zebra") == "Nothing found in 3 videos."
+    assert library_lines(app) == []
+    app.library._clear()
+    library_done(app)
+    assert len(library_lines(app)) == 3
+
+
+def test_a_found_passage_and_its_link(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = library_app
+    opened: list[str] = []
+    monkeypatch.setattr(os, "startfile", opened.append, raising=False)
+    open_library(app)
+    ask(app, "text")
+    page = app.library
+    page.list.selection_set(page.list.get_children()[0])
+    app.root.update()
+    shown = page.passage.get("1.0", "end")
+    assert "How Transformers Work" in shown
+    first, last = page.passage.tag_ranges("found")[:2]
+    assert page.passage.get(first, last).startswith("text")
+    page.copy_link()
+    assert app.root.clipboard_get().startswith("https://www.youtube.com/watch?v=video0000")
+    page.open_folder()
+    assert opened == [str(Path(app.settings.default_folder))]
+
+
+def test_asking_again_while_it_searches(library_app: App) -> None:
+    app = library_app
+    app.library.question.set("transformers")
+    app.library.refresh()
+    app.library.question.set("zebra")
+    app.library.refresh()
+    wait_until(app, lambda: app.library.message.get() == "Nothing found in 3 videos.")
+
+
+@pytest.mark.parametrize(
+    ("tool", "message", "count"),
+    [
+        (library_page.make_one, "Made out - AI pack.md from 3 transcripts: about ", 4),
+        (library_page.make_clean, "Made 3 clean copies.", 6),
+        (library_page.make_sides, library_page.NOTHING_THERE, 3),
+    ],
+)
+def test_tools_for_a_folder(
+    library_app: App,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    tool: Callable[[Path], str],
+    message: str,
+    count: int,
+) -> None:
+    app = library_app
+    monkeypatch.setattr(
+        library_page.filedialog, "askdirectory", lambda **_options: str(tmp_path / "out")
+    )
+    app.library.make(tool)
+    library_done(app)
+    assert app.library.message.get().startswith(message)
+    assert len(list((tmp_path / "out").iterdir())) == count
+
+
+def test_no_folder_chosen(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(library_page.filedialog, "askdirectory", lambda **_options: "")
+    library_app.library.make(library_page.make_one)
+    assert not library_app.library.background.running
+
+
+def test_closing_while_the_library_reads(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = library_app
+    go = threading.Event()
+
+    def slow(_folder: Path) -> str:
+        go.wait(5)
+        return "done"
+
+    monkeypatch.setattr(
+        library_page.filedialog, "askdirectory", lambda **_options: app.settings.default_folder
+    )
+    app.library.make(slow)
+    app.close()
+    assert app.root.winfo_exists()  # the files are finished first
+    go.set()
+    end = time.monotonic() + 5
+    with contextlib.suppress(tk.TclError):
+        while app.root.winfo_exists():
+            assert time.monotonic() < end
+            app.root.update()

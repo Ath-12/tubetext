@@ -2,10 +2,30 @@
 
 from datetime import datetime
 
+from tubetext.core.library import Found
+
+BEING_UPDATED = "Another TubeText is reading your files now, so something may be missing here."
+
 
 def videos(count: int) -> str:
     """Return ``1 video`` or ``3 videos``."""
     return f"{count} video" if count == 1 else f"{count} videos"
+
+
+def files(count: int) -> str:
+    """Return ``1 file`` or ``3 files``."""
+    return f"{count} file" if count == 1 else f"{count} files"
+
+
+def answer(found: Found, saved: int) -> str:
+    """Say how much a search found. ``saved`` is how many videos were searched."""
+    if not found.hits:
+        return f"Nothing found in {videos(saved)}."
+    places = f"{found.passages} place" if found.passages == 1 else f"{found.passages} places"
+    text = f"Found in {places} in {videos(found.videos)}."
+    if len(found.hits) < found.passages:
+        text = f"The best {len(found.hits)} of {places} in {videos(found.videos)}."
+    return text if found.every_word else f"No place has all the words. {text}"
 
 
 def left_over(

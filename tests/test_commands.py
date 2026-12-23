@@ -285,3 +285,32 @@ def test_pack_from_the_command_line(run: Commands, capsys: pytest.CaptureFixture
 def test_pack_sizes_that_make_no_sense(run: Commands, size: str) -> None:
     with pytest.raises(SystemExit):
         run("pack", str(run.folder), "--size", size)
+
+
+def test_search_from_the_command_line(
+    run: Commands, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    run("inbox", "add", LINK)
+    run("sync")
+    run.calls.clear()
+    capsys.readouterr()
+    assert run("search", "transformers", "-n", "1") == 0
+    text = capsys.readouterr().out
+    assert "1. How Transformers Work (English)" in text
+    assert "https://www.youtube.com/watch?v=video000001" in text
+    assert "The best 1 of 3 places in 3 videos." in text
+    assert run("search", "nowhere", "at", "all") == 1
+    assert "Nothing found in 3 videos." in capsys.readouterr().out
+    assert run("search", "--rebuild") == 0
+    assert "3 videos can be searched." in capsys.readouterr().out
+    assert run("search") == 2
+    assert run("search", '"') == 2
+    assert run("search", "x", "-o", str(tmp_path / "missing")) == 2
+    assert "no such folder" in capsys.readouterr().err
+    assert run.calls == []
+
+
+@pytest.mark.parametrize("number", ["0", "-1", "201", "x"])
+def test_search_with_a_wrong_number(run: Commands, number: str) -> None:
+    with pytest.raises(SystemExit):
+        run("search", "x", "-n", number)

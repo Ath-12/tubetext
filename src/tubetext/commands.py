@@ -3,6 +3,7 @@
 import argparse
 import logging
 import re
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +22,9 @@ from tubetext.core import config
 from tubetext.core.config import Settings, SettingsError
 from tubetext.core.convert import NOT_OURS, ONLY_TEXT, clean_copies
 from tubetext.core.files import FileSafetyError
+from tubetext.core.formatters import timestamp
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
+from tubetext.core.library import Library, LibraryError, excerpt
 from tubetext.core.models import BatchResult, Status
 from tubetext.core.pack import (
     DEFAULT_SIZE,
@@ -36,9 +39,11 @@ from tubetext.core.pipeline import BatchOptions, Services
 from tubetext.core.runner import BusyError
 from tubetext.core.tokens import about
 from tubetext.core.urls import parse_links
-from tubetext.words import videos, when
+from tubetext.words import BEING_UPDATED, answer, files, videos, when
 
 _log = logging.getLogger("tubetext.commands")
+MOST_RESULTS = 200
+PROGRESS_SECONDS = 3.0
 ServicesFactory = Callable[[Settings], Services]
 
 
@@ -342,6 +347,83 @@ def _pack(arguments: argparse.Namespace, _session: Session) -> int:
     return EXIT_SOME_FAILED if pack.unreadable else EXIT_OK
 
 
+# ---- search
+
+
+def _describe_search(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Find words in everything you saved, with a link to the moment they are said. "
+        "Nothing is downloaded. The search works on your computer only."
+    )
+    parser.add_argument(
+        "words",
+        nargs="*",
+        metavar="WORD",
+        help="words to find, in any order; for an exact phrase put quotes inside single "
+        "quotes: '\"like this\"'",
+    )
+    parser.add_argument(
+        "-o", "--folder", type=Path, metavar="DIR", help="search here instead of in your folder"
+    )
+    parser.add_argument(
+        "-n", type=_count, default=10, metavar="NUMBER", help="show at most so many (default: 10)"
+    )
+    parser.add_argument(
+        "--rebuild", action="store_true", help="read all files again before the search"
+    )
+
+
+def _count(text: str) -> int:
+    if not text.isascii() or not text.isdigit() or not 0 < int(text) <= MOST_RESULTS:
+        raise argparse.ArgumentTypeError(f"write a number from 1 to {MOST_RESULTS}")
+    return int(text)
+
+
+def _search(arguments: argparse.Namespace, session: Session) -> int:
+    question = " ".join(arguments.words)
+    if not arguments.rebuild and not question.strip():
+        complain("Write what to search for, for example: tubetext search water cycle")
+        return EXIT_BAD_INPUT
+    folder: Path = arguments.folder or session.options.folder
+    try:
+        with Library(session.state, folder) as library:
+            if arguments.rebuild:
+                library.forget()
+            changes = library.update(_say_progress())
+            if changes.unreadable:
+                complain(f"No text was found in {files(changes.unreadable)}.")
+            if not changes.complete:
+                complain(BEING_UPDATED)
+            if not question.strip():
+                print(f"{videos(changes.videos)} can be searched.")
+                return EXIT_OK
+            found = library.search(question, arguments.n)
+    except LibraryError as error:
+        return _refuse(error, EXIT_BAD_INPUT)
+    for number, hit in enumerate(found.hits, start=1):
+        moment = f"[{timestamp(hit.start, hit.start >= 3600)}] " if hit.start is not None else ""
+        print(f"{number}. {hit.entry.title} ({hit.entry.language_name or hit.entry.language})")
+        if not hit.is_title:
+            print(f"   {moment}{excerpt(hit, 220)[0]}")
+        print(f"   {hit.url}")
+        print(f"   {hit.entry.path}\n")
+    print(answer(found, changes.videos))
+    return EXIT_OK if found.hits else EXIT_SOME_FAILED
+
+
+def _say_progress() -> Callable[[int, int], None]:
+    """Report on a long update every few seconds."""
+    last = time.monotonic()
+
+    def report(done: int, count: int) -> None:
+        nonlocal last
+        if time.monotonic() - last > PROGRESS_SECONDS:
+            last = time.monotonic()
+            print(f"Reading your files: {done} of {count}", flush=True)
+
+    return report
+
+
 Describe = Callable[[argparse.ArgumentParser], None]
 Run = Callable[[argparse.Namespace, Session], int]
 COMMANDS: dict[str, tuple[Describe, Run]] = {
@@ -350,4 +432,5 @@ COMMANDS: dict[str, tuple[Describe, Run]] = {
     "clean": (_describe_clean, _clean),
     "pair": (_describe_pair, _pair),
     "pack": (_describe_pack, _pack),
+    "search": (_describe_search, _search),
 }

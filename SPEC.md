@@ -20,7 +20,7 @@ No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
 One shared core engine, two front-ends:
 
 ### 4.1 Desktop window (main way to use it)
-Launched with `tubetext` (no arguments) or from a desktop shortcut. A single small window, top to bottom:
+Launched with `tubetext` (no arguments) or from a desktop shortcut. One window with three pages: **Save**, **Inbox** (§5.3) and **Library** (§7.9). The Save page, top to bottom:
 
 1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). Lines starting with `#` are ignored, as in `--file`. A **Paste** button next to it pastes from the clipboard.
 2. **Save to** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
@@ -63,6 +63,7 @@ tubetext inbox [add|remove URL ...]  show or change the remembered playlists
 tubetext clean PATH ... [--force]    make clean copies of saved files (§7.4)
 tubetext pair FOLDER ... [-f md|txt] [--force]    make side-by-side files from saved files (§7.6)
 tubetext pack PATH ... [options]     put saved transcripts into one file for an AI (§7.8)
+tubetext search WORDS ... [options]  find words in everything that was saved (§7.9)
   --version
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
@@ -260,6 +261,16 @@ Off by default: window checkbox **Also save original and English side by side**,
 - **The number of tokens is an estimate.** 0.28 tokens per Latin letter, 0.5 per digit or sign and for Greek, Cyrillic and Arabic letters, 0.7 for Indian and other Asian alphabets, 1 per Chinese character. In Indian scripts AI models differ by a factor of three. If more than a fifth of the text of a file is in such scripts, the file and the command say that the real number can be half or double.
 - A pack doesn't count as a transcript when TubeText looks for saved videos.
 - Exit codes: 0 fine, 1 a file was left out or nothing could be written, 2 no transcripts found or a wrong option.
+
+### 7.9 Library search
+`tubetext search WORDS … [-o DIR] [-n NUMBER] [--rebuild]` and the **Library** page find words in all saved transcripts of the user's folder and its subfolders. Nothing is fetched and no file in that folder is changed.
+- **A result** is a passage: title, language, time, text, and a link to the start of the passage. A file without times gives the link to the video. Titles, channels and chapter names are searched too. At most 5 passages of one video are in a list.
+- **Words** may stand in any order and match the beginning of a word (`plant` finds `plants`). `"words in quotes"` must follow each other. If no passage has all words, the ones with some of them are shown, and the answer says so.
+- **All scripts:** capitals, accents, vowel points in Arabic and Hebrew and the dot below in Hindi don't count, and `हिन्दी` finds `हिंदी`. Chinese, Japanese and Thai are searched letter by letter, because they have no spaces.
+- **One file per video and language** is searched: Markdown before text, JSON, WebVTT, SRT; a clean copy only if its original is gone. AI packs, side-by-side files and other notes are not searched, and neither is what the user wrote below the transcript.
+- **The index** is an SQLite file per folder in `index` next to the settings. The saved files are the truth: before every search TubeText looks which files are new, changed (by time and size), moved or gone. It can be deleted at any time; `--rebuild` makes it again, and a damaged one is replaced by itself. If another TubeText is just reading new files, the search uses what is there and says so.
+- **The Library page** shows the newest 100 videos, or the best 100 passages after a search. The chosen passage is shown whole, with the words marked, and buttons for **Copy link** and **Open folder**. It works while videos are being fetched. **Make files from a folder** offers clean copies (7.4), side-by-side files (7.6) and an AI pack with the default options (7.8).
+- Exit codes: 0 found, 1 nothing found, 2 no such folder or nothing to search for.
 
 ## 8. Settings (remembered)
 Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/config.json` (on Windows: `%LOCALAPPDATA%\tubetext\config.json`).

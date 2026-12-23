@@ -36,7 +36,8 @@ Enforce it this way:
 - **Never overwrite** an existing file; pick a new `(n)` name.
 - Write whole files only: write to a uniquely named `.tmp` in the same folder, then move it to the final name with an operation that fails if that name exists (never `os.replace` for transcripts). On a clash, pick the next `(n)`. Clean the `.tmp` on failure.
 - Temp files for engine B live in `tempfile.TemporaryDirectory()` and are deleted automatically.
-- Never delete or modify any other file in the user's folders.
+- Never delete or modify any other file in the user's folders. The search index lies outside them; TubeText may delete and rebuild it.
+- Search words never become part of an SQL command. In the full-text query they stand in quotes and consist only of letters and digits.
 
 ### S5. Output content safety
 - Strip control characters (except `\n`) from all text before writing.
@@ -63,6 +64,7 @@ Enforce it this way:
 
 ### S8. Privacy
 - Logs contain no transcript text. Logs and config stay on the user's machine.
+- The search index does contain the text of the saved transcripts. It lies next to the settings, never leaves the computer, and what is no longer in the folder is removed at the next search.
 - The repo must not contain any transcripts, personal paths, or the user's config.
 
 ### S9. Legal hygiene
