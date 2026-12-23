@@ -16,7 +16,7 @@ from tubetext.core.formatters import (
     markdown_body,
     text_body,
 )
-from tubetext.core.models import Paragraph, Segment
+from tubetext.core.models import Chapter, Paragraph, Section, Segment
 from tubetext.core.reader import (
     FRONT_MATTER_END,
     MAX_FILE_BYTES,
@@ -118,15 +118,18 @@ def _rebuild(body: Body, video_id: str, name: str) -> str:
             f"converted_from: {json.dumps(name, ensure_ascii=False)}",
         ]
         before = [*kept, *own, *body.before[end:]]
+    write = text_body if body.is_text else markdown_body
     lines: list[str] = []
     for is_ours, blocks in groupby(body.blocks, lambda block: isinstance(block, Paragraph)):
         if is_ours:
             said = [Segment(b.start, b.text) for b in blocks if isinstance(b, Paragraph)]
-            write = text_body if body.is_text else markdown_body
             lines += write(sections(said), style)
         else:
             for block in blocks:
-                lines += [*(block.lines if isinstance(block, Kept) else ()), ""]
+                if isinstance(block, Chapter):
+                    lines += write([Section(block, ())], style)
+                else:
+                    lines += [*(block.lines if isinstance(block, Kept) else ()), ""]
     whole = [*before, "", *lines, *body.after]
     return "\n".join(whole).rstrip("\n") + "\n"
 

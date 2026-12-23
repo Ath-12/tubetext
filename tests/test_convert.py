@@ -1,6 +1,7 @@
 """Tests for clean copies of files that were saved earlier."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -315,3 +316,60 @@ def test_search_and_other_readers_see_what_the_user_added(tmp_path: Path) -> Non
     body = read_body(source.read_text("utf-8"))
     assert body is not None
     assert [p.text for p in body.sections[-1].paragraphs[-2:]] == ["- a [note](x.md)", "- two"]
+
+
+@pytest.mark.parametrize(
+    "remark",
+    [
+        "[00:40](https://youtu.be/AAAAAAAAAAA?t=40) compare with this talk",
+        f"[00:40](https://youtu.be/{ID}?t=40) look here",
+        f"[00:40](https://www.youtube.com/watch?v={ID}&t=99s) not the same time",
+        "[00:40](https://example.com/?t=40) x",
+    ],
+)
+def test_links_in_time_of_the_user_are_kept(tmp_path: Path, remark: str) -> None:
+    for file_format in ("md", "txt"):
+        source = save(tmp_path, file_format)
+        text = source.read_text("utf-8-sig") + f"\n{remark}\n"
+        source.write_text(text, "utf-8-sig" if file_format == "txt" else "utf-8")
+        copy = clean_copy(source).copy
+        assert copy is not None
+        assert copy.read_text("utf-8-sig").endswith(f"\n\n{remark}\n")
+
+
+@pytest.mark.parametrize("line", ["Style: clean notes", "Style: clean"])
+def test_the_style_comes_from_the_header_only(tmp_path: Path, line: str) -> None:
+    source = save(tmp_path)
+    content = source.read_text("utf-8").replace("## Transcript", f"{line}\n\n## Transcript")
+    source.write_text(content + "\n### My notes\n\n- one\n", "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    assert copy.read_text("utf-8").endswith("\n\n### My notes\n\n- one\n")
+
+
+@pytest.mark.parametrize("line", ["```js", "`````", "~~~", "```js\n~~~x"])
+def test_open_code_blocks_do_not_take_forever(line: str) -> None:
+    started = time.monotonic()
+    text = f"{line}\n" * 30_001
+    body = read_body(f'---\nvideo_id: "{ID}"\n---\n\n## Transcript\n\n{text}')
+    assert body is not None
+    assert time.monotonic() - started < 10
+
+
+def test_a_short_text_file_with_many_remarks(tmp_path: Path) -> None:
+    text = f"Title: x\nVideo: https://youtu.be/{ID}\n{'-' * 40}\n\n[00:00] hello\n\nremark\n\n"
+    source = tmp_path / "x.txt"
+    source.write_text(f"{text}[00:30] you\n\nmore\n\nand more\n", "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    assert copy.read_text("utf-8-sig").endswith(
+        "[00:00] hello\n\nremark\n\n[00:30] you\n\nmore\n\nand more\n"
+    )
+
+
+def test_long_paragraphs_without_times_are_cut(tmp_path: Path) -> None:
+    source = save(tmp_path, timestamps=False, paragraph_seconds=600)
+    source.write_text(source.read_text("utf-8").replace("।", "").replace(".", ""), "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    assert max(map(len, copy.read_text("utf-8").split("\n"))) < 1700

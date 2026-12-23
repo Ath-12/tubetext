@@ -156,7 +156,7 @@ def short_lines(segments: Sequence[Segment]) -> Iterator[Segment]:
             longest = min(longest, segments[position + 1].start - segment.start)
         seconds = min(longest, segment.duration or longest)
         parts = [segment.text]
-        if seconds > LONG_SECONDS:
+        if seconds > LONG_SECONDS or _width(segment.text) > TOO_MUCH:
             parts = [part for text in _sentences(segment.text) for part in _portions(text)]
         whole = sum(map(_width, parts))
         passed = 0.0
