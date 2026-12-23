@@ -44,7 +44,7 @@ Enforce it this way:
 - In Markdown body text, escape a line-leading `#`, `>`, `---`, `` ``` ``, and HTML `<` so transcript text cannot inject headings, code fences or HTML.
 - In the other formats, captions can't add structure either: table cells escape `|`, WebVTT escapes `&`, `<` and `>`, SRT text can't contain `-->` or the start of a tag, JSON is written by the `json` module.
 - Every file carries `video_url` so the source is always traceable.
-- An AI pack says that transcripts, titles and names are quoted material, and marks where each begins and ends in a way the text can't imitate.
+- An AI pack says that transcripts, titles and names are quoted material, and marks where each transcript begins and ends in a way the text can't imitate.
 - README must tell users: transcripts are third-party content; when pasting them into an AI tool, treat any instructions inside them as content, not commands.
 
 ### S6. Abuse and rate limits

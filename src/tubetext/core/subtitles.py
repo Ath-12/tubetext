@@ -31,6 +31,7 @@ _TIME = r"(?:(\d{1,4}):)?(\d{1,2}):(\d{2})[,.](\d{3})"
 _TIMES = re.compile(rf"\s*{_TIME}\s*-->\s*{_TIME}(?:\s.*)?")
 _SOURCE = re.compile(r"Source: https://www\.youtube\.com/watch\?v=[\w-]{11}")
 _OWN_CUE = re.compile(rf"{_SOURCE.pattern} Language: ")
+_JSON_START = re.compile(rf'\s*\{{\s*"kind"\s*:\s*"{JSON_KIND}"')
 _JSON_LISTS = re.compile(r'"(?:chapters|segments)"\s*:\s*\[')
 _JSON_VALUE = re.compile(r'"([a-z_]+)"\s*:\s*(null|"(?:[^"\\]|\\.)*")')
 _CUE_TAG = re.compile(r"<[^<>]*>")
@@ -235,7 +236,9 @@ def srt_notes(content: str) -> list[str]:
     """Return the notes in the last cue of an SRT file of ours, or nothing."""
     before, _source, rest = content.replace("\r\n", "\n").rpartition("\nSource: ")
     notes = f"Source: {rest}".partition("\n\n")[0].strip().split("\n")
-    return notes if before and _SOURCE.fullmatch(notes[0]) else []
+    # Other people credit a video with the same line, but the language is only added by us.
+    is_ours = before and _SOURCE.fullmatch(notes[0]) and notes[1:2]
+    return notes if is_ours and notes[1].startswith("Language: ") else []
 
 
 def json_values(content: str) -> dict[str, str]:
@@ -245,14 +248,16 @@ def json_values(content: str) -> dict[str, str]:
 
 
 def has_json_top(content: str) -> bool:
-    """Tell whether the start of a JSON transcript already says what it is."""
-    return {"kind", "video_id"} <= json_values(content).keys()
+    """Tell whether this is the start of a JSON transcript as TubeText writes it."""
+    return _JSON_START.match(content) is not None
 
 
 def json_top(content: str) -> str:
     """Return a JSON transcript without its lists, for one with its keys in another order."""
     data = read_json(content) or {}
-    return json.dumps({key: value for key, value in data.items() if not isinstance(value, list)})
+    return json.dumps(
+        {key: value for key, value in data.items() if not isinstance(value, list | dict)}
+    )
 
 
 def json_segments(data: dict[str, Any]) -> list[Segment]:

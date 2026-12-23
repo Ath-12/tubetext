@@ -35,6 +35,7 @@ from tubetext.core.subtitles import (
     read_cues,
     read_json,
 )
+from tubetext.core.text import single_line
 from tubetext.core.urls import LinkError, is_video_id, moment_url, parse_video_id
 
 READABLE = frozenset({".md", ".txt", ".srt", ".vtt", ".json"})
@@ -465,12 +466,23 @@ def find_videos(root: Path) -> dict[str, dict[str, Path]]:
     return videos
 
 
-def playlist_position(path: Path) -> int | None:
-    """Return the position in the playlist that a saved file names, without reading it all."""
+def plain_name(value: str | None) -> str:
+    """Return a channel or a playlist without the address that text files show after it."""
+    return single_line(value or "").split(" (https://")[0]
+
+
+def playlist_place(path: Path) -> tuple[str, int] | None:
+    """Return the playlist and the position in it that a saved file names, if any."""
     try:
         header = read_header(read_edge(path)) or {}
     except (OSError, UnicodeError):
         return None
+    position = position_in(header)
+    return None if position is None else (plain_name(header.get("playlist")), position)
+
+
+def position_in(header: Header) -> int | None:
+    """Return the position in the playlist that a header names."""
     found = re.fullmatch(r"(\d{1,6})", header.get("playlist_position") or "") or re.search(
         r"\), video (\d{1,6})$", header.get("playlist") or ""
     )

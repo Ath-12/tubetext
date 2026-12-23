@@ -39,6 +39,7 @@ _MADE_HERE = {
     "vtt": re.compile(r"\AWEBVTT\b[^\0]*\nFetched: .* by tubetext "),
     "json": re.compile(r'\A\s*\{[^\0]*?"kind"\s*:\s*"tubetext-transcript"'),
 }
+_MOST_JSON = 5_000_000  # bytes; the captions of ten hours are about 3 MB
 EDGE = 16_000  # characters; what is known about a transcript is well within it
 _EXTENSIONS = {"md", "txt", "srt", "vtt", "json"}
 
@@ -103,10 +104,12 @@ def read_edge(path: Path) -> str:
     if path.suffix.lower() != ".srt":
         with path.open(encoding="utf-8-sig") as stream:
             start = stream.read(EDGE)
-            is_json = path.suffix.lower() == ".json" and JSON_KIND in start
-            if is_json and not has_json_top(start):
-                return json_top(start + stream.read(MAX_FILE_BYTES))
-            return start
+            if not start.lstrip().startswith("{") or has_json_top(start):
+                return start
+            if path.suffix.lower() != ".json" or path.stat().st_size > _MOST_JSON:
+                return ""
+            whole = start + stream.read(_MOST_JSON)
+            return json_top(whole) if JSON_KIND in whole else ""
     with path.open("rb") as raw:
         raw.seek(max(path.stat().st_size - EDGE, 0))
         text = raw.read().decode("utf-8", "ignore")
@@ -236,7 +239,8 @@ def write_numbered(
 ) -> tuple[Path, ...]:
     """Write new files that belong together, all or none, and return their paths.
 
-    If one of the names is taken, all of them get the same number, e.g. ``(2)``.
+    If one of the names is taken, all of them get the same number, e.g. ``(2)``. A set with
+    another number of parts counts too, so that two sets never look like one.
     """
     root = ensure_folder(folder)
     room = MAX_PATH - _windows_length(str(root)) - 1 - max(map(len, endings)) - 6 - len(suffix)
@@ -245,11 +249,16 @@ def write_numbered(
         safe = _cut(safe, len(safe) - 1)
     if not safe:
         raise FileSafetyError("The folder path is too long. Choose a folder with a shorter path.")
+    alike = "|".join({re.sub(r"\d+", r"\\d+", re.escape(ending)) for ending in endings})
+    there = "\n".join(path.name for path in root.iterdir())
     for copy in range(1, MAX_COPIES + 1):
         number = f" ({copy})" if copy > 1 else ""
         paths = [root / f"{safe}{ending}{number}{suffix}" for ending in endings]
         for path in paths:
             check_inside(path, root)
+        same = rf"^{re.escape(safe)}(?:{alike}){re.escape(number + suffix)}$"
+        if re.search(same, there, re.IGNORECASE | re.MULTILINE):
+            continue
         if not any(path.exists() for path in paths) and _write_all(paths, contents):
             return tuple(paths)
     raise FileSafetyError("There are too many files with this name in the folder already.")
@@ -270,6 +279,9 @@ def _write_all(paths: Sequence[Path], contents: Sequence[bytes]) -> bool:
         raise FileSafetyError(
             "The file could not be saved. Check that the folder is writable and the disk has space."
         ) from error
+    except BaseException:  # Ctrl+C
+        _remove(written)
+        raise
     return True
 
 

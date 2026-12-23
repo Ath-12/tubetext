@@ -327,3 +327,24 @@ def test_very_many_lines_at_the_same_time() -> None:
     assert time.monotonic() - started < 20
     assert all(item.duration for item in shown)
     assert " ".join(item.text for item in shown).split()[-2:] == ["w39999", "x"]
+
+
+def test_subtitles_of_others_that_credit_the_video(tmp_path: Path) -> None:
+    path = tmp_path / f"T [{ID}].en.srt"
+    credit = f"1\n00:00:00,000 --> 00:00:02,000\nSource: {canonical_url(ID)}\n"
+    for more in ("", "by me\n", "\n2\n00:00:03,000 --> 00:00:04,000\nLanguage: is hard\n"):
+        path.write_text(credit + more, "utf-8")
+        assert find_videos(tmp_path) == {}
+
+
+def test_json_is_only_ours_if_the_whole_file_is(tmp_path: Path) -> None:
+    ours = json.loads(render(document(), "json"))
+    for name in ("x.json", "x.md", "x.txt", "x.vtt", f"T [{ID}].hi.json"):
+        path = tmp_path / name
+        path.write_text(json.dumps({"items": [ours], "first": ours}), "utf-8")
+        assert find_videos(tmp_path) == {}, name
+        path.unlink()
+    ours["chapters"] = [{"start": n, "title": "x" * 40} for n in range(900)]
+    path = tmp_path / "lesson.json"
+    path.write_text(json.dumps(ours, sort_keys=True, indent=2), "utf-8")
+    assert find_videos(tmp_path) == {ID: {"hi": path}}

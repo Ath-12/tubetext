@@ -11,15 +11,21 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from tubetext.core.files import write_numbered
+from tubetext.core.files import FileSafetyError, write_numbered
 from tubetext.core.formatters import (
     TOOL,
     escape_markdown,
     front_matter,
     timestamp,
 )
-from tubetext.core.models import Chapter
-from tubetext.core.reader import SavedText, find_videos, identify, playlist_position, read_saved
+from tubetext.core.reader import (
+    SavedText,
+    find_videos,
+    identify,
+    plain_name,
+    playlist_place,
+    read_saved,
+)
 from tubetext.core.subtitles import split_text
 from tubetext.core.text import single_line
 from tubetext.core.tokens import about, estimate_tokens, is_unsure
@@ -30,7 +36,9 @@ PACK_KIND = "tubetext-pack"
 LANGUAGES = ("english", "original", "both")
 DEFAULT_SIZE = 100_000
 MIN_SIZE = 5_000
-_RESERVE = 600  # tokens for the top of a file
+_RESERVE = 700  # tokens for the top of a file
+_LONGEST_NAME = 200  # characters of a title, so that it can't fill a file
+_PARTS_LISTED = 12  # with more parts, a file only tells what is in the ones next to it
 _LONG_TEXT = 4_000  # characters; a longer paragraph may be cut in an emergency
 _NUMBER = re.compile(r"\d+")
 
@@ -72,7 +80,8 @@ class _Block:
     text: str
     tokens: int
     is_chapter: bool
-    time: str
+    time: str  # empty if the file has no times
+    said: str  # the words of a paragraph, not escaped
 
 
 @dataclass(frozen=True)
@@ -94,36 +103,49 @@ def choose_files(paths: Iterable[Path], language: str = "english") -> list[Path]
     A file that is named is always taken. In a folder, ``language`` decides: the English
     version if there is one, the original, or both.
     """
-    chosen: dict[Path, None] = {}
-    seen: set[tuple[str, str]] = set()
-    for path in paths:
-        if not path.is_dir():
-            chosen[path.resolve()] = None
-            if (saved := identify(path)) is not None:
-                seen.add((saved.video_id, saved.language))
-            continue
-        found: list[Path] = []
-        for video_id, files in find_videos(path).items():
-            for code in _languages(files, language):
-                if (video_id, code) not in seen:
-                    seen.add((video_id, code))
-                    found.append(files[code].resolve())
-        chosen |= dict.fromkeys(sorted(found, key=_order))
-    return list(chosen)
+    named = [path.resolve() for path in paths if not path.is_dir()]
+    known = [saved for path in named if (saved := identify(path)) is not None]
+    seen = {_key(saved.video_id, saved.language, language) for saved in known}
+    folders = [path for path in paths if path.is_dir()]
+    videos: dict[str, dict[str, Path]] = {}
+    for folder in folders:
+        for video_id, files in find_videos(folder).items():
+            for code, path in files.items():
+                videos.setdefault(video_id, {}).setdefault(code, path.resolve())
+    found = [
+        files[code]
+        for video_id, files in videos.items()
+        for code in _languages(files, language)
+        if _key(video_id, code, language) not in seen
+    ]
+    order = [folder.resolve() for folder in folders]
+    return list(dict.fromkeys([*named, *sorted(found, key=lambda path: _order(path, order))]))
+
+
+def _key(video_id: str, code: str, language: str) -> tuple[str, str]:
+    """What must not be in a pack twice: a video, or with both languages a language of it."""
+    return video_id, code if language == "both" else ""
 
 
 def _languages(files: Iterable[str], wanted: str) -> list[str]:
     english = [code for code in files if code == "en"]
-    original = [code for code in files if code != "en"]
+    original = sorted(code for code in files if code != "en")
     if wanted == "both":
         return original + english
-    return (english or original) if wanted == "english" else (original or english)
+    return ((english or original) if wanted == "english" else (original or english))[:1]
 
 
-def _order(path: Path) -> tuple[object, ...]:
-    """Folder by folder; in a playlist by position, else by name with 2 before 10."""
-    name = _NUMBER.sub(lambda digits: digits[0].zfill(12), path.name.casefold())
-    return str(path.parent).casefold(), playlist_position(path) or 10**9, name
+def _order(path: Path, folders: Sequence[Path]) -> tuple[object, ...]:
+    """Folder by folder, playlist by playlist, then by name with 2 before 10."""
+    first = next((n for n, folder in enumerate(folders) if path.is_relative_to(folder)), 0)
+    place = playlist_place(path)
+    playlist, position = place or ("", 0)
+    parents = tuple(map(_by_number, path.parent.parts))
+    return first, parents, place is None, _by_number(playlist), position, _by_number(path.name)
+
+
+def _by_number(name: str) -> str:
+    return _NUMBER.sub(lambda digits: digits[0].zfill(12), name.casefold())
 
 
 # ---- making the pack
@@ -138,6 +160,7 @@ def make_pack(
     """Write the chosen files as one pack into ``folder``. No file is ever replaced.
 
     Raises FileSafetyError if it can't be written, and ValueError if there is no text.
+    Every file stays below the size, also with hundreds of transcripts.
     """
     videos: list[_Video] = []
     unreadable: list[Path] = []
@@ -154,19 +177,17 @@ def make_pack(
     if not videos:
         raise ValueError("no transcripts")
     made = now()
-    unsure = is_unsure("".join(block.text for video in videos for block in video.blocks))
     limit = max(options.size, MIN_SIZE) if options.size else 0
     reserve = _RESERVE
     while True:
         parts = _divide(videos, limit - reserve if limit else None)
-        texts = [
-            _render(parts, number, len(videos), options, made, unsure=unsure)
-            for number in range(len(parts))
-        ]
+        texts = [_render(parts, number, len(videos), options, made) for number in range(len(parts))]
         counts = tuple(map(estimate_tokens, texts))
-        if not limit or max(counts) <= limit or reserve > limit // 2:
+        if not limit or max(counts) <= limit:
             break
-        reserve += max(counts) - limit + 50  # a long name, or a long list of other parts
+        reserve += max(counts) - limit + 50  # a long name
+        if reserve > limit // 2:  # can't happen, as everything at the top is short
+            raise FileSafetyError("The transcripts don't fit. Choose a bigger size.")
     names = [
         f"part {number} of {len(parts)}" if len(parts) > 1 else ""
         for number in range(1, len(parts) + 1)
@@ -178,24 +199,29 @@ def make_pack(
         ".md",
         [text.encode("utf-8") for text in texts],
     )
-    return Pack(files, counts, len(videos), tuple(unreadable), unsure)
+    return Pack(files, counts, len(videos), tuple(unreadable), any(map(_is_unsure, parts)))
 
 
 def _video(number: int, saved: SavedText, options: PackOptions) -> _Video:
     header = saved.header
     video_id = header.get("video_id") or ""
     has_times = options.timestamps and saved.timestamps
-    language = single_line(header.get("language_name") or header.get("language") or "")
+
+    def short(text: str | None) -> str:
+        text = single_line(text or "")
+        return text if len(text) <= _LONGEST_NAME else f"{text[:_LONGEST_NAME].rstrip()}\u2026"
+
+    language = short(header.get("language_name") or header.get("language"))
     if note := _language_note(saved):
-        language = f"{language} ({note})" if language else note
-    channel = single_line(header.get("channel") or "").split(" (https://")[0]
-    playlist = single_line(header.get("playlist") or "").split(" (https://")[0]
+        language = short(f"{language} ({note})" if language else note)
+    channel = short(plain_name(header.get("channel")))
+    playlist = short(plain_name(header.get("playlist")))
     facts = (
         f"Link: {canonical_url(video_id)}",
         *([f"Channel: {channel}"] if channel else []),
         *([f"Playlist: {playlist}"] if playlist else []),
         *(
-            f"{label}: {single_line(value)}"
+            f"{label}: {short(value)}"
             for label, key in (("Uploaded", "upload_date"), ("Length", "duration"))
             if (value := header.get(key))
         ),
@@ -203,7 +229,7 @@ def _video(number: int, saved: SavedText, options: PackOptions) -> _Video:
     )
     return _Video(
         number,
-        single_line(header.get("title") or "") or video_id,
+        short(header.get("title")) or video_id,
         tuple(map(escape_markdown, facts)),
         tuple(_blocks(saved, timestamps=has_times)),
         has_times,
@@ -224,22 +250,26 @@ def _language_note(saved: SavedText) -> str:
 
 def _blocks(saved: SavedText, *, timestamps: bool) -> Iterable[_Block]:
     hours = any(p.start >= 3600 for part in saved.sections for p in part.paragraphs)
+
+    def time(start: float) -> str:
+        return timestamp(int(start), hours) if saved.timestamps else ""
+
     for part in saved.sections:
-        time = f"{timestamp(int(part.chapter.start), hours)}" if part.chapter else ""
         if part.chapter is not None:
-            yield _block(_heading(part.chapter), time, is_chapter=True)
+            title = single_line(part.chapter.title)[:_LONGEST_NAME]
+            yield _block(f"### {escape_markdown(title)}", time(part.chapter.start), title, "")
         for paragraph in part.paragraphs:
-            time = timestamp(int(paragraph.start), hours)
-            text = escape_markdown(single_line(paragraph.text))
-            yield _block(f"[{time}] {text}" if timestamps else text, time)
+            start = time(paragraph.start)
+            yield _paragraph(single_line(paragraph.text), start, stamped=timestamps)
 
 
-def _heading(chapter: Chapter) -> str:
-    return f"### {escape_markdown(single_line(chapter.title))}"
+def _paragraph(said: str, time: str, *, stamped: bool) -> _Block:
+    text = escape_markdown(said)
+    return _block(f"[{time}] {text}" if stamped else text, time, "", said)
 
 
-def _block(text: str, time: str, *, is_chapter: bool = False) -> _Block:
-    return _Block(text, estimate_tokens(text) + 1, is_chapter, time)
+def _block(text: str, time: str, chapter: str, said: str) -> _Block:
+    return _Block(text, estimate_tokens(text) + 1, bool(chapter), time, said)
 
 
 # ---- dividing it
@@ -280,7 +310,9 @@ def _pieces(video: _Video, room: int) -> list[_Piece]:
         chapter = _chapter_size(blocks, position) if block.is_chapter else 0
         # A chapter starts in a new file if it only fits there, unless this one is nearly empty.
         moves = size > room / 2 and size + chapter > room >= chapter
-        if groups[-1] and (size + block.tokens > room or moves):
+        # Its heading never stays behind without any text.
+        needed = sum(part.tokens for part in blocks[position : position + 1 + block.is_chapter])
+        if groups[-1] and (size + needed > room or moves):
             groups.append([])
             size = 0
         groups[-1].append(block)
@@ -299,11 +331,14 @@ def _chapter_size(blocks: Sequence[_Block], first: int) -> int:
 
 
 def _cut(block: _Block, room: int) -> list[_Block]:
-    """Cut a paragraph between words if it is too long even for a file of its own."""
-    if block.tokens <= room:
+    """Cut a paragraph between words if it would fill more than half a file."""
+    if block.is_chapter or block.tokens <= room // 2:
         return [block]
-    length = max(min(_LONG_TEXT, room // 3), 100)
-    return [_block(part, block.time) for part in split_text(block.text, length)]
+    first, *others = split_text(block.said, max(min(_LONG_TEXT, room // 5), 100))
+    return [
+        _paragraph(first, block.time, stamped=block.text.startswith(f"[{block.time}] ")),
+        *(_paragraph(part, block.time, stamped=False) for part in others),
+    ]
 
 
 # ---- writing it
@@ -327,12 +362,10 @@ def _render(
     count: int,
     options: PackOptions,
     made: datetime,
-    *,
-    unsure: bool,
 ) -> str:
     """Return one file. The number of tokens in its header includes the header."""
     pieces = parts[number]
-    title = single_line(re.sub("[<>]", "", options.name)) or "Transcripts"
+    title = single_line(re.sub("[<>]", "", options.name))[:_LONGEST_NAME] or "Transcripts"
     body: list[str] = []
     for piece in pieces:
         body += _video_lines(piece, count)
@@ -353,7 +386,7 @@ def _render(
     text = "\n".join([*head, *body])
     tokens = estimate_tokens(text) + 100
     note = "an estimate; every AI counts differently"
-    if unsure:
+    if _is_unsure(pieces):
         note = "a rough estimate; for this script the real number can be half or double"
     estimate = f"{about(tokens)} ({note})"
     values: list[tuple[str, str | None]] = [
@@ -377,15 +410,25 @@ def _place(piece: _Piece, count: int) -> str:
     return f"Transcript {piece.video.number} of {count}{cut}"
 
 
+def _is_unsure(pieces: Sequence[_Piece]) -> bool:
+    """Tell whether the estimate for one file can be far off."""
+    return is_unsure("".join(block.text for piece in pieces for block in piece.blocks))
+
+
 def _other_parts(parts: Sequence[Sequence[_Piece]], number: int) -> list[str]:
     if len(parts) == 1:
         return []
-    lines = ["In the other parts:", ""]
-    for other, pieces in enumerate(parts):
-        if other != number:
-            first, last = pieces[0].video.number, pieces[-1].video.number
-            which = f"transcript {first}" if first == last else f"transcripts {first} to {last}"
-            lines.append(f"- Part {other + 1}: {which}")
+    others = [other for other in range(len(parts)) if other != number]
+    if len(parts) > _PARTS_LISTED:
+        others = [other for other in others if abs(other - number) == 1]
+    lines = [
+        "In the other parts:" if len(parts) <= _PARTS_LISTED else "In the parts next to it:",
+        "",
+    ]
+    for other in others:
+        first, last = parts[other][0].video.number, parts[other][-1].video.number
+        which = f"transcript {first}" if first == last else f"transcripts {first} to {last}"
+        lines.append(f"- Part {other + 1}: {which}")
     return [*lines, ""]
 
 
@@ -393,8 +436,8 @@ def _video_lines(piece: _Piece, count: int) -> list[str]:
     video = piece.video
     lines = [f"## {_place(piece, count)}: {escape_markdown(video.title)}", ""]
     lines += [f"- {fact}" for fact in video.facts]
-    if piece.number > 1:
-        lines.append(f"- This piece starts at {piece.blocks[0].time or 'the next paragraph'}")
+    if piece.number > 1 and piece.blocks[0].time:
+        lines.append(f"- This piece starts at {piece.blocks[0].time}")
     lines += ["", "<transcript>", ""]
     for block in piece.blocks:
         lines += [block.text, ""]

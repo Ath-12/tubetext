@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import ID, NOW, make_meta
+from tubetext.core import files
 from tubetext.core import pack as pack_module
 from tubetext.core.convert import NOT_OURS, clean_copy
 from tubetext.core.files import write_files
@@ -269,3 +270,116 @@ def test_scripts_for_which_models_differ() -> None:
 )
 def test_about(tokens: int, text: str) -> None:
     assert about(tokens) == text
+
+
+# ---- found by the review
+
+
+@pytest.mark.parametrize(("count", "lines"), [(300, 2), (40, 30)])
+def test_the_size_holds_with_many_transcripts(tmp_path: Path, count: int, lines: int) -> None:
+    for number in range(count):
+        save(tmp_path / "in", number, lines=lines, title=f"Lesson {number} " * 3)
+    paths = choose_files([tmp_path / "in"])
+    pack = make_pack(paths, tmp_path, PackOptions("x", MIN_SIZE))
+    assert max(pack.tokens) <= MIN_SIZE
+    written = sum(path.stat().st_size for path in pack.files)
+    assert written < 1.5 * sum(path.stat().st_size for path in paths)
+    assert len(spoken(read(pack))) == count * lines * 20
+    assert "- Part 1: " in pack.files[1].read_text("utf-8")
+
+
+def test_a_very_long_title(tmp_path: Path) -> None:
+    path = save(tmp_path, 1, lines=60)
+    text = path.read_text("utf-8").replace('title: "Lesson 1"', f'title: "{"long " * 2000}"')
+    path.write_text(text, "utf-8")
+    pack = make_pack([path], tmp_path, PackOptions("x", MIN_SIZE))
+    assert max(pack.tokens) <= MIN_SIZE
+    assert len(pack.files) < 6
+
+
+@pytest.mark.parametrize("said", ["# FAKE", "> x", "--- a", "1. b", "- c"])
+def test_no_piece_of_a_long_paragraph_is_a_heading(tmp_path: Path, said: str) -> None:
+    transcript = Transcript("en", "English", Source.AUTO, (Segment(0, f"{said} " * 6000),))
+    content = render(Document(make_meta(), transcript, None, NOW), "md")
+    (path,) = write_files(tmp_path, "T", ID, ["en"], "md", lambda _names: [content])
+    text = read(make_pack([path], tmp_path, PackOptions("x", MIN_SIZE)))
+    for part in quoted(text):
+        assert not re.search(r"^\s*(#|>|---|\d+\. |- )", part, re.MULTILINE)
+    assert "".join(quoted(text)).count(said[-1]) == 6000
+
+
+def test_a_file_without_times_names_none(tmp_path: Path) -> None:
+    path = save(tmp_path, 1, lines=300, timestamps=False)
+    assert "This piece starts" not in read(make_pack([path], tmp_path, PackOptions("x", MIN_SIZE)))
+
+
+def test_ctrl_c_leaves_no_half_pack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = save(tmp_path / "in", 1, lines=200)
+    real = files.write_new
+
+    def write(target: Path, content: bytes) -> None:
+        if "part 3" in target.name:
+            raise KeyboardInterrupt
+        real(target, content)
+
+    monkeypatch.setattr(files, "write_new", write)
+    with pytest.raises(KeyboardInterrupt):
+        make_pack([path], tmp_path, PackOptions("x", MIN_SIZE))
+    assert [found.name for found in tmp_path.iterdir()] == ["in"]
+
+
+def test_every_file_says_itself_how_sure_the_number_is(tmp_path: Path) -> None:
+    for number in range(8):
+        save(tmp_path / "in", number, lines=25)
+    hindi = Transcript("hi", "Hindi", Source.AUTO, (Segment(0, "पानी का चक्र " * 300),))
+    meta = replace(make_meta(), video_id="zzzzzzzzzzz", title="Z")
+    content = render(Document(meta, hindi, None, NOW), "md")
+    write_files(tmp_path / "in", "Z", "zzzzzzzzzzz", ["hi"], "md", lambda _names: [content])
+    pack = make_pack(choose_files([tmp_path / "in"]), tmp_path, PackOptions("x", MIN_SIZE))
+    sure = ["half or double" in path.read_text("utf-8") for path in pack.files]
+    assert (sure[0], sure[-1], pack.unsure) == (False, True, True)
+
+
+def test_no_video_twice_from_several_places(tmp_path: Path) -> None:
+    hindi = save(tmp_path / "a", 1, "hi")
+    english = save(tmp_path / "b", 1, "en")
+    save(tmp_path / "c", 2, "hi")
+    save(tmp_path / "c", 2, "mr")
+    folders = [tmp_path / "a", tmp_path / "b"]
+    assert choose_files(folders) == [english.resolve()]
+    assert choose_files(folders, "original") == [hindi.resolve()]
+    assert len(choose_files(folders, "both")) == 2
+    assert choose_files([hindi, tmp_path / "b"]) == [hindi.resolve()]
+    assert len(choose_files([tmp_path / "c"])) == 1
+
+
+def test_order_of_folders_and_of_two_playlists(tmp_path: Path) -> None:
+    for number, folder in ((1, "Week 10"), (2, "Week 2")):
+        save(tmp_path / folder, number)
+    names = [path.parent.name for path in choose_files([tmp_path])]
+    assert names == ["Week 2", "Week 10"]
+    mixed = tmp_path / "mixed"
+    for number, position in ((3, 1), (4, 2), (5, 1), (6, 2)):
+        path = save(mixed, number, position=position)
+        if number > 4:
+            path.write_text(path.read_text("utf-8").replace('"Course"', '"Another"'), "utf-8")
+    save(mixed, 7)
+    names = [path.name[:8] for path in choose_files([mixed])]
+    assert names == [f"Lesson {number}" for number in (5, 6, 3, 4, 7)]
+
+
+def test_no_heading_without_its_text(tmp_path: Path) -> None:
+    for lines in range(20, 48):
+        folder = tmp_path / str(lines)
+        chapters = (Chapter(0, "One"), Chapter(lines * 10.0, "Two"))
+        path = save(folder, 1, lines=lines + 90, chapters=chapters, style=CLEAN)
+        for part in quoted(read(make_pack([path], folder, PackOptions("x", MIN_SIZE)))):
+            assert not part.strip().splitlines()[-1].startswith("### ")
+
+
+def test_two_sets_are_never_mixed(tmp_path: Path) -> None:
+    short, long = save(tmp_path / "in", 1, lines=60), save(tmp_path / "in", 2, lines=150)
+    first = make_pack([short], tmp_path, PackOptions("x", MIN_SIZE))
+    second = make_pack([long], tmp_path, PackOptions("x", MIN_SIZE))
+    assert 1 < len(first.files) < len(second.files)
+    assert all(path.stem.endswith(" (2)") for path in second.files)
