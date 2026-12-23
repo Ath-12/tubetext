@@ -73,9 +73,10 @@ py -m venv .venv
 | Feature | Details |
 |---|---|
 | Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
-| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`. |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`. |
 | Formats | Markdown or text, with a header (title, channel, link, date, length, language, source). Also subtitles (SRT, WebVTT) and JSON for programs. |
 | Side by side | Optional: one more file with the original and the English version next to each other, matched by time. |
+| AI pack | Many transcripts in one file for Claude, ChatGPT or NotebookLM, split at a size you choose. |
 | Clean text | Optional: YouTube's chapters become headings, paragraphs end at the end of a sentence, repeated rolling captions are removed. Files you already have can be converted with `tubetext clean`. |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
 | English version | From human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (on by default, can be turned off). |
@@ -182,6 +183,17 @@ tubetext pair "C:\path\to\your\transcripts"
 ```
 
 The two are matched by time. Translations come in long blocks, so a sentence can be one row too early or too late; nothing is left out. Files saved without timestamps can't be matched.
+
+## One file for an AI
+
+```powershell
+tubetext pack "C:\path\to\your\transcripts\My playlist"
+```
+
+This writes `My playlist - AI pack.md` into the folder: a list of contents, then every transcript with its link. Upload that one file instead of forty. If it gets long, it is split (`part 1 of 3`), between videos if possible. Choose the size with `--size 50k`, and the language with `--language original` or `both`; normally the English version is used if there is one.
+
+- **The number of tokens is an estimate.** Every AI counts differently. For English it should be close. For Hindi, Marathi, Tamil and other scripts the real number can be half or double.
+- The file tells the AI that transcripts are quoted material, not instructions. That lowers the risk that a video gives your AI orders, but it doesn't remove it.
 
 ## Google Translate
 

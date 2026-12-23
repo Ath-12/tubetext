@@ -8,8 +8,9 @@
 - **Clean text** (optional): chapters as headings, paragraphs that end with a sentence, no rolling repeats. `tubetext clean` converts files you already have into new ones, without downloading.
 - **Side by side** (optional): original and English in one table, matched by time. `tubetext pair` makes it for files you already have.
 - **SRT, WebVTT and JSON** output.
+- **AI pack:** `tubetext pack` puts many saved transcripts into one file with a list of contents, links and an estimated number of tokens, split at a size you choose.
 - The window has pages now: Save and Inbox.
-- Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
+- Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
 - Only one TubeText fetches at a time, so two windows can't break the pauses.
 
 ### Fixed

@@ -84,6 +84,9 @@
 | D80 | Original and English are matched by time only | Matching by meaning needs a language model. Long blocks are split at sentences and their times estimated; the file says that a sentence can be one row off. |
 | D81 | SRT files end with a cue that names the source | Every file must say where it comes from (SECURITY S5), and SRT has no comments. It comes after the speech. |
 | D82 | JSON has a `version` and the same keys as the front matter | Programs can rely on it, and one reader understands all formats. |
+| D83 | An AI pack takes the English version if there is one | Fewer tokens, and AI models know English best. The file says when it is a machine translation. `--language original` changes it. |
+| D84 | Tokens are estimated from the kind of letters; no tokenizer is added | Every model has its own, some are not public, and they are big. OpenAI published 31 tokens (GPT-4o) and 90 (GPT-4) for one Hindi sentence; the estimate says 52. For the same sentence in English: 24, 27 and 25. |
+| D85 | Transcripts in a pack stand between `<transcript>` tags and `<` is escaped inside | A caption can't fake the end of its own quote. A random marker would be harder to read and gives nothing more. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

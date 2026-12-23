@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,9 +23,18 @@ from tubetext.core.convert import NOT_OURS, ONLY_TEXT, clean_copies
 from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
 from tubetext.core.models import BatchResult, Status
+from tubetext.core.pack import (
+    DEFAULT_SIZE,
+    LANGUAGES,
+    MIN_SIZE,
+    PackOptions,
+    choose_files,
+    make_pack,
+)
 from tubetext.core.pairs import make_pairs
 from tubetext.core.pipeline import BatchOptions, Services
 from tubetext.core.runner import BusyError
+from tubetext.core.tokens import about
 from tubetext.core.urls import parse_links
 from tubetext.words import videos, when
 
@@ -257,6 +267,81 @@ def _pair(arguments: argparse.Namespace, _session: Session) -> int:
     return EXIT_SOME_FAILED if failed else EXIT_OK
 
 
+# ---- pack
+
+
+def _describe_pack(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Put many saved transcripts into one file for Claude, ChatGPT, NotebookLM or another "
+        "AI, with a list of contents and a link for every video. Nothing is downloaded, and "
+        "the transcripts stay as they are."
+    )
+    parser.add_argument(
+        "paths", nargs="+", type=Path, metavar="PATH", help="saved files, or folders with them"
+    )
+    parser.add_argument("-o", "--out", type=Path, metavar="DIR", help="folder for the new file")
+    parser.add_argument("--name", help="name of the pack (default: the name of the folder)")
+    parser.add_argument(
+        "--size",
+        type=_pack_size,
+        default=DEFAULT_SIZE,
+        metavar="TOKENS",
+        help="begin a new file after about this many tokens, e.g. 50000 or 50k; 0: one file "
+        f"(default: {DEFAULT_SIZE:,})",
+    )
+    parser.add_argument(
+        "--language",
+        choices=LANGUAGES,
+        default="english",
+        help="english: the English version if there is one (default); original; or both",
+    )
+    parser.add_argument("--no-timestamps", action="store_true", help="leave out the times")
+
+
+def _pack_size(text: str) -> int:
+    match = re.fullmatch(r"(\d{1,9})(k?)", text.strip().lower())
+    if match is None:
+        raise argparse.ArgumentTypeError("write a number such as 50000 or 50k")
+    size = int(match[1]) * (1000 if match[2] else 1)
+    if 0 < size < MIN_SIZE:
+        raise argparse.ArgumentTypeError(f"at least {MIN_SIZE:,}, or 0 for one file")
+    return size
+
+
+def _pack(arguments: argparse.Namespace, _session: Session) -> int:
+    missing = [path for path in arguments.paths if not path.exists()]
+    for path in missing:
+        complain(f"{path}: There is no such file or folder.")
+    if missing:
+        return EXIT_BAD_INPUT
+    first: Path = arguments.paths[0].resolve()
+    home = first if first.is_dir() else first.parent
+    options = PackOptions(
+        name=arguments.name or home.name or "Transcripts",
+        size=arguments.size,
+        language=arguments.language,
+        timestamps=not arguments.no_timestamps,
+    )
+    try:
+        pack = make_pack(
+            choose_files(arguments.paths, arguments.language), arguments.out or home, options
+        )
+    except ValueError:
+        complain("No transcripts saved by TubeText were found there.")
+        return EXIT_BAD_INPUT
+    except FileSafetyError as error:
+        return _refuse(error, EXIT_SOME_FAILED)
+    for path in pack.unreadable:
+        complain(f"{path}: Left out, because no transcript can be read from it.")
+    for path, tokens in zip(pack.files, pack.tokens, strict=True):
+        print(f"Saved: {path} ({about(tokens)} tokens)")
+    count = "1 transcript" if pack.transcripts == 1 else f"{pack.transcripts} transcripts"
+    print(f"{count} packed. The number of tokens is an estimate.")
+    if pack.unsure:
+        print("For Hindi and other scripts than Latin, the real number can be half or double.")
+    return EXIT_SOME_FAILED if pack.unreadable else EXIT_OK
+
+
 Describe = Callable[[argparse.ArgumentParser], None]
 Run = Callable[[argparse.Namespace, Session], int]
 COMMANDS: dict[str, tuple[Describe, Run]] = {
@@ -264,4 +349,5 @@ COMMANDS: dict[str, tuple[Describe, Run]] = {
     "inbox": (_describe_inbox, _inbox),
     "clean": (_describe_clean, _clean),
     "pair": (_describe_pair, _pair),
+    "pack": (_describe_pack, _pack),
 }

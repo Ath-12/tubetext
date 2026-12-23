@@ -223,6 +223,30 @@ def write_beside(target: Path, content: bytes, *, another: bool = False) -> Path
     raise FileSafetyError("There are too many copies of this transcript in the folder already.")
 
 
+def write_numbered(
+    folder: Path, name: str, endings: Sequence[str], suffix: str, contents: Sequence[bytes]
+) -> tuple[Path, ...]:
+    """Write new files that belong together, all or none, and return their paths.
+
+    If one of the names is taken, all of them get the same number, e.g. ``(2)``.
+    """
+    root = ensure_folder(folder)
+    room = MAX_PATH - _windows_length(str(root)) - 1 - max(map(len, endings)) - 6 - len(suffix)
+    safe = sanitize_title(name, "Transcripts")
+    while safe and _windows_length(safe) > room:
+        safe = _cut(safe, len(safe) - 1)
+    if not safe:
+        raise FileSafetyError("The folder path is too long. Choose a folder with a shorter path.")
+    for copy in range(1, MAX_COPIES + 1):
+        number = f" ({copy})" if copy > 1 else ""
+        paths = [root / f"{safe}{ending}{number}{suffix}" for ending in endings]
+        for path in paths:
+            check_inside(path, root)
+        if not any(path.exists() for path in paths) and _write_all(paths, contents):
+            return tuple(paths)
+    raise FileSafetyError("There are too many files with this name in the folder already.")
+
+
 def _write_all(paths: Sequence[Path], contents: Sequence[bytes]) -> bool:
     """Write every file, or none. Return False if a name was taken meanwhile."""
     written: list[Path] = []

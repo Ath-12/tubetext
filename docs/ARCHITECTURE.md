@@ -26,7 +26,7 @@ core/pipeline.py                process_batch(): one video after another, with p
    `-- files.py                 safe names, writes that never overwrite
 ```
 
-Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them), `convert.py` (clean copies of saved files).
+Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them), `convert.py` (clean copies of saved files), `pack.py` and `tokens.py` (one file for an AI from many saved files).
 
 Rules that keep it simple:
 
@@ -44,7 +44,6 @@ Each step builds on the one before it. This section shrinks as the steps land.
 
 | Step | Where it goes |
 |---|---|
-| AI pack | Joins saved files. Uses the reader, never the network. |
 | Library search | An SQLite index of the saved files, next to the settings. |
 | Doctor | Reads versions, folders and the last recorded errors. |
 | MCP server | A third front-end over the same core. Optional extra. |

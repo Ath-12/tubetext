@@ -448,6 +448,18 @@ def find_videos(root: Path) -> dict[str, dict[str, Path]]:
     return videos
 
 
+def playlist_position(path: Path) -> int | None:
+    """Return the position in the playlist that a saved file names, without reading it all."""
+    try:
+        header = read_header(read_edge(path)) or {}
+    except (OSError, UnicodeError):
+        return None
+    found = re.fullmatch(r"(\d{1,6})", header.get("playlist_position") or "") or re.search(
+        r"\), video (\d{1,6})$", header.get("playlist") or ""
+    )
+    return int(found[1]) if found else None
+
+
 @dataclass(frozen=True)
 class SavedText:
     """A saved file, read whole: what is known about it, its lines and its paragraphs."""

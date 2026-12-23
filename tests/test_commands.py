@@ -261,3 +261,27 @@ def test_side_by_side_from_the_command_line(
     assert run("pair", str(run.state)) == 2
     assert "No video with an original and an English" in capsys.readouterr().err
     assert run.calls == []
+
+
+def test_pack_from_the_command_line(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    run("inbox", "add", LINK)
+    run("sync")
+    run.calls.clear()
+    capsys.readouterr()
+    out = run.folder / "packs"
+    assert run("pack", str(run.folder), "--name", "Course: one", "-o", str(out)) == 0
+    text = capsys.readouterr().out
+    assert "3 transcripts packed." in text
+    assert [path.name for path in out.iterdir()] == ["Course one - AI pack.md"]
+    assert run("pack", str(run.folder), "--size", "5k", "--language", "original") == 0
+    assert run("pack", str(run.state)) == 2
+    assert "No transcripts saved by TubeText" in capsys.readouterr().err
+    assert run("pack", str(run.folder / "missing")) == 2
+    assert "no such file" in capsys.readouterr().err
+    assert run.calls == []
+
+
+@pytest.mark.parametrize("size", ["12", "-1", "many", "4999", "1k"])
+def test_pack_sizes_that_make_no_sense(run: Commands, size: str) -> None:
+    with pytest.raises(SystemExit):
+        run("pack", str(run.folder), "--size", size)
