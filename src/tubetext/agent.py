@@ -56,7 +56,8 @@ LONGEST_QUESTION = 500
 LONGEST_NAME = 150
 INDEX_SECONDS = 40.0  # clients give up on an answer after about a minute
 _SKIPPED = Status.SKIPPED.value
-_CODE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}")
+_CODE = re.compile(r"[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?")
+_FOLDER = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/](?!/)[^\n\"]*|\\\\[^\s\"]+\\[^\n\"]*")
 _WORDS = {
     RUNNING: "is running",
     DONE: "is finished",
@@ -179,10 +180,7 @@ class Agent:
         if job.again:
             moment = datetime.fromisoformat(job.again)
             if moment > datetime.now(moment.tzinfo):
-                again = (
-                    " TubeText limits how much programs may fetch, so that YouTube doesn't block "
-                    f"the user. Stop asking and tell the user. Go on {when(moment)}."
-                )
+                again = f" Stop asking and tell the user. Go on {when(moment)}."
         return f"To go on, call resume_job with {job.job_id}. Saved videos are kept.{again}"
 
     # ---- reading
@@ -314,7 +312,7 @@ class Agent:
                 text = text.replace(spelling, name)
         with suppress(RuntimeError):  # Windows doesn't know the user's folder
             text = text.replace(str(Path.home()), "~")
-        return text
+        return _FOLDER.sub("(a folder)", text)  # one that was the library earlier, for example
 
 
 def _state(job: Job) -> str:
@@ -369,8 +367,8 @@ def _video_lines(entries: Iterable[Entry]) -> list[str]:
     entries = tuple(entries)
     first = entries[0]
     facts = [f"video_id: {first.video_id}", ", ".join(map(_language, entries))]
-    facts += [first.duration] if first.duration else []
-    facts += [f"uploaded {first.uploaded}"] if first.uploaded else []
+    facts += [_short(first.duration)] if first.duration else []
+    facts += [f"uploaded {_short(first.uploaded)}"] if first.uploaded else []
     facts += [f"playlist: {_short(first.playlist)}"] if first.playlist else []
     return [f"- {_name(first)}", f"  {'; '.join(facts)}"]
 

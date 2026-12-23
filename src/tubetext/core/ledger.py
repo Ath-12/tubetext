@@ -28,7 +28,11 @@ class Ledger:
     def __init__(self, folder: Path) -> None:
         """Read the ledger kept in ``folder``."""
         self._path = folder / FILE_NAME
-        self._videos, self._playlists, self._blocked = _read(self._path)
+        self._videos: list[datetime] = []
+        self._playlists: list[datetime] = []
+        self._blocked: datetime | None = None
+        self.is_known = False  # False if another program holds the file: nothing may be assumed
+        self._load()
 
     def add_video(self, now: datetime | None = None, *, blocked: bool = False) -> None:
         """Count a video that was asked for. ``blocked`` means that YouTube refused."""
@@ -69,7 +73,23 @@ class Ledger:
             return None
         return self._blocked + AFTER_BLOCK
 
+    def _load(self) -> None:
+        """Read what is on disk, and add it to what was counted since."""
+        try:
+            videos, playlists, blocked = _read(self._path)
+        except OSError:
+            _log.warning("the count of requests can't be read just now", exc_info=True)
+            return
+        self._videos += videos
+        self._playlists += playlists
+        self._blocked = max(filter(None, (self._blocked, blocked)), default=None)
+        self.is_known = True
+
     def _write(self, now: datetime) -> None:
+        if not self.is_known:
+            self._load()
+        if not self.is_known:  # writing now would forget what is there
+            return
         self._videos = _recent(self._videos, now, DAY)
         self._playlists = _recent(self._playlists, now, DAY)
         data = {
@@ -110,6 +130,7 @@ def _free_at(times: list[datetime], limits: _Limits, count: int, now: datetime) 
 
 
 def _read(path: Path) -> tuple[list[datetime], list[datetime], datetime | None]:
+    """Return what the file says. Raises OSError if it is there but can't be read now."""
     try:
         data = json.loads(read_patiently(path))
         videos, playlists = (
@@ -120,6 +141,8 @@ def _read(path: Path) -> tuple[list[datetime], list[datetime], datetime | None]:
         return videos, playlists, _utc(datetime.fromisoformat(blocked)) if blocked else None
     except FileNotFoundError:
         return [], [], None
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
-        _log.warning("the count of requests can't be read and starts again", exc_info=True)
-        return [], [], None
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        _log.warning("the count of requests is damaged and starts again", exc_info=True)
+        # Nobody knows what was asked before that, so programs wait for an hour from then on.
+        damaged = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+        return [damaged] * VIDEOS[0][1], [], None

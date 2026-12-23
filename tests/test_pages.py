@@ -75,3 +75,13 @@ def test_without_times(sections: tuple[Section, ...]) -> None:
     found = pages(saved(*sections, timestamps=False))
     assert page_at(found, 5) is None
     assert all(page.start is None and "[00" not in page.text for page in found)
+
+
+def test_find_a_moment_in_a_paragraph_that_is_longer_than_a_page() -> None:
+    long = Paragraph(100.0, "word " * 900)
+    texts = (Paragraph(0.0, "The start."), long, Paragraph(700.0, "The end."))
+    found = pages(SavedText({}, (), (Section(None, texts),), timestamps=True), 1000)
+    assert len(found) > 4
+    first = next(n for n, page in enumerate(found, 1) if "[01:40]" in page.text)
+    assert [page_at(found, seconds) for seconds in (0, 100, 650)] == [1, first, first]
+    assert "The end." in found[(page_at(found, 700) or 0) - 1].text

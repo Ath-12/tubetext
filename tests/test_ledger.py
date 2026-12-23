@@ -1,5 +1,6 @@
 """Tests for the count of requests that limits programs."""
 
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -69,10 +70,14 @@ def test_a_wrong_clock_does_not_lock_for_ever(tmp_path: Path) -> None:
 )
 def test_a_damaged_file(tmp_path: Path, text: str) -> None:
     (tmp_path / FILE_NAME).write_text(text, "utf-8")
+    damaged = NOW.timestamp() - 600
+    os.utime(tmp_path / FILE_NAME, (damaged, damaged))
     ledger = Ledger(tmp_path)
-    assert ledger.videos_left(NOW) == 50
+    assert ledger.videos_left(NOW) == 0  # nobody knows how many there were
     ledger.add_video(NOW)
-    assert Ledger(tmp_path).videos_left(NOW) == 49
+    again = Ledger(tmp_path)
+    assert again.videos_left(NOW) == 0
+    assert again.videos_left(NOW + 51 * MINUTE) == 49
 
 
 def test_only_a_day_is_kept(tmp_path: Path) -> None:
@@ -80,3 +85,22 @@ def test_only_a_day_is_kept(tmp_path: Path) -> None:
     ledger = Ledger(tmp_path)
     ledger.add_video(NOW + timedelta(days=2))
     assert (tmp_path / FILE_NAME).read_text("utf-8").count("2026-") == 1
+
+
+def test_a_file_that_is_held_is_not_forgotten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Ledger(tmp_path).add_video(NOW, blocked=True)
+
+    def held(_path: Path) -> str:
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr("tubetext.core.ledger.read_patiently", held)
+        ledger = Ledger(tmp_path)
+        assert not ledger.is_known
+        ledger.add_video(NOW)  # not written now
+    ledger.add_video(NOW)
+    again = Ledger(tmp_path)
+    assert again.videos_left(NOW) == 50 - 3
+    assert again.blocked_until(NOW) is not None

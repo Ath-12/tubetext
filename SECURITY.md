@@ -78,7 +78,8 @@ Enforce it this way:
 - The limits for requests (SPEC §10.2) are kept on disk and hold across restarts and front-ends.
 - Everything from YouTube is returned as marked quotes, apart from our own messages, and can't close its own quote. The documentation says that this lowers the risk of prompt injection and doesn't remove it.
 - Answers contain no folder outside the library and no details of crashes.
-- Job files hold video IDs, playlist IDs and file names, no transcript text.
+- Job files hold video IDs, playlist IDs, file names, error messages and the names of inbox playlists, no transcript text and no links that were refused.
+- If the count of requests can't be read, programs may fetch nothing. If it is damaged, they wait for an hour.
 
 ## Part B — Rules for Claude Code while building (auto mode)
 

@@ -250,7 +250,8 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        agent.close()
+        with contextlib.redirect_stdout(sys.stderr):  # the current video is still finished
+            agent.close()
         _log.info("the MCP server ends")
     return 0
 

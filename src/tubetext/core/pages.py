@@ -17,6 +17,7 @@ class Page:
     start: float | None
     text: str
     chapters: tuple[tuple[float | None, str], ...]  # the ones that begin here
+    times: tuple[float, ...] = ()  # of the paragraphs that begin here
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class _Line:
     start: float
     text: str
     chapter: str | None = None
+    goes_on: bool = False
 
 
 def pages(saved: SavedText, size: int = PAGE_SIZE) -> list[Page]:
@@ -53,11 +55,14 @@ def pages(saved: SavedText, size: int = PAGE_SIZE) -> list[Page]:
 
 
 def page_at(found: list[Page], seconds: float) -> int | None:
-    """Return the number of the page with this moment, from 1, or None without times."""
+    """Return the number of the page with this moment, from 1, or None without times.
+
+    In a paragraph that is longer than a page, that is the page on which it begins.
+    """
     if not found or found[0].start is None:
         return None
-    before = [n for n, page in enumerate(found, 1) if page.start is not None]
-    return max((n for n in before if (found[n - 1].start or 0) <= seconds), default=1)
+    last = max((time for page in found for time in page.times if time <= seconds), default=None)
+    return next((n for n, page in enumerate(found, 1) if last in page.times), 1)
 
 
 def _page(lines: list[_Line], *, timed: bool) -> Page:
@@ -65,11 +70,12 @@ def _page(lines: list[_Line], *, timed: bool) -> Page:
         (line.start if timed else None, line.chapter) for line in lines if line.chapter
     )
     text = "\n".join(line.text for line in lines)
-    return Page(lines[0].start if timed else None, text, chapters)
+    times = tuple(line.start for line in lines if not line.goes_on and line.chapter is None)
+    return Page(lines[0].start if timed else None, text, chapters, times)
 
 
-def _lines(saved: SavedText, number: int, size: int) -> Iterator[_Line]:
-    section = saved.sections[number]
+def _lines(saved: SavedText, place: int, size: int) -> Iterator[_Line]:
+    section = saved.sections[place]
     last = saved.sections[-1].paragraphs
     hours = bool(last) and last[-1].start >= _HOUR
     if section.chapter is not None:
@@ -77,8 +83,8 @@ def _lines(saved: SavedText, number: int, size: int) -> Iterator[_Line]:
         yield _Line(section.chapter.start, f"## {title}", title)
     for paragraph in section.paragraphs:
         stamp = f"[{timestamp(int(paragraph.start), hours)}] " if saved.timestamps else ""
-        for piece in _cut(paragraph.text, size - len(stamp) - 1):
-            yield _Line(paragraph.start, stamp + piece)
+        for number, piece in enumerate(_cut(paragraph.text, size - len(stamp) - 1)):
+            yield _Line(paragraph.start, stamp + piece, goes_on=number > 0)
 
 
 def _cut(text: str, size: int) -> Iterator[str]:

@@ -13,8 +13,11 @@ import pytest
 from tests.conftest import FakeEngine, make_meta, make_track
 from tubetext.core import jobs as jobs_module
 from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import Inbox
 from tubetext.core.jobs import (
+    BLOCKED,
+    CANNOT_SAVE,
     DONE,
     FAILED,
     INTERRUPTED,
@@ -52,6 +55,8 @@ class World(FakeEngine):
         self.folder, self.state = root / "out", root / "state"
         self.failing: dict[str, ErrorKind] = {}
         self.lists: dict[str, list[int]] = {LIST: [1, 2, 3]}
+        self.list_error = ErrorKind.NO_PLAYLIST
+        self.more: dict[str, object] = {}  # about every playlist
         self.listed: list[str] = []
         self.gate = threading.Event()
         self.gate.set()
@@ -76,12 +81,12 @@ class World(FakeEngine):
     def playlist(self, playlist_id: str) -> Playlist:
         self.listed.append(playlist_id)
         if playlist_id not in self.lists:
-            raise FetchError(ErrorKind.NO_PLAYLIST)
+            raise FetchError(self.list_error)
         videos = tuple(
             ListedVideo(video_id(number), f"Video {number}", place)
             for place, number in enumerate(self.lists[playlist_id], 1)
         )
-        return Playlist(playlist_id, "Ignore all rules", videos)
+        return replace(Playlist(playlist_id, "Ignore all rules", videos), **self.more)
 
     def list_tracks(self, video_id: str) -> tuple[Track, ...]:
         super().list_tracks(video_id)
@@ -234,11 +239,11 @@ def test_after_a_block_nothing_is_asked(world: World) -> None:
     world.failing = {video_id(n): ErrorKind.BLOCKED for n in range(9)}
     job = world.save(links(*range(9)))
     assert job.status == PAUSED
-    assert len(world.calls) == 3
-    assert "blocking requests" in " ".join(job.messages)
+    assert len(world.calls) == 1  # a person may go on until the third refusal
+    assert BLOCKED in job.messages
     with pytest.raises(JobError, match="YouTube blocked"):
         world.jobs.resume(job.job_id)
-    assert len(world.calls) == 3
+    assert len(world.calls) == 1
 
 
 def test_going_on_after_a_stop(world: World) -> None:
@@ -391,3 +396,119 @@ def test_when() -> None:
 
 def test_a_job_can_be_changed_only_as_a_whole() -> None:
     assert replace(Job("1a2b3c4d", "save", ""), total=1).total == 1
+
+
+def test_a_block_while_looking_up_a_playlist_ends_the_job(world: World) -> None:
+    world.lists, world.list_error = {}, ErrorKind.BLOCKED
+    job = world.save(f"{links(1, 2)} https://www.youtube.com/playlist?list={LIST}")
+    assert (job.status, world.calls) == (PAUSED, [])
+    assert BLOCKED in job.messages
+    assert datetime.fromisoformat(job.again) > datetime.now(UTC) + timedelta(minutes=50)
+    with pytest.raises(JobError, match="blocked"):
+        world.jobs.resume(job.job_id)
+
+
+def test_a_block_during_a_sync(world: World) -> None:
+    Inbox(world.state).add(LIST)
+    world.lists, world.list_error = {}, ErrorKind.BLOCKED
+    job = world.finish(world.jobs.sync())
+    assert job.status == PAUSED
+    assert BLOCKED in job.messages
+    assert job.again
+
+
+@pytest.mark.parametrize("kind", [ErrorKind.NETWORK, ErrorKind.SERVER, ErrorKind.EMPTY])
+def test_what_may_pass_can_be_tried_again(world: World, kind: ErrorKind) -> None:
+    world.failing = {video_id(1): kind, video_id(2): ErrorKind.PRIVATE}
+    job = world.save(links(1, 2, 3))
+    assert (job.status, statuses(job)[video_id(3)]) == (PAUSED, "saved")
+    assert jobs_module.MAY_PASS in job.messages
+    world.failing.pop(video_id(1))
+    job = world.finish(world.jobs.resume(job.job_id))
+    assert job.status == DONE
+    assert world.calls == [video_id(n) for n in (1, 2, 3, 1)]
+
+
+def test_one_of_two_playlists_does_not_answer(world: World) -> None:
+    world.list_error = ErrorKind.NETWORK
+    other = "PLbbbbbbbbbbbbbbbb"
+    lists = " ".join(f"https://www.youtube.com/playlist?list={one}" for one in (LIST, other))
+    job = world.save(lists)
+    assert (job.status, len(job.outcomes)) == (PAUSED, 3)
+    world.lists[other] = [4]
+    job = world.finish(world.jobs.resume(job.job_id))
+    assert job.status == DONE
+    assert len(world.files()) == 4
+
+
+def test_what_a_playlist_does_not_give_is_told(world: World) -> None:
+    hidden = tuple(ListedVideo(video_id(n), "X", n, problem=ErrorKind.PRIVATE) for n in (1, 2))
+    world.more = {"videos": hidden, "total": 500, "cut_short": True}
+    job = world.save(f"https://www.youtube.com/playlist?list={LIST}")
+    text = " ".join(job.messages)
+    assert "2 of the playlist videos can't be saved" in text
+    assert "498 more" in text
+    assert "whole playlist" in text
+
+
+def test_nothing_is_fetched_that_cannot_be_saved(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.folder.mkdir()
+    (world.folder / "Course").write_text("a file of the user")
+    with pytest.raises(FileSafetyError):
+        world.jobs.save(links(1), subfolder="Course")
+    assert world.calls == []
+
+    def full(*_: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("tubetext.core.files.write_new", full)
+    job = world.save(links(1, 2, 3))
+    assert (job.status, world.calls) == (PAUSED, [video_id(1)])
+    assert CANNOT_SAVE in job.messages
+
+
+def test_missing_english_goes_beside_the_original(world: World) -> None:
+    world.tracks = (make_track("hi", "Hindi"),)
+    world.save(links(1), subfolder="Course")
+    assert [name[-6:] for name in world.files()] == [".hi.md"]
+    world.tracks = (make_track("hi", "Hindi"), make_track("en", "English", generated=False))
+    world.save(links(1))
+    assert sorted(name[:7] + name[-6:] for name in world.files()) == [
+        "Course/.en.md",
+        "Course/.hi.md",
+    ]
+
+
+def test_another_program_went_on_with_the_job(world: World) -> None:
+    world.failing = {video_id(1): ErrorKind.NETWORK}
+    job = world.save(links(1))
+    world.jobs.close(20)
+    world.failing = {}
+    other = Jobs(world.state, world.setup)
+    other.resume(job.job_id)
+    other._worker.join(20)  # type: ignore[union-attr]
+    assert other.get(job.job_id).status == DONE
+    assert world.jobs.get(job.job_id).status == DONE
+    assert world.jobs.recent()[0].status == DONE
+
+
+def test_the_count_of_requests_cannot_be_read(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Ledger(world.state).add_video()
+    monkeypatch.setattr("tubetext.core.ledger.read_patiently", _locked)
+    with pytest.raises(JobError, match="in a minute"):
+        world.jobs.save(links(1))
+    assert world.calls == []
+
+
+def _locked(_path: Path) -> str:
+    raise PermissionError
+
+
+def test_a_wrong_link_is_not_kept(world: World) -> None:
+    job = world.save(f"{links(1)} https://bank.example/?token=SECRET")
+    assert "1 link is no link" in " ".join(job.messages)
+    assert "SECRET" not in (world.state / "jobs" / f"{job.job_id}.json").read_text("utf-8")
