@@ -37,7 +37,9 @@ class FakeTranscript:
     def fetch(self) -> Any:
         if isinstance(self.answer, Exception):
             raise self.answer
-        return [SimpleNamespace(start=1.5, duration=self.duration, text=text) for text in self.answer]
+        return [
+            SimpleNamespace(start=1.5, duration=self.duration, text=text) for text in self.answer
+        ]
 
     def translate(self, code: str) -> "FakeTranscript":
         if isinstance(self.answer, Exception):

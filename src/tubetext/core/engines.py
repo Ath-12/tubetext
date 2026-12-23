@@ -199,7 +199,9 @@ def parse_json3(data: bytes) -> tuple[Segment, ...]:
         events = json.loads(data).get("events", [])
         return tuple(
             Segment(
-                float(event.get("tStartMs", 0)) / 1000, text, _duration(event.get("dDurationMs"), 1000)
+                float(event.get("tStartMs", 0)) / 1000,
+                text,
+                _duration(event.get("dDurationMs"), 1000),
             )
             for event in events
             if (text := "".join(str(seg.get("utf8", "")) for seg in event.get("segs", []))).strip()

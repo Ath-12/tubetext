@@ -132,24 +132,51 @@ def apply_theme(root: tk.Tk, theme: str | None = None) -> Palette:
     return DARK if theme == "dark" else LIGHT
 
 
-def _load_sun_valley(root: tk.Tk, attempts: int = 3) -> bool:
+def _load_sun_valley(root: tk.Tk, attempts: int = 6) -> bool:
     """Load the theme files once. Return False if Tk can't read them.
 
     Tk sometimes fails to read the theme file for no lasting reason (seen in tests
     on Windows, never reproduced in a fresh process), so a failed read is retried.
-    Nothing has run yet when reading fails, so a retry is safe.
     """
+    halfway = False
     for attempt in range(attempts):
         try:
-            sv_ttk.set_theme("light", root)  # the first call reads the files
+            if halfway:
+                _load_the_rest(root)
+            else:
+                sv_ttk.set_theme("light", root)  # the first call reads the files
             return True
         except tk.TclError as error:
-            if "couldn't read file" not in str(error):
+            if attempt and "already exists" in str(error):
+                halfway = True
+            elif "couldn't read file" not in str(error) and "couldn't open" not in str(error):
                 raise
             _log.warning("theme files could not be read (attempt %d): %s", attempt + 1, error)
             root.update_idletasks()
     _log.error("theme files could not be read; using the plain look")
     return False
+
+
+def _load_the_rest(root: tk.Tk) -> None:
+    """Load the rest of the theme after a read that failed halfway.
+
+    ``sv.tcl`` reads one file per theme. If the second read fails, the first theme
+    exists already and can't be created again, so its line is left out this time.
+    """
+    script = sv_ttk.TCL_THEME_FILE_PATH
+    done = [name for name in ("light", "dark") if f"sun-valley-{name}" in _themes(root)]
+    lines = [
+        line
+        for line in script.read_text("utf-8").splitlines()
+        if not (line.startswith("source ") and any(f" {name}.tcl]" in line for name in done))
+    ]
+    root.tk.call("info", "script", str(script))
+    root.tk.call("eval", "\n".join(lines))
+    root._sv_ttk_loaded = True  # type: ignore[attr-defined]  # how sv_ttk remembers it
+
+
+def _themes(root: tk.Tk) -> tuple[str, ...]:
+    return tuple(root.tk.splitlist(root.tk.call("ttk::style", "theme", "names")))
 
 
 def dark_title_bar(window: tk.Misc, dark: bool) -> None:

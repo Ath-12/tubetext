@@ -113,7 +113,8 @@ def test_parse_json3() -> None:
 
 
 @pytest.mark.parametrize(
-    ("value", "expected"), [(2500, 2.5), (0, None), (-1, None), ("x", None), (True, None), (10**400, None)]
+    ("value", "expected"),
+    [(2500, 2.5), (0, None), (-1, None), ("x", None), (True, None), (10**400, None)],
 )
 def test_json3_durations(value: object, expected: float | None) -> None:
     event = {"tStartMs": 0, "dDurationMs": value, "segs": [{"utf8": "a"}]}

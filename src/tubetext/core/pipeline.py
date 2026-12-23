@@ -196,10 +196,13 @@ def process_video(video: str | VideoJob, options: BatchOptions, services: Servic
     job = as_job(video)
     video_id = job.video_id
     started = time.monotonic()
-    try:
-        if job.folder is not None:
+    if job.folder is not None:
+        try:
             check_below(job.folder, options.folder)
-            options = replace(options, folder=job.folder)
+        except FileSafetyError as error:
+            return Result(video_id, Status.FAILED, message=str(error), used_network=False)
+        options = replace(options, folder=job.folder)
+    try:
         result = _process(video_id, options, services)
     except FetchError as error:
         _log.warning("%s: %s", video_id, error, exc_info=True)

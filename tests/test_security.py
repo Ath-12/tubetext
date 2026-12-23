@@ -190,6 +190,7 @@ def test_a_job_cannot_leave_the_chosen_folder(tmp_path: Path, folder: str) -> No
     result = process_video(VideoJob(ID, chosen / folder), BatchOptions(chosen), services)
     assert result.status is Status.FAILED
     assert "outside the chosen folder" in result.message
+    assert not result.used_network  # so it can't hide blocks in a row (S6)
     assert engine.calls == []
     assert list(tmp_path.rglob("*.md")) == []
 

@@ -3,6 +3,7 @@
 import contextlib
 import gc
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -428,3 +429,39 @@ def _all_children(widget: tk.Misc) -> list[tk.Misc]:
             found.append(child)
         found += _all_children(child)
     return found
+
+
+HALFWAY = """
+import tkinter as tk
+from tkinter import ttk
+from tubetext import look
+
+window = tk.Tk()
+window.withdraw()
+themes = look.sv_ttk.TCL_THEME_FILE_PATH.parent / "theme"
+real, calls = look.sv_ttk.set_theme, []
+
+def halfway(theme, root):
+    calls.append(theme)
+    if len(calls) == 1:
+        root.tk.call("source", str(themes / "light.tcl"))
+        raise tk.TclError('couldn\\'t read file "dark.tcl": no such file or directory')
+    real(theme, root)
+
+look.sv_ttk.set_theme = halfway
+assert look.apply_theme(window, "dark").name == "dark"
+assert ttk.Style(window).theme_use() == "sun-valley-dark"
+assert {"sun-valley-light", "sun-valley-dark"} <= set(look._themes(window))
+print("theme completed")
+"""
+
+
+def test_theme_read_that_failed_halfway_is_completed(main_window: tk.Tk) -> None:
+    """The first theme exists already when the second file can't be read.
+
+    Runs in its own process: a theme can't be unloaded again.
+    """
+    result = subprocess.run(  # noqa: S603 - our own script
+        [sys.executable, "-c", HALFWAY], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert "theme completed" in result.stdout, result.stderr
