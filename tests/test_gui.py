@@ -1094,6 +1094,14 @@ def checked(app: App) -> str:
     return checks.text.get("1.0", "end")
 
 
+def test_check_window_looks_at_the_folder_that_is_chosen(library_app: App, tmp_path: Path) -> None:
+    (tmp_path / "a file").write_text("x", "utf-8")
+    library_app.folder.set(str(tmp_path / "a file"))
+    text = checked(library_app)
+    assert "Folder on the Save page" in text
+    assert "is not a folder" in text
+
+
 def test_check_window(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
     app = library_app
     asked: list[bool] = []

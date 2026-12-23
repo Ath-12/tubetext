@@ -1,6 +1,7 @@
 """Transcript engines behind one common interface."""
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -121,11 +122,16 @@ def _api_fetch(transcript: ApiTranscript) -> tuple[Segment, ...]:
     )
 
 
+_NOTE = re.compile(r"\[[^\[\]]*\]")
+
+
 def not_empty(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
     """Return the segments, or raise FetchError if there are no words in them."""
     if not any(segment.text.strip() for segment in segments):
         raise FetchError(ErrorKind.EMPTY)
-    if not any(char.isalnum() for segment in segments for char in clean_text(segment.text)):
+    # Notes such as [Music] can stand next to each other, or between other signs.
+    said = (_NOTE.sub("", clean_text(segment.text)) for segment in segments)
+    if not any(char.isalnum() for text in said for char in text):
         raise FetchError(ErrorKind.NO_WORDS)
     return segments
 

@@ -324,10 +324,7 @@ def _as_text(
         if not isinstance(block, Kept):
             below = None
             if isinstance(block, Chapter):
-                rest = (blocks[place] for place in range(position + 1, len(blocks)))
-                later = (other for other in rest if not isinstance(other, Kept))
-                first = next(later, None)
-                below = first.start if isinstance(first, Paragraph) else None
+                below = _first_time(blocks, position + 1, link)
             yield block
             continue
         is_text, start = link is None, block.start if below is None else below
@@ -342,6 +339,22 @@ def _as_text(
             text = (stamp[5] or "") if stamp else line
             if text:
                 yield Paragraph(start, _plain(text, is_text))
+
+
+def _first_time(
+    blocks: Sequence[Paragraph | Chapter | Kept], place: int, link: str | None
+) -> float | None:
+    """Return the first time below a heading, also in a paragraph that the user edited."""
+    for number in range(place, len(blocks)):
+        block = blocks[number]
+        if isinstance(block, Paragraph):
+            return block.start
+        if isinstance(block, Chapter):
+            break
+        for line in block.lines if link is not None else ():
+            if stamp := _stamp(line.strip(), link):
+                return float(_seconds(stamp))
+    return None
 
 
 def _plain(line: str, is_text: bool) -> str:

@@ -82,6 +82,13 @@ def test_tracks() -> None:
         ("Some other warning", ErrorKind.NO_CAPTIONS),
         ("missing subtitles because a PO token was not provided", ErrorKind.PO_TOKEN),
         ("Sign in to confirm you're not a bot", ErrorKind.BLOCKED),
+        (
+            "This content isn't available, try again later. The current session has been "
+            "rate-limited by YouTube for up to an hour.",
+            ErrorKind.BLOCKED,
+        ),
+        ("Your IP is likely being blocked by Youtube", ErrorKind.BLOCKED),
+        ("Error. YouTube is requiring a captcha challenge before playback", ErrorKind.BLOCKED),
         ("This video is private", ErrorKind.PRIVATE),
     ],
 )

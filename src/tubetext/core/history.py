@@ -51,8 +51,10 @@ class History:
     def record(self, result: Result, now: datetime | None = None) -> None:
         """Remember the outcome of one video and save the file."""
         kind = None
-        if result.status in {Status.FAILED, Status.PARTIAL}:
-            kind = result.error.value if result.error else "no-english"
+        if result.status is Status.PARTIAL:
+            kind = "no-english"
+        elif result.status is Status.FAILED:
+            kind = result.error.value if result.error else "not-saved"
         self._note(self._failures, result.video_id, kind, now)
 
     def record_playlist(

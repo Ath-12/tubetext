@@ -37,15 +37,15 @@ def state_folder(demo: bool) -> Path:
     return config.state_folder() / DEMO_FOLDER if demo else config.state_folder()
 
 
-def doctor_place(folder: Path, demo: bool) -> doctor.Place:
-    """Return what the doctor looks at. ``folder`` is where files go."""
+def doctor_place(folder: Path, demo: bool, chosen: Path | None = None) -> doctor.Place:
+    """Return what the doctor looks at. ``folder`` is where files go, ``chosen`` another one."""
     problem = ""
     try:
         config.read_settings(config.config_path())
     except config.SettingsError as error:
         path = config.config_path()
         problem = str(error).replace(str(path), doctor.plain(path))
-    return doctor.Place(folder, state_folder(demo), config.log_path(), problem)
+    return doctor.Place(folder, state_folder(demo), config.log_path(), problem, chosen)
 
 
 def ask_youtube(demo: bool) -> doctor.Check:

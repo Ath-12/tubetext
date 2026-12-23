@@ -360,6 +360,7 @@ def _fetch_original(
 
     Its text is only downloaded if that file isn't saved yet.
     """
+    refusal: FetchError | None = None
     for position, engine in enumerate(engines, start=1):
         try:
             tracks = engine.list_tracks(video_id)
@@ -369,8 +370,12 @@ def _fetch_original(
             if _saved_original(saved, track) is None:
                 load = partial(_same, track.fetch())
         except FetchError as error:
+            if refusal is not None and error.kind is ErrorKind.NO_CAPTIONS:
+                raise refusal from error  # it knew more: there are captions, or YouTube said no
             if position == len(engines) or not error.can_fall_back:
                 raise
+            if error.kind in {ErrorKind.PO_TOKEN, ErrorKind.EMPTY, ErrorKind.UNKNOWN}:
+                refusal = error
             _log.warning("%s: %s failed: %s", video_id, engine.name, error, exc_info=True)
         else:
             _log.info("%s: captions from %s", video_id, engine.name)

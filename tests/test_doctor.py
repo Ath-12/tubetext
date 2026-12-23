@@ -3,6 +3,7 @@
 import re
 import sqlite3
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -167,11 +168,13 @@ def test_last_failures(place: Place) -> None:
         history.record(result, when)
     history.record_playlist("PLsecret", ErrorKind.NO_PLAYLIST, NOW)
     history.record(Result("video000009", Status.PARTIAL), NOW)
+    history.record(Result("video000010", Status.FAILED), NOW)
     check = look(place)["Last failures"]
     lines = check.text.splitlines()
-    assert len(lines) == 4  # the one from last month is left out
+    assert len(lines) == 5  # the one from last month is left out
     assert f"2 \u00d7 {BLOCKED_MESSAGE}" in check.text
     assert "no English version" in check.text
+    assert "could not be saved" in check.text
     assert "doctor" not in check.text  # this is the doctor
     assert "Update" in check.advice
     assert "video0" not in check.text
@@ -190,8 +193,56 @@ def test_the_log(place: Place) -> None:
     assert check.state is State.NOTE
     assert "7 days: 1, the latest on 2026-12-24 10:00" in check.text
     assert "secret" not in check.text
-    place.log.write_bytes(b"\xff\xfe" * doctor.LOG_TAIL)
+    place.log.write_bytes(b"\xff\xfe" * 300_000)
     assert look(place)["Log file"].state is State.OK
+
+
+def test_the_log_is_read_to_the_start_and_in_its_older_files(place: Place) -> None:
+    error = "2026-12-24 10:00:01,001 ERROR tubetext.pipeline: unexpected error\n"
+    warning = "2026-12-24 10:00:02,001 WARNING tubetext.pipeline: no-captions\n"
+    place.log.write_text(error + warning * 8_000, "utf-8")
+    place.log.with_name("tubetext.log.1").write_text(error, "utf-8")
+    assert "7 days: 2, the latest" in look(place)["Log file"].text
+
+
+def test_a_new_folder_that_cannot_be_made(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    (place.folder / "file").write_text("x", "utf-8")
+    below_a_file = replace(place, folder=place.folder / "file" / "new")
+    assert "is not a folder" in look(below_a_file)["Your folder"].text
+    new = replace(place, folder=place.folder / "a" / "b")
+    assert look(new)["Your folder"].state is State.OK
+    monkeypatch.setattr(doctor.shutil, "disk_usage", lambda _path: SimpleNamespace(free=5_000_000))
+    assert "only 5 MB" in look(new)["Your folder"].text
+    monkeypatch.setattr(doctor, "_can_write", lambda _folder: False)
+    assert "No files can be saved" in look(new)["Your folder"].text
+    assert not (place.folder / "a").exists()
+
+
+def test_the_folder_chosen_in_the_window(place: Place, tmp_path: Path) -> None:
+    assert "Folder on the Save page" not in look(replace(place, chosen=place.folder))
+    (tmp_path / "file").write_text("x", "utf-8")
+    checks = look(replace(place, chosen=tmp_path / "file"))
+    assert checks["Your folder"].state is State.OK
+    assert checks["Folder on the Save page"].state is State.PROBLEM
+
+
+def test_a_scanner_that_holds_the_test_file(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    real, tries = Path.unlink, []
+
+    def held_once(path: Path, missing_ok: bool = False) -> None:
+        tries.append(path)
+        if len(tries) == 1:
+            raise PermissionError("in use")
+        real(path, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", held_once)
+    assert look(place)["Your folder"].state is State.OK
+    assert list(place.folder.iterdir()) == []
+
+
+def test_the_check_leaves_no_lock_file(place: Place) -> None:
+    look(place)
+    assert list(place.state.iterdir()) == []
 
 
 def test_one_broken_check_does_not_hide_the_others(
@@ -267,6 +318,15 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
         (answered(429), State.PROBLEM, BLOCKED_MESSAGE),
         (answered(302, location="https://www.google.com/sorry/index"), State.PROBLEM, "blocking"),
         (answered(text='<div class="g-recaptcha">'), State.PROBLEM, "blocking"),
+        (
+            answered(
+                text='"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":'
+                '"Sign in to confirm you\u2019re not a bot"'
+            ),
+            State.PROBLEM,
+            "blocking",
+        ),
+        (answered(text='"title":"I am not a bot"'), State.OK, "can be reached"),
         (answered(503), State.PROBLEM, "problem of its own"),
         (answered(418), State.PROBLEM, "error 418"),
         (requests.ConnectionError("x"), State.PROBLEM, explain("network")),

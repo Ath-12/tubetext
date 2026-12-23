@@ -260,6 +260,18 @@ def test_a_note_below_a_heading_belongs_to_the_chapter(shelf: Shelf) -> None:
     assert [hit.start for hit in shelf.ask("remark").hits] == [40, 40]
 
 
+def test_a_note_above_an_edited_paragraph(shelf: Shelf) -> None:
+    chapters = (Chapter(0, "Start"), Chapter(40, "Second"))
+    long = "a long sentence about something else " * 12
+    said = f"one light|two shadow {long}.|three {long}.|five dusk"
+    file = save(shelf.folder, text=said, style=CLEAN, chapters=chapters)
+    text = file.read_text("utf-8").replace("## Second\n", "## Second\n\nmy remark\n")
+    file.write_text(text.replace("two shadow", "two [shadow](https://example.com)"), "utf-8")
+    assert [hit.start for hit in shelf.ask("second").hits] == [40]
+    assert [hit.start for hit in shelf.ask("remark").hits] == [40]
+    assert shelf.ask("dusk").hits[0].start > 40
+
+
 def test_the_newest_videos(shelf: Shelf) -> None:
     place = PlaylistPlace("PLaaaaaaaaaaaaaaaa", "Course", 3)
     save(shelf.folder, "video000001", language="hi", playlist=place)

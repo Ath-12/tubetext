@@ -128,6 +128,15 @@ class YtDlpClient:
             self._ydl.close()
             self._ydl = None
 
+    def _kind_of(self, error: YoutubeDLError) -> ErrorKind:
+        """Return the kind of error. The reason can be in a warning before the last message."""
+        kind = classify_text(str(error))
+        if kind in {ErrorKind.UNKNOWN, ErrorKind.OUTDATED}:
+            before = classify_text(self.problems)
+            if before in {*_INCOMPLETE, ErrorKind.SERVER}:
+                return before
+        return kind
+
     def _client(self) -> Any:  # noqa: ANN401 - yt-dlp has no type hints
         if self._ydl is None:
             self._ydl = yt_dlp.YoutubeDL(options(self._logger))
@@ -139,7 +148,7 @@ class YtDlpClient:
         try:
             info = self._client().extract_info(url, download=False)
         except YoutubeDLError as error:
-            raise FetchError(classify_text(str(error)), str(error)) from error
+            raise FetchError(self._kind_of(error), str(error)) from error
         if (
             not isinstance(info, dict)
             or info.get("extractor_key") != "Youtube"

@@ -53,9 +53,18 @@ def test_final_errors_do_not_reach_the_second_engine(tmp_path: Path, kind: Error
 
 
 def test_both_engines_fail(tmp_path: Path) -> None:
-    engines = (FakeEngine(error=ErrorKind.PO_TOKEN), FakeEngine(error=ErrorKind.NO_CAPTIONS))
+    engines = (FakeEngine(error=ErrorKind.OUTDATED), FakeEngine(error=ErrorKind.NO_CAPTIONS))
     result = process_video(ID, BatchOptions(tmp_path), services(*engines))
     assert result.message == "This video has no captions."
+
+
+@pytest.mark.parametrize("kind", [ErrorKind.PO_TOKEN, ErrorKind.EMPTY, ErrorKind.UNKNOWN])
+def test_a_refusal_is_not_turned_into_no_captions(tmp_path: Path, kind: ErrorKind) -> None:
+    """The first engine saw captions, or a refusal that TubeText can't sort."""
+    engines = (FakeEngine(error=kind), FakeEngine(error=ErrorKind.NO_CAPTIONS))
+    assert process_video(ID, BatchOptions(tmp_path), services(*engines)).error is kind
+    engines = (FakeEngine(error=kind), FakeEngine(error=ErrorKind.BLOCKED))
+    assert process_video(ID, BatchOptions(tmp_path), services(*engines)).error is ErrorKind.BLOCKED
 
 
 class ScriptedEngine(FakeEngine):

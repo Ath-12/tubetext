@@ -572,7 +572,8 @@ class App:
             self.checks.show()
             self.checks.window.lift()
             return
-        self.checks = CheckWindow(self.root, self.ui, self.settings, demo=self.demo)
+        chosen = services.output_folder(Path(self.folder.get()), self.demo)
+        self.checks = CheckWindow(self.root, self.ui, self.settings, chosen, demo=self.demo)
         self.checks.show()
 
     def open_folder(self) -> None:

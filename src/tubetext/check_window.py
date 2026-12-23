@@ -2,6 +2,7 @@
 
 import threading
 import tkinter as tk
+from pathlib import Path
 from tkinter import ttk
 
 from tubetext import look, services
@@ -17,9 +18,12 @@ class CheckWindow:
     """Shows the checks one by one. Nothing is sent unless the user clicks the button for it."""
 
     def __init__(
-        self, parent: tk.Tk | tk.Toplevel, ui: Ui, settings: Settings, *, demo: bool
+        self, parent: tk.Tk | tk.Toplevel, ui: Ui, settings: Settings, chosen: Path, *, demo: bool
     ) -> None:
-        """Build the window and start with the checks that need no network."""
+        """Build the window and start with the checks that need no network.
+
+        ``chosen`` is the folder on the Save page.
+        """
         self._ui = ui
         self._settings = settings
         self._demo = demo
@@ -30,7 +34,7 @@ class CheckWindow:
         self.background = Background(self.window)
         self.message = tk.StringVar(master=self.window)
         self._build(parent)
-        self._start(_all_checks(settings, demo), "Checking\u2026")
+        self._start(_all_checks(settings, chosen, demo), "Checking\u2026")
 
     def _build(self, parent: tk.Tk | tk.Toplevel) -> None:
         px, palette, window = self._ui.px, self._ui.palette, self.window
@@ -159,11 +163,11 @@ class CheckWindow:
 # ---- the work. It holds no reference to the window.
 
 
-def _all_checks(settings: Settings, demo: bool) -> Work:
+def _all_checks(settings: Settings, chosen: Path, demo: bool) -> Work:
     folder = services.saved_options(settings, demo).folder
 
     def work(put: Put, _stop: threading.Event) -> None:
-        for check in examine(services.doctor_place(folder, demo)):
+        for check in examine(services.doctor_place(folder, demo, chosen)):
             put(check)
 
     return work

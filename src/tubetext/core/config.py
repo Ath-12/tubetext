@@ -133,7 +133,7 @@ def save_settings(settings: Settings, path: Path) -> None:
     write_json(path, asdict(settings))
 
 
-def _patiently(action: Callable[[], _Answer]) -> _Answer:
+def patiently(action: Callable[[], _Answer]) -> _Answer:
     """Do something with a file. Another program may hold it for a moment, so try again."""
     for _try in range(PATIENT_TRIES):
         try:
@@ -145,7 +145,7 @@ def _patiently(action: Callable[[], _Answer]) -> _Answer:
 
 def read_patiently(path: Path) -> str:
     """Return the text of one of TubeText's own files."""
-    return _patiently(lambda: path.read_text("utf-8"))
+    return patiently(lambda: path.read_text("utf-8"))
 
 
 def write_json(path: Path, data: object) -> bool:
@@ -155,7 +155,7 @@ def write_json(path: Path, data: object) -> bool:
         path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(data, indent=2, ensure_ascii=False)
         temporary.write_text(text + "\n", "utf-8")
-        _patiently(lambda: temporary.replace(path))
+        patiently(lambda: temporary.replace(path))
     except OSError:
         _log.warning("%s can't be saved", path.name, exc_info=True)
         return False

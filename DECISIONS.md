@@ -93,6 +93,7 @@
 | D89 | An error that yt-dlp itself calls unexpected, or an answer the libraries stumble over, means "probably out of date" | It is the most common cause and the only one the user can do something about. The message says "probably". |
 | D90 | Captions without a single word are a failure of their own kind, tried again as rarely as "no captions" | An empty file looks like a success and would never be fetched again. |
 | D91 | The doctor's one request goes to the page of the first YouTube video, not to captions | It costs YouTube the least and still shows a block, a changed network or no internet. It can't show that captions are refused, and says so. |
+| D92 | After a refusal by engine A that isn't clear, "no captions" from engine B is not believed | yt-dlp also finds no captions when YouTube refuses the video. Believing it would hide a block and give up on a video that has captions. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

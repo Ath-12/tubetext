@@ -19,6 +19,7 @@ from pathlib import Path
 import requests
 
 from tubetext import __version__
+from tubetext.core.config import patiently
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError, classify_text, explain
 from tubetext.core.history import Failure, History
 from tubetext.core.library import LibraryError, check_index
@@ -31,7 +32,6 @@ LIBRARIES = ("yt-dlp", "youtube-transcript-api")
 OLD_AFTER = timedelta(days=60)
 ENOUGH_SPACE = 100_000_000  # bytes
 RECENT = timedelta(days=7)
-LOG_TAIL = 300_000  # bytes
 # "Me at the zoo", the first video on YouTube. Only its page is asked for.
 TEST_VIDEO = "jNQXAC9IVRw"
 _OTHER_KINDS = {
@@ -39,6 +39,8 @@ _OTHER_KINDS = {
     "no-english": "The original was saved, but there was no English version.",
     "not-saved": "The file could not be saved.",
 }
+# What YouTube's page says about whether the video can be played.
+_PLAYABLE = re.compile(r'"playabilityStatus":\{.{0,500}')
 _LOG_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\d\d,\d+ (?:ERROR|CRITICAL) .*")
 
 
@@ -62,21 +64,31 @@ class Check:
 
 @dataclass(frozen=True)
 class Place:
-    """Where this TubeText keeps its things. ``settings_problem`` is empty if they are fine."""
+    """Where this TubeText keeps its things. ``settings_problem`` is empty if they are fine.
+
+    ``chosen`` is another folder that is chosen in the window just now.
+    """
 
     folder: Path
     state: Path
     log: Path
     settings_problem: str = ""
+    chosen: Path | None = None
 
 
 def examine(place: Place, now: datetime | None = None) -> Iterator[Check]:
     """Do all checks that need no network, one after the other."""
     now = now or datetime.now(UTC)
+    chosen = place.chosen
     checks: tuple[tuple[str, Callable[[], Check]], ...] = (
         ("Versions", lambda: _versions(now.date())),
         ("Settings", lambda: _settings(place)),
-        ("Your folder", lambda: _folder(place.folder)),
+        ("Your folder", lambda: _folder("Your folder", place.folder)),
+        *(
+            [("Folder on the Save page", lambda: _folder("Folder on the Save page", chosen))]
+            if chosen is not None and chosen != place.folder
+            else []
+        ),
         ("TubeText's own folder", lambda: _own_folder(place.state)),
         ("Search index", lambda: _index(place)),
         ("Fetching", lambda: _fetching(place.state)),
@@ -123,10 +135,12 @@ def ask_youtube(session: requests.Session, state: Path) -> Check:
         answer.status_code == 429
         or "/sorry" in answer.headers.get("Location", "")
         or 'class="g-recaptcha"' in answer.text
+        or any(classify_text(part) is ErrorKind.BLOCKED for part in _PLAYABLE.findall(answer.text))
     )
     if blocked:
         return Check(name, State.PROBLEM, BLOCKED_MESSAGE)
     if answer.status_code >= 400:
+        _log.warning("YouTube answered with HTTP %d", answer.status_code)
         kind = classify_text(f"HTTP Error {answer.status_code}")
         return Check(name, State.PROBLEM, f"{explain(kind.value)} (error {answer.status_code})")
     return Check(
@@ -195,34 +209,35 @@ def _settings(place: Place) -> Check:
     return Check("Settings", State.OK, "Can be read.")
 
 
-def _folder(folder: Path) -> Check:
-    name = "Your folder"
-    if not folder.exists():
-        parent = next((path for path in folder.parents if path.exists()), None)
-        if parent is None:
-            return Check(
-                name,
-                State.PROBLEM,
-                f"{plain(folder)} is on a drive that isn't there.",
-                "Connect the drive, or choose another folder.",
-            )
-        return Check(name, State.OK, f"{plain(folder)} doesn't exist yet. It is made when needed.")
-    if not folder.is_dir():
-        return Check(
-            name, State.PROBLEM, f"{plain(folder)} is not a folder.", "Choose another folder."
-        )
-    if not _can_write(folder):
+def _folder(name: str, folder: Path) -> Check:
+    place = next((path for path in (folder, *folder.parents) if path.exists()), None)
+    if place is None:
         return Check(
             name,
             State.PROBLEM,
-            f"No files can be saved in {plain(folder)}.",
+            f"{plain(folder)} is on a drive that isn't there.",
+            "Connect the drive, or choose another folder.",
+        )
+    if not place.is_dir():
+        return Check(
+            name, State.PROBLEM, f"{plain(place)} is not a folder.", "Choose another folder."
+        )
+    # Windows lets nobody but administrators put files directly on C:, but everybody folders.
+    is_new_on_the_drive = place != folder and place == Path(place.anchor)
+    if not is_new_on_the_drive and not _can_write(place):
+        return Check(
+            name,
+            State.PROBLEM,
+            f"No files can be saved in {plain(place)}.",
             "Choose another folder. Windows' ransomware protection can also be the reason: it has "
             "a list of apps that may change protected folders.",
         )
-    free = shutil.disk_usage(folder).free
+    free = shutil.disk_usage(place).free
     if free < ENOUGH_SPACE:
         text = f"{plain(folder)}: only {free // 1_000_000} MB are free on this drive."
         return Check(name, State.PROBLEM, text, "Make some room or choose another drive.")
+    if place != folder:
+        return Check(name, State.OK, f"{plain(folder)} doesn't exist yet. It is made when needed.")
     return Check(name, State.OK, f"Files can be saved in {plain(folder)}")
 
 
@@ -246,10 +261,13 @@ def _can_write(folder: Path) -> bool:
     file = folder / f".tubetext-{secrets.token_hex(8)}.tmp"
     try:
         file.open("xb").close()
-        file.unlink()
     except OSError:
-        _log.warning("no file can be made and removed again", exc_info=True)
+        _log.warning("no file can be made", exc_info=True)
         return False
+    try:
+        patiently(file.unlink)  # a virus scanner may look at it for a moment
+    except OSError:
+        _log.warning("the empty test file can't be removed", exc_info=True)
     return True
 
 
@@ -265,7 +283,7 @@ def _index(place: Place) -> Check:
 
 
 def _fetching(state: Path) -> Check:
-    if not state.is_dir():
+    if not (state / LOCK_NAME).exists():
         return Check("Fetching", State.OK, "Nothing is being fetched.")
     with file_lock(state / LOCK_NAME) as free:
         if free:
@@ -306,9 +324,10 @@ def _crashes(log: Path, now: datetime) -> Check:
     name = "Log file"
     if not log.is_file():
         return Check(name, State.OK, "There is none yet.")
-    with log.open("rb") as stream:
-        stream.seek(max(log.stat().st_size - LOG_TAIL, 0))
-        lines = stream.read().decode("utf-8", "replace").splitlines()
+    lines: list[str] = []
+    for path in (log.with_name(f"{log.name}.2"), log.with_name(f"{log.name}.1"), log):
+        if path.is_file():
+            lines += path.read_text("utf-8", "replace").splitlines()
     since = f"{(now - RECENT).astimezone():%Y-%m-%d %H:%M}"
     errors = [match for line in lines if (match := _LOG_LINE.fullmatch(line)) and match[1] >= since]
     if not errors:

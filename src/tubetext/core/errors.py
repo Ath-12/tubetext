@@ -87,7 +87,19 @@ _FALLBACK_KINDS = {
 
 # The first match wins, so the order matters.
 _PHRASES: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
-    (ErrorKind.BLOCKED, ("not a bot", "too many requests", "http error 429", "429 client error")),
+    (
+        ErrorKind.BLOCKED,
+        (
+            "not a bot",
+            "too many requests",
+            "http error 429",
+            "429 client error",
+            "content isn't available, try again later",
+            "rate-limited",
+            "likely being blocked",
+            "captcha challenge",
+        ),
+    ),
     (ErrorKind.PRIVATE, ("private video", "video is private")),
     (
         ErrorKind.MEMBERS_ONLY,
@@ -120,6 +132,9 @@ _PHRASES: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
             "failed to resolve",
             "timed out",
             "connection refused",
+            "actively refused",
+            "forcibly closed",
+            "unreachable host",
             "connection aborted",
             "connection reset",
             "network is unreachable",

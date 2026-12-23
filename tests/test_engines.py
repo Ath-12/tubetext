@@ -121,7 +121,17 @@ def test_fetch_and_translate_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         assert error.value.kind is ErrorKind.BLOCKED
 
 
-@pytest.mark.parametrize("text", ["[Music]", "\u266a \u266a", "[\u0938\u0902\u0917\u0940\u0924]"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[Music]",
+        "[Music] [Applause]",
+        "\u266a [Music] \u266a",
+        ">> [Music]",
+        "\u266a \u266a",
+        "[\u0938\u0902\u0917\u0940\u0924]",
+    ],
+)
 def test_a_track_without_words_is_not_a_transcript(
     monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
@@ -181,6 +191,9 @@ def test_only_some_errors_fall_back() -> None:
         ("Premieres in 3 hours", ErrorKind.LIVE),
         ("Video unavailable", ErrorKind.UNAVAILABLE),
         ("[Errno 11001] getaddrinfo failed", ErrorKind.NETWORK),
+        ("[WinError 10061] No connection: the machine actively refused it", ErrorKind.NETWORK),
+        ("[WinError 10054] An existing connection was forcibly closed", ErrorKind.NETWORK),
+        ("This content isn\u2019t available, try again later.", ErrorKind.BLOCKED),
         ("odd", ErrorKind.UNKNOWN),
     ],
 )

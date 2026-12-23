@@ -252,6 +252,31 @@ def test_blocked_details_stop_the_video(problems: str) -> None:
     assert session.calls == []
 
 
+@pytest.mark.parametrize(
+    ("warning", "kind"),
+    [
+        ("HTTP Error 429: Too Many Requests", ErrorKind.BLOCKED),
+        ("HTTP Error 503: Service Unavailable", ErrorKind.SERVER),
+        ("The read operation timed out", ErrorKind.NETWORK),
+        ("something small", ErrorKind.OUTDATED),
+        ("This video is private", ErrorKind.OUTDATED),
+    ],
+)
+def test_the_reason_can_be_in_a_warning(warning: str, kind: ErrorKind) -> None:
+    """yt-dlp's last message says only that no answer could be read."""
+    ytdlp, fake = client(None)
+
+    def warn_then_fail(url: str, download: bool) -> Any:
+        fake.urls.append(url)
+        ytdlp._logger.warning(warning)
+        raise DownloadError("Failed to extract any player response; please report this issue")
+
+    fake.extract_info = warn_then_fail  # type: ignore[method-assign]
+    with pytest.raises(FetchError) as error:
+        ytdlp.info(ID)
+    assert error.value.kind is kind
+
+
 def test_blocked_details_error_stops_the_video() -> None:
     ytdlp, _ = client(DownloadError("HTTP Error 429: Too Many Requests"))
     session = FakeSession(FakeResponse(data={"title": "O"}))
