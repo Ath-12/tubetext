@@ -64,6 +64,7 @@ class InboxPage:
         """Build the page in ``page``."""
         self._ui = ui
         self._host = host
+        self._syncing = False
         self.link = tk.StringVar(master=page)
         self.saves_to = tk.StringVar(master=page)
         page.columnconfigure(0, weight=1)
@@ -120,7 +121,7 @@ class InboxPage:
             inbox = Inbox(self._host.state_folder)
         except InboxError as error:
             self.panel.message.set(str(error))
-            if not self._host.background.running:  # then the button says Stop
+            if not self._syncing:  # then the button says Stop
                 self.panel.button.state(["disabled"])
             return
         if inbox.notice:
@@ -140,7 +141,7 @@ class InboxPage:
 
     def add(self) -> None:
         """Remember the playlist in the link field."""
-        if self._host.background.running:
+        if self._syncing:
             return
         parsed = parse_links(self.link.get(), whole_playlists=True)
         if parsed.errors:
@@ -163,7 +164,7 @@ class InboxPage:
 
     def remove(self) -> None:
         """Forget the chosen playlist. Files stay where they are."""
-        if self._host.background.running:
+        if self._syncing:
             return
         for playlist_id in self.list.selection():
             try:
@@ -183,6 +184,7 @@ class InboxPage:
             self.panel.stopping()
             return
         self.panel.clear()
+        self._syncing = True
         self.panel.running()
         self.panel.message.set("Looking for new videos…")
         self.add_button.state(["disabled"])
@@ -209,6 +211,7 @@ class InboxPage:
             self.panel.show(event)
 
     def _finish(self, outcome: Outcome) -> None:
+        self._syncing = False
         self.panel.finished()
         self.add_button.state(["!disabled"])
         for error in self._report.errors if self._report else ():

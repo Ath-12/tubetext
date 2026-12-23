@@ -284,9 +284,10 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
 
 
 def _translation_paused(options: BatchOptions, services: Services) -> bool:
-    """Tell whether every translator refused an earlier video of this run."""
-    google = services.translator is not None and options.use_google_translation
-    return not options.use_youtube_translation and not google
+    """Tell whether the last source for English refused an earlier video of this run."""
+    if services.translator is not None:
+        return not options.use_google_translation
+    return not options.use_youtube_translation
 
 
 def _saved_original(saved: Mapping[str, Path], track: Track) -> Path | None:

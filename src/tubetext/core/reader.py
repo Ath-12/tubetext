@@ -17,8 +17,18 @@ HEADER_CHARACTERS = 16_000
 DEMO_FOLDER = "_demo"
 _JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
 
-# "Title [ID].notes.md" is somebody's own note. Codes look like "hi", "en-US" or "zh-Hans".
-_LANGUAGE_CODE = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]+)*")
+# "Title [ID].old.md" may be somebody's own note. If the last part isn't a common language
+# code such as "hi", "pt-BR" or "zh-Hans", the content decides.
+_LANGUAGES = (
+    "aa|ab|af|ak|am|an|ar|as|ay|az|ba|be|bg|bn|bo|br|bs|ca|co|cs|cy|da|de|dz|ee|el|en|eo|es|et"
+    "|eu|fa|fi|fo|fr|fy|ga|gd|gl|gn|gu|ha|he|hi|hr|ht|hu|hy|ia|id|ig|is|it|iu|iw|ja|jv|ka|kk|kl"
+    "|km|kn|ko|ks|ku|ky|la|lb|lg|ln|lo|lt|lv|mg|mi|mk|ml|mn|mr|ms|mt|my|ne|nl|no|ny|oc|om|or|pa"
+    "|pl|ps|pt|qu|rm|rn|ro|ru|rw|sa|sd|sg|si|sk|sl|sm|sn|so|sq|sr|ss|st|su|sv|sw|ta|te|tg|th|ti"
+    "|tk|tn|to|tr|ts|tt|ug|uk|ur|uz|vi|vo|wo|xh|yi|yo|zh|zu"
+)
+_LANGUAGE_CODE = re.compile(
+    rf"(?:{_LANGUAGES})(?:-[A-Z][a-z]{{3}})?(?:-(?:[A-Z]{{2}}|[0-9]{{3}}))?"
+)
 _KEY = re.compile(r"([A-Za-z_][\w-]*):(?:\s+(.*))?")
 _TEXT_KEYS = {
     "Title": "title",
@@ -149,8 +159,10 @@ def _is_transcript(header: Header, start: str) -> bool:
         return any(
             line.startswith("Fetched: ") and " by tubetext" in line for line in start.splitlines()
         )
-    ours = header.get("transcript_source") or (header.get("tool") or "").startswith("tubetext")
-    return bool(ours) and any(line.rstrip() == HEADING for line in start.splitlines())
+    source = header.get("transcript_source")
+    by_us = (header.get("tool") or "").startswith("tubetext")
+    has_heading = any(line.rstrip() == HEADING for line in start.splitlines())
+    return bool(source and by_us) or (bool(source or by_us) and has_heading)
 
 
 def find_videos(root: Path) -> dict[str, dict[str, Path]]:

@@ -17,7 +17,7 @@ import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import gui, inbox_page, look, services
-from tubetext.core.config import Settings, load_settings
+from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, Result, Status, Track
@@ -846,3 +846,25 @@ def test_the_page_during_a_sync(inbox_app: App, monkeypatch: pytest.MonkeyPatch)
         app.inbox.refresh()
     assert "disabled" not in app.inbox.panel.button.state()  # Stop still works
     wait_until(app, sync_done(app))
+
+
+@pytest.mark.parametrize(("notice", "saved"), [(UNREADABLE, False), (NOTICE, True), (None, False)])
+def test_when_the_settings_are_stored(inbox_app: App, notice: str | None, saved: bool) -> None:
+    """Not after a failed read; and always after a damaged file, also without a change."""
+    app = inbox_app
+    app._may_save = notice != UNREADABLE
+    app._must_save = notice == NOTICE
+    app._settings_file.unlink(missing_ok=True)
+    app.options()
+    assert app._settings_file.exists() is saved
+    app.timestamps.set(not app.timestamps.get())
+    app.options()
+    assert app._settings_file.exists() is (notice != UNREADABLE)
+
+
+def test_add_while_the_save_page_works(inbox_app: App) -> None:
+    inbox_app.background.worker = threading.current_thread()
+    try:
+        assert "Added." in add_to_inbox(inbox_app)
+    finally:
+        inbox_app.background.worker = None

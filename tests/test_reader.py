@@ -106,3 +106,14 @@ def test_junctions_are_not_followed(tmp_path: Path) -> None:
     inside.mkdir()
     _winapi.CreateJunction(str(outside), str(inside / "link"))
     assert find_videos(inside) == {}
+
+
+def test_a_renamed_file_without_the_heading_is_still_ours(tmp_path: Path) -> None:
+    hindi, _english = save(tmp_path)
+    content = hindi.read_text("utf-8").replace("## Transcript\n", "")
+    hindi.unlink()
+    path = tmp_path / "Lesson.md"
+    path.write_text(content, "utf-8")
+    found = identify(path)
+    assert found is not None
+    assert found.language == "hi"

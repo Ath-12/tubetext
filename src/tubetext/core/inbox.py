@@ -57,6 +57,7 @@ _WAITS: dict[str, tuple[int, ...]] = {
     ErrorKind.AGE_RESTRICTED.value: _ONCE_MORE,
     ErrorKind.MEMBERS_ONLY.value: _ONCE_MORE,
 }
+MAX_TRIES = 20
 _LONGEST_WAIT = timedelta(hours=336)
 _ANY_TIME = datetime.min.replace(tzinfo=UTC)
 # Not the video's fault: tried again at the next sync, and not counted.
@@ -84,6 +85,7 @@ class VideoState:
     state: str
     tries: int = 0
     last: str = ""
+    total: int = 0  # tries for any reason; a video whose reason keeps changing also ends
 
 
 @dataclass(frozen=True)
@@ -194,7 +196,12 @@ class Inbox:
             data = json.loads(read_patiently(self._path))
             self.playlists = tuple(_remembered(item) for item in data["playlists"])
             self._videos = {
-                video_id: VideoState(str(item["state"]), int(item["tries"]), str(item["last"]))
+                video_id: VideoState(
+                    str(item["state"]),
+                    int(item["tries"]),
+                    str(item["last"]),
+                    int(item.get("total", 0)),
+                )
                 for video_id, item in data["videos"].items()
                 if is_video_id(video_id)
             }
@@ -264,8 +271,9 @@ def _next_state(result: Result, old: VideoState | None, stamp: str) -> VideoStat
     # Every kind of failure has its own number of tries: a video that was live yesterday
     # and has no captions today is at the start of the second wait.
     tries = known.tries if known and known.state == kind else 0
-    blameless = result.blocked or result.english_postponed or kind in _NOT_COUNTED
-    return VideoState(kind, tries if blameless else tries + 1, stamp)
+    total = known.total if known else 0
+    counted = not (result.blocked or result.english_postponed or kind in _NOT_COUNTED)
+    return VideoState(kind, tries + counted, stamp, total + counted)
 
 
 def _stamp(now: datetime | None) -> str:
@@ -275,7 +283,8 @@ def _stamp(now: datetime | None) -> str:
 def next_try(state: VideoState) -> datetime | None:
     """Return when a failed video may be tried again, or None if TubeText gave up."""
     waits = _WAITS.get(state.state, _SOON)
-    if state.tries > len(waits) and state.state not in {NOT_SAVED, *_NOT_COUNTED}:
+    too_many = state.tries > len(waits) or state.total >= MAX_TRIES
+    if too_many and state.state not in {NOT_SAVED, *_NOT_COUNTED}:
         return None
     last = _time(state.last)
     if last is None or state.state in _NOT_COUNTED:

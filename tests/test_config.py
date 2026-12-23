@@ -177,3 +177,8 @@ def test_reading_for_a_command_leaves_a_damaged_file_alone(tmp_path: Path) -> No
     with pytest.raises(SettingsError, match="damaged"):
         read_settings(path)
     assert path.read_text() == "{"
+    load_settings(path)  # moves the damaged file away
+    with pytest.raises(SettingsError, match="damaged"):
+        read_settings(path)
+    save_settings(Settings(), path)
+    assert read_settings(path) == Settings()

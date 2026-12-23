@@ -195,7 +195,7 @@ def test_sync_does_not_guess_when_the_settings_are_damaged(
     assert run("inbox", "add", LINK) == 0
     (run.state / "config.json").write_text("{")
     assert run("sync") == 2
-    assert "settings file is damaged" in capsys.readouterr().err
+    assert "settings file was damaged" in capsys.readouterr().err
     assert run.calls == []
 
 

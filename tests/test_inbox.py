@@ -22,6 +22,7 @@ from tubetext.core.inbox import (
     next_try,
     sync,
 )
+from tubetext.core.languages import Translator
 from tubetext.core.locks import file_lock
 from tubetext.core.models import (
     Event,
@@ -61,6 +62,7 @@ class World(FakeEngine):
         self.special: dict[str, Track] = {}
         self.listed: list[str] = []
         self.blocked_lists = False
+        self.translator: Translator | None = None
         self.inbox = Inbox(self.state)
 
     def list_tracks(self, video_id: str) -> tuple[Track, ...]:
@@ -88,6 +90,7 @@ class World(FakeEngine):
             make_meta,
             (self,),
             lambda: self.now,
+            self.translator,
             playlist=self.playlist,
             wait=lambda *_: None,
         )
@@ -296,9 +299,41 @@ def test_every_kind_of_failure_has_its_own_tries(world: World) -> None:
     world.failing = {video_id(1): ErrorKind.NO_CAPTIONS}
     world.sync()
     state = world.inbox.state(video_id(1))
-    assert state == VideoState("no-captions", 1, world.now.isoformat(timespec="seconds"))
+    assert state == VideoState("no-captions", 1, world.now.isoformat(timespec="seconds"), 6)
     assert world.sync() == []
     assert (world.report.plan.waiting, world.report.plan.given_up) == (1, 0)
+
+
+def test_a_reason_that_keeps_changing_also_ends(world: World) -> None:
+    world.lists[LIST] = [1]
+    tries = 0
+    for hour in range(24 * 30):
+        kind = ErrorKind.EMPTY if hour % 2 else ErrorKind.UNKNOWN
+        world.failing = {video_id(1): kind}
+        tries += len(world.sync())
+        world.now += timedelta(hours=1)
+    assert tries == 20
+    assert world.report.plan.given_up == 1
+
+
+def test_google_refused_for_one_video(world: World) -> None:
+    """YouTube offers no translation here, so Google was the last hope for all of them."""
+    calls = 0
+
+    def google(_segments: object, _language: str) -> tuple[Segment, ...]:
+        nonlocal calls
+        calls += 1
+        raise FetchError(ErrorKind.TRANSLATOR)
+
+    world.translator = google
+    for number in (1, 2, 3):
+        world.special[video_id(number)] = HINDI_ONLY
+    world.sync()
+    world.now += timedelta(hours=1)
+    assert world.sync() == ids(1)
+    world.now += timedelta(hours=1)
+    assert world.sync() == ids(2)
+    assert calls == 3
 
 
 def test_translation_refused_for_one_video_is_not_held_against_the_others(world: World) -> None:
@@ -347,7 +382,8 @@ def test_a_note_about_a_video_is_not_its_transcript(world: World) -> None:
     world.folder.mkdir()
     header = f'---\nvideo_url: "https://youtu.be/{video_id(1)}"\nlanguage: "en"\n'
     (world.folder / "My thoughts.md").write_text(header + "companion_file: null\n---\nGood.\n")
-    (world.folder / f"Talk [{video_id(2)}].notes.md").write_text("My own notes")
+    for name in ("notes.md", "old.md", "ai.txt", "my-notes.md"):
+        (world.folder / f"Talk [{video_id(2)}].{name}").write_text("My own notes")
     assert world.sync(save_english=False) == ids(1, 2, 3)
 
 

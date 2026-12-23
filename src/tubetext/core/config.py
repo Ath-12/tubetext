@@ -20,9 +20,16 @@ APP = "tubetext"
 MAX_BATCH = 50  # SECURITY S6: can be lowered in the settings, never raised
 MIN_DELAY = 2.0
 MAX_DELAY = 60.0
+UNREADABLE = (
+    "The default settings are used, and your choices are not remembered this time. "
+    "Close TubeText and open it again."
+)
 _Answer = TypeVar("_Answer")
 PATIENT_TRIES, PATIENT_PAUSE = 10, 0.05
-DAMAGED = "Your settings file is damaged. Open the TubeText window once to get new settings."
+DAMAGED = (
+    "Your settings file was damaged. Open the TubeText window, check the folder and the options, "
+    "and save or sync something once. Then new settings are stored."
+)
 NOTICE = "Your settings file was damaged, so the default settings are used. A copy was kept."
 
 
@@ -92,6 +99,8 @@ def read_settings(path: Path) -> Settings:
     try:
         text = read_patiently(path)
     except FileNotFoundError:
+        if _backup(path).exists():  # damaged earlier, and no new settings since then
+            raise _DamagedError(DAMAGED) from None
         return Settings()
     except OSError as error:
         raise SettingsError(f"Your settings can't be read right now: {path}") from error
@@ -112,7 +121,7 @@ def load_settings(path: Path) -> tuple[Settings, str | None]:
         return Settings(), _reset(path)
     except SettingsError as error:
         _log.warning("settings can't be read", exc_info=True)
-        return Settings(), f"{error} The default settings are used."
+        return Settings(), f"{error} {UNREADABLE}"
 
 
 def save_settings(settings: Settings, path: Path) -> None:
@@ -180,8 +189,12 @@ def _parse(data: Any) -> Settings:  # noqa: ANN401 - untrusted input
 def _reset(path: Path) -> str:
     """Keep the damaged file as ``config.json.bak`` and return the notice."""
     with contextlib.suppress(OSError):
-        path.replace(path.with_name(path.name + ".bak"))
+        path.replace(_backup(path))
     return NOTICE
+
+
+def _backup(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
 
 
 def _is_int(value: object) -> bool:

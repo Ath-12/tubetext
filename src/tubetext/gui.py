@@ -20,6 +20,8 @@ from tkinter import filedialog, ttk
 from tubetext import look, services
 from tubetext.background import CRASH_MESSAGE, Background, Outcome, Put, Work
 from tubetext.core.config import (
+    NOTICE,
+    UNREADABLE,
     Settings,
     config_path,
     load_settings,
@@ -88,6 +90,9 @@ class App:
         self.demo = services.demo_enabled() if demo is None else demo
         self._make_services = make_batch_services
         self._settings_file = settings_file or config_path()
+        # After a failed read the file may be fine, so it is not overwritten with the defaults.
+        self._may_save = not (notice or "").endswith(UNREADABLE)
+        self._must_save = notice == NOTICE
         self.background = Background(root)
         self._closing = False
         self._links: ParsedLinks = ParsedLinks((), ())
@@ -475,9 +480,11 @@ class App:
         if self.make_default.get() and Path(self.folder.get()).is_absolute():
             changes["default_folder"] = self.folder.get()
         updated = replace(self.settings, **changes)  # type: ignore[arg-type]
-        if updated != self.settings:
-            self.settings = updated
+        changed = updated != self.settings
+        self.settings = updated
+        if self._may_save and (changed or self._must_save):
             save_settings(updated, self._settings_file)
+            self._must_save = False
 
     # ---- what the other pages use
 
