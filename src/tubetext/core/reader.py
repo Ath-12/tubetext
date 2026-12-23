@@ -36,7 +36,7 @@ from tubetext.core.subtitles import (
     read_json,
 )
 from tubetext.core.text import single_line
-from tubetext.core.urls import LinkError, is_video_id, moment_url, parse_video_id
+from tubetext.core.urls import LinkError, is_recording_id, is_video_id, moment_link, parse_video_id
 
 READABLE = frozenset({".md", ".txt", ".srt", ".vtt", ".json"})
 _BY_RANK = (".md", ".txt", ".json", ".vtt", ".srt")
@@ -61,6 +61,7 @@ _TEXT_KEYS = {
     "Channel": "channel",
     "Video": "video_url",
     "Source": "video_url",
+    "Recording": "recording_file",
     "Playlist": "playlist",
     "Language": "language_name",
     "Style": "text_style",
@@ -72,6 +73,7 @@ _STAMP = re.compile(r"\[(?:(\d{1,3}):)?(\d{1,3}):(\d{2})\](?:\(([^()\s]*)\))?(?:
 _OTHER_PART = re.compile(r"#{1,2}\s")
 _CHAPTER = re.compile(r"#{3,6}\s+(.*)")
 _MADE_FROM = re.compile(r"\(made from: (.*)\)")
+_RECORDING = re.compile(r"(?:(.*) \[|recording )(rec-[0-9a-f]{12})\]?")  # text files and SRT
 _FENCE = re.compile(r"\s{0,3}(`{3,}|~{3,})")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 FRONT_MATTER_END = frozenset({"---", "..."})
@@ -169,7 +171,10 @@ def read_header(content: str) -> Header | None:
         return None
     if header is None:
         return None
-    if not is_video_id(header.get("video_id") or ""):
+    recording = header.get("recording_id") or ""
+    if is_recording_id(recording):
+        header["video_id"] = recording
+    elif not is_video_id(header.get("video_id") or ""):
         try:
             header["video_id"] = parse_video_id(header.get("video_url") or "")
         except LinkError:
@@ -303,16 +308,17 @@ def _stamp(line: str, link: str | None) -> re.Match[str] | None:
     """Read the time at the start of a line. ``link`` is None in a text file.
 
     In Markdown it must be the link that TubeText writes: any other one is the user's.
+    In the Markdown file of a recording, ``link`` is empty and no time has one.
     """
     stamp = _STAMP.fullmatch(line.strip())
-    if stamp is None or link is None:
+    if stamp is None or not link:
         return None if stamp is None or stamp[4] else stamp
     return stamp if stamp[4] in {f"{link}{_seconds(stamp)}", f"{link}{_seconds(stamp)}s"} else None
 
 
 def _link_start(video_id: str, *, short: bool) -> str:
-    """Return the links of a file up to the number of seconds."""
-    return moment_url(video_id, 0, short=short).removesuffix("s").removesuffix("0")
+    """Return the links of a file up to the number of seconds. Empty for a recording."""
+    return (moment_link(video_id, 0, short=short) or "").removesuffix("s").removesuffix("0")
 
 
 def _as_text(
@@ -404,6 +410,11 @@ def _text_header(lines: list[str]) -> Header:
         key = _TEXT_KEYS.get(name)
         if key is not None and key not in header:
             header[key] = value.strip() or None
+    for key in ("recording_file", "video_url"):
+        if recording := _RECORDING.fullmatch(header.get(key) or ""):
+            header[key] = recording[1]
+            header["recording_id"] = recording[2]
+            break
     name, _bracket, note = (header.get("language_name") or "").partition(" (")
     header["language_note"] = note.removesuffix(")") or None
     header["language_name"] = name or None

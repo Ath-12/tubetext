@@ -29,7 +29,9 @@ SRT_EDGE = "\0srt"  # no text file begins like this
 _TAG_START = re.compile(r"<(?=[/!?a-zA-Z])")
 _TIME = r"(?:(\d{1,4}):)?(\d{1,2}):(\d{2})[,.](\d{3})"
 _TIMES = re.compile(rf"\s*{_TIME}\s*-->\s*{_TIME}(?:\s.*)?")
-_SOURCE = re.compile(r"Source: https://www\.youtube\.com/watch\?v=[\w-]{11}")
+_SOURCE = re.compile(
+    r"Source: (?:https://www\.youtube\.com/watch\?v=[\w-]{11}|recording rec-[0-9a-f]{12})"
+)
 _OWN_CUE = re.compile(rf"{_SOURCE.pattern} Language: ")
 _JSON_START = re.compile(rf'\s*\{{\s*"kind"\s*:\s*"{JSON_KIND}"')
 _JSON_LISTS = re.compile(r'"(?:chapters|segments)"\s*:\s*\[')

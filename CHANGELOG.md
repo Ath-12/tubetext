@@ -11,9 +11,10 @@
 - **AI pack:** `tubetext pack` puts many saved transcripts into one file with a list of contents, links and an estimated number of tokens, split at a size you choose.
 - **Library:** search everything you saved, in the window or with `tubetext search`. Each result has a link to that moment of the video. Works for Hindi, Marathi, Tamil, Arabic, Chinese and other scripts, and with files saved by 0.1.1.
 - **For AI programs:** `tubetext[mcp]` adds a local MCP server for Claude Desktop, Claude Code, Codex and others: save, sync, search, and read one page at a time, with limits the AI can't change. Setup in `docs/MCP.md`.
+- **Your own recordings:** `tubetext[speech]` adds `tubetext transcribe`, which turns sound and video files on your disk into transcripts, on your computer. The speech model is only downloaded after you agree. Accuracy was not measured.
 - **Check:** a button in the window and `tubetext doctor` say what is wrong and what to do next. Nothing is sent over the internet unless you ask for one single request.
 - The window has pages now: Save, Inbox and Library. The Library page also makes clean copies, side-by-side files and AI packs from a folder.
-- Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
+- Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`, `tubetext transcribe`, `tubetext doctor`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
 - Only one TubeText fetches at a time, so two windows can't break the pauses.
 
 ### Changed

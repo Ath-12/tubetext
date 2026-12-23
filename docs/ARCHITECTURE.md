@@ -25,6 +25,10 @@ core/pipeline.py                process_batch(): one video after another, with p
    |-- subtitles.py             SRT, WebVTT and JSON, written and read back
    |-- pairs.py, bilingual.py   the side-by-side file, matched by time
    `-- files.py                 safe names, writes that never overwrite
+
+core/recordings.py              a file on the disk -> a transcript, saved by the same formatters.py and files.py
+   |-- speech.py                decodes the sound and runs the model; the only file that needs the extra `speech`
+   `-- speech_models.py         which models there are, and downloading one after a yes
 ```
 
 Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos and playlists failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them), `convert.py` (clean copies of saved files), `pack.py` and `tokens.py` (one file for an AI from many saved files), `library.py` and `folding.py` (the search index, and how words are compared), `pages.py` (one page of a transcript), `ledger.py` (how much was fetched in the last day, by anybody on this computer), `doctor.py` (what can be wrong on this computer; every check returns a `Check` with advice).
@@ -46,5 +50,4 @@ Each step builds on the one before it. This section shrinks as the steps land.
 
 | Step | Where it goes |
 |---|---|
-| Recordings | Speech-to-text as another source of segments. Optional extra. |
 | Window | One window for all of it. |

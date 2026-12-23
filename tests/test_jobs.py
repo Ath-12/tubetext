@@ -550,3 +550,41 @@ def test_english_that_was_refused_can_follow(world: World) -> None:
     job = world.finish(world.jobs.resume(job.job_id))
     assert (job.status, statuses(job)) == (DONE, {video_id(1): "saved"})
     assert len(world.files()) == 2
+
+
+def test_english_after_a_block_can_follow(world: World) -> None:
+    hindi = make_track("hi", "Hindi")
+    world.tracks = (hindi, make_track("en", "English", error=ErrorKind.BLOCKED))
+    job = world.save(links(1))
+    assert (job.status, statuses(job)) == (PAUSED, {video_id(1): "partial"})
+    (world.state / "requests.json").unlink()  # the hour is over
+    world.tracks = (hindi, make_track("en", "English"))
+    job = world.finish(world.jobs.resume(job.job_id))
+    assert (job.status, statuses(job)) == (DONE, {video_id(1): "saved"})
+    assert len(world.files()) == 2
+
+
+def test_the_time_to_wait_fits_the_message(world: World) -> None:
+    world.tracks = (make_track("hi", "Hindi", english=ErrorKind.BLOCKED),)
+    job = world.save(links(1))
+    assert "in an hour or so" in job.outcomes[0].message
+    assert datetime.fromisoformat(job.again) > datetime.now(UTC) + timedelta(minutes=50)
+    world.failing = {video_id(2): ErrorKind.NETWORK}
+    job = world.save(links(2))
+    assert datetime.fromisoformat(job.again) < datetime.now(UTC) + timedelta(minutes=20)
+
+
+def test_the_library_folder_changes_while_a_playlist_is_read(world: World) -> None:
+    before = world.folder
+
+    def playlist(playlist_id: str) -> Playlist:
+        world.folder = before.with_name("new")
+        return World.playlist(world, playlist_id)
+
+    world.playlist = playlist  # type: ignore[method-assign]
+    text = f"https://www.youtube.com/playlist?list={LIST}"
+    job = world.save(text, subfolder="Course")
+    assert job.status == DONE
+    assert len(list((before / "Course").rglob("*.md"))) == 3
+    assert all(name.startswith("Course/") for one in job.outcomes for name in one.files)
+    assert not world.folder.exists()

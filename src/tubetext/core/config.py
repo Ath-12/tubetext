@@ -14,6 +14,7 @@ from typing import Any, TypeVar
 import platformdirs
 
 from tubetext.core.formatters import FORMATS, STANDARD, STYLES
+from tubetext.core.speech_models import DEFAULT_MODEL, MODELS
 
 _log = logging.getLogger("tubetext.config")
 APP = "tubetext"
@@ -48,6 +49,12 @@ def state_folder() -> Path:
     return config_path().parent
 
 
+def speech_model_folder(settings: "Settings") -> Path:
+    """Return the folder for speech models, which are big."""
+    chosen = settings.speech_model_folder
+    return Path(chosen) if chosen else state_folder() / "speech-models"
+
+
 def log_path() -> Path:
     """Return where the log is written."""
     return Path(platformdirs.user_log_dir(APP, appauthor=False)) / "tubetext.log"
@@ -67,11 +74,13 @@ class Settings:
     use_google_translate: bool = True
     text_style: str = STANDARD
     side_by_side: bool = False
+    speech_model: str = DEFAULT_MODEL
+    speech_model_folder: str = ""  # empty: next to the settings
 
     def __post_init__(self) -> None:
         """Refuse values that make no sense or break a safety limit."""
         checks = (
-            isinstance(self.default_folder, str) and Path(self.default_folder).is_absolute(),
+            _is_full_path(self.default_folder),
             self.format in FORMATS,
             isinstance(self.timestamps, bool),
             isinstance(self.save_english, bool),
@@ -81,6 +90,8 @@ class Settings:
             isinstance(self.use_google_translate, bool),
             self.text_style in STYLES,
             isinstance(self.side_by_side, bool),
+            self.speech_model in MODELS,
+            self.speech_model_folder == "" or _is_full_path(self.speech_model_folder),
         )
         if not all(checks):
             raise ValueError("invalid settings")
@@ -199,6 +210,10 @@ def _reset(path: Path) -> str:
 
 def _backup(path: Path) -> Path:
     return path.with_name(path.name + ".bak")
+
+
+def _is_full_path(value: object) -> bool:
+    return isinstance(value, str) and Path(value).is_absolute()
 
 
 def _is_int(value: object) -> bool:

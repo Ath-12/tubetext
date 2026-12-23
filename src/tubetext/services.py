@@ -6,6 +6,7 @@ instead of YouTube. It is for demos and testing only and is off by default.
 
 import os
 import re
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,8 @@ from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.models import Chapter, ListedVideo, Playlist, Segment, Track, VideoMeta
 from tubetext.core.network import YouTubeSession
 from tubetext.core.pipeline import BatchOptions, Services, default_services
+from tubetext.core.speech import Progress, Recognizer, Speech, Whisper
+from tubetext.core.speech_models import MODELS, StoppedError, model_folder
 
 FAKE_ENGINE_VARIABLE = "TUBETEXT_FAKE_ENGINE"
 DEMO_SECONDS = 1.0
@@ -78,6 +81,35 @@ def make_services(settings: Settings) -> Services:
     if demo_enabled():
         return demo_services()
     return default_services(settings)
+
+
+def make_recognizer(settings: Settings) -> Recognizer:
+    """Return speech recognition with the model from the settings, which must be there."""
+    if demo_enabled():
+        return DemoRecognizer()
+    model = MODELS[settings.speech_model]
+    return Whisper(model_folder(config.speech_model_folder(settings), model), model.name)
+
+
+class DemoRecognizer:
+    """Hears the same made-up words in every file."""
+
+    name = "demo"
+
+    def __init__(self, seconds: float = DEMO_SECONDS) -> None:
+        """Take ``seconds`` for a recording."""
+        self._seconds = seconds
+
+    def recognize(
+        self, path: Path, language: str | None, progress: Progress, stop: threading.Event
+    ) -> Speech:
+        """Return made-up words. The file is not looked at."""
+        lines = _lines("These made-up words stand for the recording")
+        for line in lines:
+            if stop.wait(self._seconds / len(lines)):
+                raise StoppedError
+            progress(line.start + 6, 72)
+        return Speech(language or "en", lines, 72)
 
 
 def demo_services(seconds: float = DEMO_SECONDS) -> Services:

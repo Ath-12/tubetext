@@ -24,7 +24,7 @@ from tubetext.core.formatters import (
 from tubetext.core.models import UNKNOWN, Segment
 from tubetext.core.reader import Header, SavedFile, list_saved, read_saved
 from tubetext.core.text import single_line
-from tubetext.core.urls import canonical_url, moment_url
+from tubetext.core.urls import canonical_url, is_recording_id, moment_url
 
 _log = logging.getLogger("tubetext.pairs")
 ENDING = "+en"
@@ -116,7 +116,8 @@ def make_pairs(
     for folder in folders:
         videos: dict[str, list[SavedFile]] = {}
         for file in list_saved(folder):
-            videos.setdefault(file.video_id, []).append(file)
+            if not is_recording_id(file.video_id):  # nothing translates them
+                videos.setdefault(file.video_id, []).append(file)
         for video_id, files in videos.items():
             choices = _choices(files)
             if video_id not in done and choices:

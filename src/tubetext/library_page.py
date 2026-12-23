@@ -298,8 +298,9 @@ class LibraryPage:
             self.passage.insert("end", "Choose a line to read it here.", "subtle")
         self.passage.configure(state="disabled")
         self._row = row
-        for button in (self.copy_button, self.open_button):
-            button.state(["!disabled"] if row is not None else ["disabled"])
+        self.open_button.state(["!disabled"] if row is not None else ["disabled"])
+        # A recording has no link.
+        self.copy_button.state(["!disabled"] if row is not None and row.url else ["disabled"])
 
     def copy_link(self) -> None:
         """Copy the link to the moment, for the browser."""

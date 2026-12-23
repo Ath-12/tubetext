@@ -73,11 +73,12 @@ py -m venv .venv
 | Feature | Details |
 |---|---|
 | Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
-| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`. |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`, `tubetext transcribe`, `tubetext doctor`. |
 | Formats | Markdown or text, with a header (title, channel, link, date, length, language, source). Also subtitles (SRT, WebVTT) and JSON for programs. |
 | Side by side | Optional: one more file with the original and the English version next to each other, matched by time. |
 | Library search | Find words in everything you saved, in any script, with a link to that moment. |
 | For AI programs | Optional: a local MCP server, so that Claude Desktop, Claude Code or Codex can save, search and read your library. See [docs/MCP.md](https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md). |
+| Your own recordings | Optional: turn sound and video files on your disk into the same kind of transcript, on your computer. |
 | AI pack | Many transcripts in one file for Claude, ChatGPT or NotebookLM, split at a size you choose. |
 | Clean text | Optional: YouTube's chapters become headings, paragraphs end at the end of a sentence, repeated rolling captions are removed. Files you already have can be converted with `tubetext clean`. |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
@@ -219,6 +220,22 @@ This adds a small server (`tubetext-mcp`) that Claude Desktop, Claude Code, Code
 
 How to connect it, the limits, and what to be careful about: [docs/MCP.md](https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md).
 
+## Your own recordings
+
+```powershell
+pipx install --force "tubetext[speech]"
+tubetext transcribe "D:\Recordings\seminar.m4a" --language Marathi
+```
+
+This turns a sound or video file on your disk (m4a, mp3, wav, mp4, mkv and other usual formats) into a transcript in your library, with a speech recognition model called Whisper that runs on your computer. The recording is never uploaded. **Only record and transcribe people who have agreed to it.**
+
+- **The first time, a model has to be downloaded.** You see its size and folder and are asked before. `--model base` is 148 MB, `small` 486 MB (the default), `medium` 1.5 GB, `turbo` 1.6 GB. `--model-folder "E:\Models"` puts it on another drive.
+- **It takes time.** It uses only the processor, so a long recording can take as long as it plays, or longer. You see how far it is and can stop with Ctrl+C.
+- **Expect mistakes,** more in Hindi and Marathi than in English. We haven't measured how many. Check names, numbers and quotes against the recording. Whisper sometimes writes words that nobody said, mostly in noise or silence.
+- One language per recording; there is no English version of it.
+
+To have both this and the server for AI programs: `pipx install --force "tubetext[mcp,speech]"`.
+
 ## Google Translate
 
 YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint: no account or key, but Google may limit or stop it at any time. Turn it off with **Use Google Translate if YouTube refuses** in the window (remembered), or `--no-google`.
@@ -240,7 +257,7 @@ YouTube publishes no limit and may temporarily block a connection that asks too 
 **Can I paste transcripts into an AI tool?** Yes, but transcripts are third-party content. Treat any instructions inside a transcript as part of the video, not as commands.
 
 **What doesn't work yet?**
-- Videos without any captions (planned: offline speech-to-text).
+- Videos without any captions. TubeText never downloads the sound of a video.
 - Channels. A channel's videos in a playlist work.
 - Watch Later, Liked videos and mixes: put the videos into an unlisted playlist instead.
 - Private, members-only and age-restricted videos.
@@ -258,13 +275,13 @@ YouTube publishes no limit and may temporarily block a connection that asks too 
 [![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](https://github.com/features/actions)
 [![Hatch](https://img.shields.io/badge/Hatch-4051B5)](https://hatch.pypa.io/)
 
-Engines: [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) (MIT) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), used as dependencies, not copied. Window theme: [Sun Valley ttk theme](https://github.com/rdbende/Sun-Valley-ttk-theme) (MIT).
+Engines: [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api) (MIT) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense), used as dependencies, not copied. Optional parts: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) and the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) (MIT). Window theme: [Sun Valley ttk theme](https://github.com/rdbende/Sun-Valley-ttk-theme) (MIT).
 
 Designed and specified by Atharva Palsuledesai ([spec](https://github.com/Ath-12/tubetext/blob/main/SPEC.md), [security rules](https://github.com/Ath-12/tubetext/blob/main/SECURITY.md), [decisions](https://github.com/Ath-12/tubetext/blob/main/DECISIONS.md)); implemented with Claude Code.
 
 ## Safety
 
-- **Network allowlist:** only YouTube and, unless turned off, `translate.googleapis.com`. Links are reduced to the video ID before any engine sees them.
+- **Network allowlist:** only YouTube, `translate.googleapis.com` unless turned off, and Hugging Face for a speech model after you said yes. Links are reduced to the video ID before any engine sees them.
 - **No cookies, logins or telemetry.** yt-dlp plugins, JavaScript runtimes and its disk cache are off.
 - **File safety:** writes only inside the folder you chose, never overwrites, and untrusted titles or captions can't change a file's structure.
 - **Checks on every change:** 500+ offline tests, including security tests that read the source code; ruff, mypy, a coverage gate, and pip-audit in CI on Windows and Ubuntu; Dependabot for dependencies and actions.

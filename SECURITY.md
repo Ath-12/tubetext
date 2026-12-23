@@ -15,6 +15,7 @@ The tool may only contact:
 - `youtube.com` / `www.youtube.com` / `m.youtube.com` / `youtubei.googleapis.com` / `*.googlevideo.com` (subtitle data only, via the two libraries)
 - `www.youtube.com/oembed` (metadata fallback)
 - `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: "Use Google Translate if YouTube refuses"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host.
+- `huggingface.co` and its file servers (`*.hf.co`, `*.huggingface.co`, HTTPS only) — **only** to download a speech model, and **only** after the user was shown the size, the address and the folder and said yes. Nothing about the user or the recording is sent. Every file belongs to a fixed revision and is checked against a checksum in our source (`speech_models.py`) before it is used; a wrong one is deleted.
 
 Enforce it this way:
 - Playlists: `urls.check_playlist_id` accepts only known playlist ID shapes, and yt-dlp only receives the **rebuilt** `https://www.youtube.com/playlist?list=<ID>`. The listing client differs from the video client only here: `allowed_extractors: ["youtube:tab"]`, `noplaylist: False`, `extract_flat: True` (no video is opened), at most 1,000 videos. Every request it makes is checked against the YouTube hosts before it is sent, and counted; it stops at 25. yt-dlp follows redirects inside one request, so the address where the answer came from is checked again before the answer is used. At most 20 playlists are listed per run.
@@ -37,6 +38,8 @@ Enforce it this way:
 - Write whole files only: write to a uniquely named `.tmp` in the same folder, then move it to the final name with an operation that fails if that name exists (never `os.replace` for transcripts). On a clash, pick the next `(n)`. Clean the `.tmp` on failure.
 - Temp files for engine B live in `tempfile.TemporaryDirectory()` and are deleted automatically.
 - Never delete or modify any other file in the user's folders. The search index lies outside them; TubeText may delete and rebuild it.
+- Recordings are opened for reading only. The decoder accepts only a fixed list of sound and video formats and can't open other files or addresses that a file names.
+- Speech models are written only below the folder for models. Nothing there is deleted except a download of our own that is wrong.
 - Search words never become part of an SQL command. In the full-text query they stand in quotes and consist only of letters and digits.
 
 ### S5. Output content safety
@@ -55,7 +58,7 @@ Enforce it this way:
 - No proxy-rotation features, no captcha bypass, no PO-token generation code of our own. If yt-dlp handles PO tokens internally, fine; we don't add our own workaround.
 
 ### S7. Dependencies (supply chain)
-- Only the dependencies listed in CLAUDE.md (incl. `sv-ttk`: theme files only, no network, no dependencies of its own), and these optional extras, which a normal install doesn't bring: `mcp` (the official MCP library, `>=2.4,<3`). Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
+- Only the dependencies listed in CLAUDE.md (incl. `sv-ttk`: theme files only, no network, no dependencies of its own), and these optional extras, which a normal install doesn't bring: `mcp` (the official MCP library, `>=2.4,<3`) and `speech` (`faster-whisper`, `>=1.2,<2`). Lower-bound pins in `pyproject.toml` (e.g. `youtube-transcript-api>=1.2`, `yt-dlp>=2026.1.1`, `platformdirs>=4`), because yt-dlp **must** be updateable — YouTube changes often and the fix is usually `pip install -U yt-dlp`.
 - Install only from PyPI. No `git+` URLs, no copied (vendored) third-party code.
 - Run `pip-audit` in CI. Fail CI on known vulnerabilities.
 - Enable Dependabot for pip and GitHub Actions (weekly).
@@ -66,6 +69,7 @@ Enforce it this way:
 - Logs contain no transcript text. Logs and config stay on the user's machine.
 - `history.json` remembers failures: IDs of videos and playlists, the kind of error and the time, no titles and no text. The doctor's report has none of the IDs.
 - The search index does contain the text of the saved transcripts. It lies next to the settings, never leaves the computer, and what is no longer in the folder is wiped from it at the next search (`secure_delete`).
+- Recordings never leave the computer. The speech library gets a local model folder and is told to stay offline. Of the recording, only the file name is saved, never its folder, and an ID made from its content.
 - The repo must not contain any transcripts, personal paths, or the user's config.
 
 ### S9. Legal hygiene

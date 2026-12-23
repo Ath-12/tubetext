@@ -40,7 +40,7 @@ from tubetext.core.pages import Page, page_at, pages
 from tubetext.core.pipeline import Services
 from tubetext.core.reader import read_saved
 from tubetext.core.text import single_line
-from tubetext.core.urls import LinkError, parse_video_id
+from tubetext.core.urls import LinkError, is_recording_id, parse_video_id
 from tubetext.words import answer, videos
 
 _log = logging.getLogger("tubetext.agent")
@@ -214,7 +214,8 @@ class Agent:
             entry = hit.entry
             place = "in the title" if hit.is_title else _moment(hit.start)
             quotes.append(f"## {_name(entry)}")
-            quotes.append(f"video_id: {entry.video_id}, {_language(entry)}, {place}, {hit.url}")
+            where = hit.url or "a recording of the user, no link"
+            quotes.append(f"video_id: {entry.video_id}, {_language(entry)}, {place}, {where}")
             quotes += [excerpt(hit, PASSAGE_SIZE)[0], ""]
         text += " Give the link with the time when you quote. read_transcript shows more around it."
         return Answer(text, tuple(quotes))
@@ -239,7 +240,11 @@ class Agent:
         languages = ", ".join(_code(one) for one in entries)
         text = (
             f"{note}Video {video_id}, page {number} of {len(found)}, language {_code(entry)}. "
-            f"Saved languages: {languages}. Link to a moment: {entry.url}&t=SECONDSs"
+            f"Saved languages: {languages}. "
+        ) + (
+            f"Link to a moment: {entry.url}&t=SECONDSs"
+            if entry.url
+            else "It is a recording of the user, so there are no links."
         )
         contents = _contents(found) if number == 1 or at_seconds is not None else []
         head = [f"# {_name(entry)}", _language(entry), *contents, "", found[number - 1].text]
@@ -274,6 +279,8 @@ class Agent:
         )
 
     def _video_id(self, video: str) -> str:
+        if is_recording_id(video.strip()):
+            return video.strip()
         try:
             return parse_video_id(video)
         except LinkError as error:

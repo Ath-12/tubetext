@@ -3,9 +3,12 @@
 import argparse
 import logging
 import re
+import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 from tubetext import services
@@ -37,7 +40,18 @@ from tubetext.core.pack import (
 )
 from tubetext.core.pairs import make_pairs
 from tubetext.core.pipeline import BatchOptions, Services
+from tubetext.core.recordings import CONSENT, transcribe
 from tubetext.core.runner import BusyError
+from tubetext.core.speech import NOT_INSTALLED, Progress, is_installed, language_code
+from tubetext.core.speech_models import (
+    MODELS,
+    ModelSession,
+    SpeechError,
+    download,
+    is_there,
+    megabytes,
+    model_folder,
+)
 from tubetext.core.tokens import about
 from tubetext.core.urls import parse_links
 from tubetext.words import BEING_UPDATED, answer, files, videos, when
@@ -411,7 +425,8 @@ def _search(arguments: argparse.Namespace, session: Session) -> int:
         print(f"{number}. {hit.entry.title} ({hit.entry.language_name or hit.entry.language})")
         if not hit.is_title:
             print(f"   {moment}{excerpt(hit, 220)[0]}")
-        print(f"   {hit.url}")
+        if hit.url:
+            print(f"   {hit.url}")
         print(f"   {hit.entry.path}\n")
     print(answer(found, changes.videos))
     if not found.hits and any(len(word.split()) > 1 for word in arguments.words):
@@ -456,6 +471,149 @@ def _doctor(arguments: argparse.Namespace, session: Session) -> int:
     return EXIT_SOME_FAILED if any(c.state is State.PROBLEM for c in checks) else EXIT_OK
 
 
+# ---- transcribe
+
+
+def _describe_transcribe(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Turn sound or video files on your disk into transcripts. It works on this computer: no "
+        "sound is sent anywhere. The first time, a speech model has to be downloaded; you are "
+        f"asked before. It may take as long as the recording, or longer. {CONSENT}"
+    )
+    parser.add_argument("paths", nargs="+", type=Path, metavar="FILE")
+    parser.add_argument(
+        "-l",
+        "--language",
+        type=_language,
+        metavar="LANGUAGE",
+        help="the language spoken, such as hi or Hindi (default: find it out)",
+    )
+    parser.add_argument(
+        "-o", "--out", type=Path, metavar="DIR", help="save here instead of in your folder"
+    )
+    sizes = "; ".join(
+        f"{model.name}: {megabytes(model.size)}, {model.about}" for model in MODELS.values()
+    )
+    parser.add_argument(
+        "--model", choices=list(MODELS), help=f"{sizes} (default: the last one used, or small)"
+    )
+    parser.add_argument(
+        "--model-folder",
+        type=Path,
+        metavar="DIR",
+        help="where speech models are kept, for example on another drive; it is remembered",
+    )
+    parser.add_argument(
+        "--download-model", action="store_true", help="download the model without asking"
+    )
+
+
+def _language(text: str) -> str:
+    code = language_code(text)
+    if code is None:
+        raise argparse.ArgumentTypeError(
+            f"unknown language: {text}. Write hi or Hindi, for example"
+        )
+    return code
+
+
+def _transcribe(arguments: argparse.Namespace, session: Session) -> int:
+    settings = replace(
+        session.settings,
+        speech_model=arguments.model or session.settings.speech_model,
+        speech_model_folder=(
+            str(arguments.model_folder.absolute())
+            if arguments.model_folder
+            else session.settings.speech_model_folder
+        ),
+    )
+    try:
+        if not services.demo_enabled():
+            _prepare_model(settings, sure=arguments.download_model)
+            if settings != session.settings:
+                config.save_settings(settings, config.config_path())
+    except SpeechError as error:
+        return _refuse(error, EXIT_BAD_INPUT)
+    print(CONSENT)
+    recognizer = services.make_recognizer(settings)
+    options = session.options
+    if arguments.out:
+        options = replace(
+            options, folder=services.output_folder(arguments.out, services.demo_enabled())
+        )
+    failed = False
+    for path in arguments.paths:
+        print(f"{path.name}: working. Press Ctrl+C to stop.", flush=True)
+        result = transcribe(
+            path,
+            options,
+            recognizer,
+            lambda: datetime.now().astimezone(),
+            _say_time(),
+            language=arguments.language,
+        )
+        failed = failed or result.status is Status.FAILED
+        if result.message:
+            (complain if result.status is Status.FAILED else print)(
+                f"{path.name}: {result.message}"
+            )
+        for file in result.files:
+            print(f"{result.status.value.capitalize()}: {file}")
+    return EXIT_SOME_FAILED if failed else EXIT_OK
+
+
+def _prepare_model(settings: Settings, *, sure: bool) -> None:
+    """Make sure that the model is there. It is only downloaded after a clear yes."""
+    if not is_installed():
+        raise SpeechError(NOT_INSTALLED)
+    model, root = MODELS[settings.speech_model], config.speech_model_folder(settings)
+    if is_there(root, model):
+        return
+    print(
+        f"The speech model '{model.name}' ({model.about}) is needed once.\n"
+        f"  Size: {megabytes(model.size)}\n"
+        f"  From: https://huggingface.co/{model.repository}\n"
+        f"  To:   {model_folder(root, model)}\n"
+        "Another size: --model. Another place, also on another drive: --model-folder."
+    )
+    if not sure and not _says_yes("Download it now? [y/N] "):
+        raise SpeechError("Nothing was downloaded. To agree beforehand, use --download-model.")
+    last = time.monotonic()
+
+    def report(done: int, whole: int) -> None:
+        nonlocal last
+        if time.monotonic() - last > PROGRESS_SECONDS:
+            last = time.monotonic()
+            print(f"  {megabytes(done)} of {megabytes(whole)}", flush=True)
+
+    with ModelSession() as network:
+        download(root, model, network, report, threading.Event())
+    print("The speech model is ready.")
+
+
+def _says_yes(question: str) -> bool:
+    print(question, end="", flush=True)
+    answer = sys.stdin.readline() if sys.stdin is not None else ""
+    if not answer:  # nobody is there to answer
+        print()
+    return answer.strip().lower() in {"y", "yes"}
+
+
+def _say_time() -> Progress:
+    """Report every few seconds how far a recording is."""
+    last = time.monotonic()
+
+    def report(done: float, whole: float | None) -> None:
+        nonlocal last
+        if time.monotonic() - last > PROGRESS_SECONDS:
+            last = time.monotonic()
+            hours = max(done, whole or 0) >= 3600
+            of = f" of {timestamp(int(whole), hours)}" if whole else ""
+            print(f"  {timestamp(int(done), hours)}{of}", flush=True)
+
+    return report
+
+
 Describe = Callable[[argparse.ArgumentParser], None]
 Run = Callable[[argparse.Namespace, Session], int]
 COMMANDS: dict[str, tuple[Describe, Run]] = {
@@ -465,5 +623,6 @@ COMMANDS: dict[str, tuple[Describe, Run]] = {
     "pair": (_describe_pair, _pair),
     "pack": (_describe_pack, _pack),
     "search": (_describe_search, _search),
+    "transcribe": (_describe_transcribe, _transcribe),
     "doctor": (_describe_doctor, _doctor),
 }

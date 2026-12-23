@@ -20,6 +20,7 @@ LOGIN_MESSAGE = (
 )
 
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_RECORDING_ID = re.compile(r"rec-[0-9a-f]{12}")  # longer than a video ID, so never mistaken for one
 _PLAYLIST_ID = re.compile(r"(?:PL|UU|FL|EC|PU|OLAK5uy_)[A-Za-z0-9_-]{10,64}")
 _LOGIN_LISTS = {"WL", "LL", "LM"}
 _WATCH_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
@@ -77,6 +78,21 @@ def check_playlist_id(text: str) -> str:
     if _PLAYLIST_ID.fullmatch(text) is None:
         raise LinkError(f"Not a YouTube playlist link: {_shown(text)}")
     return text
+
+
+def is_recording_id(text: str) -> bool:
+    """Tell whether ``text`` stands for a recording on the user's disk, which has no link."""
+    return _RECORDING_ID.fullmatch(text) is not None
+
+
+def page_link(source_id: str) -> str | None:
+    """Return the link to a video, or None for a recording."""
+    return None if is_recording_id(source_id) else canonical_url(source_id)
+
+
+def moment_link(source_id: str, seconds: int, *, short: bool = False) -> str | None:
+    """Return the link to a moment of a video, or None for a recording."""
+    return None if is_recording_id(source_id) else moment_url(source_id, seconds, short=short)
 
 
 def is_video_id(text: str) -> bool:

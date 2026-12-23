@@ -25,7 +25,7 @@ from tubetext.core.models import (
 )
 from tubetext.core.subtitles import SRT_EDGE, json_values, render_json, render_srt, render_vtt
 from tubetext.core.text import clean_text, paragraphs, single_line, strip_controls
-from tubetext.core.urls import canonical_url, moment_url, playlist_url
+from tubetext.core.urls import moment_link, page_link, playlist_url
 
 FORMATS = ("md", "txt", "srt", "vtt", "json")
 STANDARD, CLEAN = "standard", "clean"
@@ -91,9 +91,8 @@ def render_markdown(document: Document) -> str:
         "",
         f"# {escape_markdown(_title(meta))}",
         "",
-        f"**Channel:** {_channel_link(meta)}",
-        f"**Video:** {canonical_url(meta.video_id)}",
-        f"**Uploaded:** {meta.upload_date or UNKNOWN} · **Length:** {_length(meta)} · "
+        *_markdown_source(meta),
+        f"{_uploaded(meta, '**Uploaded:** ', ' · ')}**Length:** {_length(meta)} · "
         f"**Language:** {escape_markdown(_language_label(transcript))}",
         "",
     ]
@@ -116,9 +115,32 @@ def render_text(document: Document) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def _srt_notes(document: Document) -> list[str]:
+def _markdown_source(meta: VideoMeta) -> list[str]:
+    if meta.recording is not None:
+        return [f"**Recording:** {_code(single_line(meta.recording))}"]
+    return [f"**Channel:** {_channel_link(meta)}", f"**Video:** {page_link(meta.video_id)}"]
+
+
+def _text_source(meta: VideoMeta) -> list[str]:
+    if meta.recording is not None:
+        return [f"Recording: {single_line(meta.recording)} [{meta.video_id}]"]
+    channel = single_line(meta.channel or UNKNOWN)
+    channel_url = safe_channel_url(meta.channel_url)
     return [
-        f"Source: {canonical_url(document.meta.video_id)}",
+        f"Channel: {channel} ({channel_url})" if channel_url else f"Channel: {channel}",
+        f"Video: {page_link(meta.video_id)}",
+    ]
+
+
+def _uploaded(meta: VideoMeta, before: str, after: str) -> str:
+    """Nobody uploaded a recording."""
+    return "" if meta.recording is not None else f"{before}{meta.upload_date or UNKNOWN}{after}"
+
+
+def _srt_notes(document: Document) -> list[str]:
+    video_id = document.meta.video_id
+    return [
+        f"Source: {page_link(video_id) or f'recording {video_id}'}",
         f"Language: {_language_label(document.transcript)}",
         *_playlist_line(document.playlist),
         *([f"Companion file: {document.companion}"] if document.companion else []),
@@ -127,14 +149,11 @@ def _srt_notes(document: Document) -> list[str]:
 
 def _text_header(document: Document) -> list[str]:
     meta, transcript = document.meta, document.transcript
-    channel = single_line(meta.channel or UNKNOWN)
-    channel_url = safe_channel_url(meta.channel_url)
     lines = [
         f"Title: {_title(meta)}",
-        f"Channel: {channel} ({channel_url})" if channel_url else f"Channel: {channel}",
-        f"Video: {canonical_url(meta.video_id)}",
+        *_text_source(meta),
         *_playlist_line(document.playlist),
-        f"Uploaded: {meta.upload_date or UNKNOWN}   Length: {_length(meta)}",
+        f"{_uploaded(meta, 'Uploaded: ', '   ')}Length: {_length(meta)}",
         f"Language: {_language_label(transcript)}",
         *([f"Style: {document.style}"] if document.style != STANDARD else []),
         f"Fetched: {document.fetched_at:%Y-%m-%d %H:%M} by {TOOL}",
@@ -182,8 +201,9 @@ def markdown_body(parts: Sequence[Section], style: BodyStyle) -> list[str]:
             text = escape_markdown(paragraph.text)
             if style.timestamps:
                 seconds = int(paragraph.start)
-                link = moment_url(style.video_id, seconds, short=style.short_links)
-                text = f"[{timestamp(seconds, style.hours)}]({link}) {text}"
+                link = moment_link(style.video_id, seconds, short=style.short_links)
+                target = f"({link})" if link else ""
+                text = f"[{timestamp(seconds, style.hours)}]{target} {text}"
             lines += [text, ""]
     return lines
 
@@ -294,23 +314,32 @@ def header_values(document: Document) -> list[tuple[str, str | None]]:
     meta, transcript = document.meta, document.transcript
     return [
         ("title", _title(meta)),
-        ("video_url", canonical_url(meta.video_id)),
-        ("video_id", meta.video_id),
-        ("channel", single_line(meta.channel or UNKNOWN)),
-        ("channel_url", safe_channel_url(meta.channel_url)),
-        ("upload_date", meta.upload_date or UNKNOWN),
+        *_source_values(meta),
         ("duration", _length(meta)),
         *_playlist_values(document.playlist),
         ("language", single_line(short_code(transcript.language))),
         ("language_code", single_line(transcript.language)),
         ("language_name", single_line(transcript.language_name)),
         ("transcript_source", transcript.source.value),
+        *([("speech_model", transcript.speech_model)] if transcript.speech_model else []),
         ("translated_from", transcript.translated_from),
         ("translated_by", _translated_by(transcript)),
         ("companion_file", document.companion),
         *([("text_style", document.style)] if document.style != STANDARD else []),
         ("fetched_at", document.fetched_at.isoformat(timespec="seconds")),
         ("tool", TOOL),
+    ]
+
+
+def _source_values(meta: VideoMeta) -> list[tuple[str, str | None]]:
+    if meta.recording is not None:
+        return [("recording_file", single_line(meta.recording)), ("recording_id", meta.video_id)]
+    return [
+        ("video_url", page_link(meta.video_id)),
+        ("video_id", meta.video_id),
+        ("channel", single_line(meta.channel or UNKNOWN)),
+        ("channel_url", safe_channel_url(meta.channel_url)),
+        ("upload_date", meta.upload_date or UNKNOWN),
     ]
 
 
@@ -394,5 +423,6 @@ def _language_label(transcript: Transcript) -> str:
         Source.MACHINE_TRANSLATED: (
             f"translated by Google Translate from {_original_name(transcript)}"
         ),
+        Source.SPEECH: "speech recognition on this computer, may have mistakes",
     }
     return f"{single_line(transcript.language_name)} ({notes[transcript.source]})"

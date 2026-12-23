@@ -43,7 +43,11 @@ _OTHER_KINDS = {
 # What YouTube's page says about whether the video can be played.
 _PLAYABLE = re.compile(r'"playabilityStatus":\{.{0,500}')
 MCP_PART = "MCP server for AI programs"
-OPTIONAL = {MCP_PART: "mcp"}  # a part of TubeText and the package it needs
+SPEECH_PART = "Transcribing recordings"
+OPTIONAL = {
+    MCP_PART: "mcp",
+    SPEECH_PART: "faster-whisper",
+}  # a part of TubeText and the package it needs
 _LOG_LINE = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\d\d,\d+ (?:ERROR|CRITICAL) .*")
 
 

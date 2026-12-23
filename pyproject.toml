@@ -39,6 +39,7 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = ["mcp>=2.4,<3"]
+speech = ["faster-whisper>=1.2,<2"]
 dev = [
     "build>=1.2",
     "mcp>=2.4,<3",

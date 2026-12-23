@@ -28,9 +28,9 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
     f"{name}{digit}" for name in ("COM", "LPT") for digit in "0123456789¹²³"
 }
 _LANGUAGE = re.compile(r"[A-Za-z0-9-]{1,35}")
-_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{11}|rec-[0-9a-f]{12}")  # a video or a recording
 _SAVED_NAME = re.compile(
-    r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \(([0-9]{1,3})\))?"
+    r".+ \[(" + _SOURCE_ID.pattern + r")\]\.([A-Za-z0-9-]{1,35})(?: \(([0-9]{1,3})\))?"
     r"(\.clean(?: \([0-9]{1,3}\))?)?\.([a-z]{1,8})"
 )
 # Other programs save files with these endings under the same names: yt-dlp, for example.
@@ -153,7 +153,7 @@ def build_path(
     folder: Path, title: str, video_id: str, language: str, extension: str, copy: int = 1
 ) -> Path:
     """Return the target path, inside ``folder`` and short enough for Windows."""
-    if not _VIDEO_ID.fullmatch(video_id) or extension not in _EXTENSIONS:
+    if not _SOURCE_ID.fullmatch(video_id) or extension not in _EXTENSIONS:
         raise FileSafetyError("The file name could not be built safely.")
     language = file_language(language)
     number = f" ({copy})" if copy > 1 else ""

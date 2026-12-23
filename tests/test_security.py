@@ -19,6 +19,7 @@ from tubetext.core.files import FileSafetyError, build_path, check_inside
 from tubetext.core.models import Segment, Status, Track, VideoJob, VideoMeta
 from tubetext.core.network import YouTubeSession
 from tubetext.core.pipeline import BatchOptions, Services, process_video
+from tubetext.core.urls import LinkError, canonical_url, is_video_id, parse_links
 from tubetext.core.ytdlp import YtDlpClient
 
 SOURCE = Path(__file__).parent.parent / "src" / "tubetext"
@@ -421,3 +422,22 @@ def test_no_tool_can_change_a_limit_or_the_folder() -> None:
         "search_library": {"query", "video", "limit"},
         "read_transcript": {"video", "page", "at_seconds", "language"},
     }
+
+
+# ---- recordings
+
+
+def test_only_speech_recognition_loads_a_library_by_name() -> None:
+    """And only these names, which stand in the source."""
+    users = [path.name for path in _sources() if "import_module" in path.read_text("utf-8")]
+    assert users == ["speech.py"]
+    names = re.findall(r'_library\("([^"]+)"\)', (SOURCE / "core" / "speech.py").read_text("utf-8"))
+    assert sorted(set(names)) == ["av", "faster_whisper", "faster_whisper.vad", "numpy"]
+
+
+def test_a_recording_id_never_becomes_a_link() -> None:
+    source_id = "rec-0123456789ab"
+    assert not is_video_id(source_id)
+    with pytest.raises(LinkError):
+        canonical_url(source_id)
+    assert parse_links(source_id).video_ids == ()

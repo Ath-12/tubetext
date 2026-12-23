@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from tubetext.core.config import read_patiently, write_json
-from tubetext.core.errors import ErrorKind, FetchError, explain
+from tubetext.core.errors import ENGLISH_REFUSED_MESSAGE, ErrorKind, FetchError, explain
 from tubetext.core.files import FileSafetyError, check_below, ensure_folder, sanitize_title
 from tubetext.core.history import History
 from tubetext.core.inbox import Inbox, InboxError, plan_text, sync
@@ -60,6 +60,7 @@ _NOT_TODAY = {
 _FINAL = {ErrorKind.NO_PLAYLIST, ErrorKind.EMPTY_PLAYLIST}
 _A_DAY = timedelta(hours=20)
 _LATER = timedelta(minutes=15)
+_MUCH_LATER = timedelta(hours=1)  # YouTube refuses translations for longer
 BLOCKED = (
     "YouTube blocked this internet connection. Asking earlier makes the block longer. Switching "
     "the network can help."
@@ -126,6 +127,7 @@ class Jobs:
         self._worker: threading.Thread | None = None
         self._current: Job | None = None
         self._closing = False
+        self._root = Path()  # the library folder of the running job; the setting can change
         self._halt = ""  # why the running job stops by itself
 
     # ---- starting
@@ -211,6 +213,7 @@ class Jobs:
             self._write(job, must=True)
             self._stop.clear()
             self._halt = ""
+            self._root = root
             self._current = job
             self._worker = threading.Thread(
                 target=self._work, args=(job, setup), name=f"tubetext-job-{job.job_id}", daemon=True
@@ -291,7 +294,7 @@ class Jobs:
         links, plans = plan_run(playlists, singles, options, history)
         everything, _none = first_jobs(links, plans, limit=1_000_000)
         # The files of a video may lie outside the subfolder, but never outside the library.
-        root = self._setup().options.folder
+        root = self._root
         setup = replace(setup, options=replace(options, folder=root))
         files = find_videos(root)
         saved = {
@@ -378,7 +381,7 @@ class Jobs:
 
     def _on_event(self, event: Event) -> None:
         if isinstance(event, VideoFinished):
-            outcomes = (*self._job().outcomes, _outcome(event.result, self._setup))
+            outcomes = (*self._job().outcomes, _outcome(event.result, self._root))
             self._update(outcomes=outcomes)
             result = event.result
             if result.blocked:  # a person may try the next video, a program may not
@@ -414,7 +417,10 @@ class Jobs:
         self._end(PAUSED, BLOCKED if blocked else VIDEO_LIMIT)
 
     def _pause_to_try_again(self) -> None:
-        later = datetime.now(UTC) + _LATER
+        refused = any(
+            one.may_pass and ENGLISH_REFUSED_MESSAGE in one.message for one in self._job().outcomes
+        )
+        later = datetime.now(UTC) + (_MUCH_LATER if refused else _LATER)
         self._update(again=later.isoformat(timespec="seconds"))
         self._end(PAUSED, MAY_PASS)
 
@@ -614,14 +620,19 @@ def _known_failure(video_id: str, history: History) -> Outcome | None:
     return Outcome(video_id, Status.FAILED.value, message)
 
 
-def _outcome(result: Result, setup: Callable[[], Setup]) -> Outcome:
-    files = _relative(result.files, setup().options.folder)
+def _outcome(result: Result, root: Path) -> Outcome:
+    files = _relative(result.files, root)
     may_pass = (
         result.status is Status.FAILED
         and (result.error is None or result.error.value not in _NOT_TODAY)
     ) or (
         result.status is Status.PARTIAL
-        and (result.english_refused or result.google_refused or result.english_postponed)
+        and (
+            result.blocked
+            or result.english_refused
+            or result.google_refused
+            or result.english_postponed
+        )
     )
     return Outcome(result.video_id, result.status.value, result.message, files, may_pass)
 

@@ -18,6 +18,7 @@ class Source(StrEnum):
     YOUTUBE_TRANSLATED = "youtube-translated"
     AUTO_DUBBED = "auto-dubbed"
     MACHINE_TRANSLATED = "machine-translated"
+    SPEECH = "speech-recognition"  # made on this computer from a recording
 
 
 class Status(StrEnum):
@@ -89,6 +90,7 @@ class VideoMeta:
     is_live: bool = False
     original_audio: str | None = None
     chapters: tuple[Chapter, ...] = ()
+    recording: str | None = None  # the file name, if this is no video but a file of the user
 
 
 @dataclass(frozen=True)
@@ -154,6 +156,7 @@ class Transcript:
     segments: tuple[Segment, ...]
     translated_from: str | None = None
     translated_from_name: str | None = None
+    speech_model: str | None = None
 
 
 @dataclass(frozen=True)

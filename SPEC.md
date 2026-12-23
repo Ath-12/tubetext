@@ -10,7 +10,7 @@ No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
 
 ## 3. Non-goals for v0.1.0 (go in the v2 backlog, TASKS.md)
 - Playlists (added in 0.2, §5.1) and channels
-- Transcribing videos with no captions (local Whisper speech-to-text)
+- Transcribing videos with no captions. Recordings on your own disk: added in 0.2, §10.3. Sound from YouTube is never downloaded.
 - Driving a real browser (Playwright) as a last-resort fallback
 - PDF output
 - AI summaries
@@ -64,6 +64,7 @@ tubetext clean PATH ... [--force]    make clean copies of saved files (§7.4)
 tubetext pair FOLDER ... [-f md|txt] [--force]    make side-by-side files from saved files (§7.6)
 tubetext pack PATH ... [options]     put saved transcripts into one file for an AI (§7.8)
 tubetext search WORDS ... [options]  find words in everything that was saved (§7.9)
+tubetext transcribe FILE ... [options]    turn recordings on your disk into transcripts (§10.3, optional extra)
 tubetext doctor [--online]          say what is wrong and what to do about it (§10.1)
   --version
 tubetext-mcp                        MCP server for AI programs, started by them (§10.2, optional extra)
@@ -226,7 +227,7 @@ Fetched: 2026-11-25 14:03 by tubetext 0.1.0
 ### 7.4 Clean style
 Chosen with the window's checkbox or `--style clean`, remembered as `text_style` in the settings. The default stays `standard` (7.2, 7.3).
 - **Chapters** of the video become headings: `### Title` in Markdown, `=== Title ===` in text files. A caption line belongs to the chapter in which most of it is spoken.
-- **Paragraphs** end at the first end of a sentence after 500 characters, at the latest after 1,000 to 1,500. In text without punctuation a pause of 1.2 seconds counts instead. Chinese and Japanese characters count three times, and are joined without spaces.
+- **Paragraphs** end at the first end of a sentence after 500 characters, at the latest after 1,000 to 1,500. In text without punctuation a pause of 1.2 seconds counts instead. A silence of 30 seconds always ends one; in a saved file, which doesn't say how long a line lasts, slow speech is assumed. Chinese and Japanese characters count three times, and are joined without spaces.
 - **Rolling captions:** if at least 70 % of the lines of a track start with the end of the line before, and at least 8 of them have dropped the start of that line, the repeats are removed. Any other track stays as it is: songs, language lessons, and also short rolling tracks and captions that only grow word by word. The same line twice is only a repeat if one of the two lasts 0.1 seconds or less. In a rolling track, a phrase that was really said again at the start of the next line can't be told from a repeat and is lost. One word in common isn't counted as a repeat and stays.
 - Nothing else changes: the words and their order are the same as in the standard style.
 - Links to a moment are short: `https://youtu.be/ID?t=90`. Front matter gets `text_style: "clean"`, text files a `Style: clean` line.
@@ -289,9 +290,12 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/con
   "max_batch": 50,
   "use_google_translate": true,
   "text_style": "standard",
-  "side_by_side": false
+  "side_by_side": false,
+  "speech_model": "small",
+  "speech_model_folder": ""
 }
 ```
+- `speech_model_folder`: empty means `speech-models` next to this file.
 - First run: default folder = `Documents\YouTube Transcripts` (create it).
 - Invalid or corrupted config → back it up as `config.json.bak`, use defaults, show a one-line notice.
 
@@ -324,6 +328,17 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 - **Prompts:** quiz me on a video, where do these videos disagree, claims with timestamps, website FAQ. They are texts for the user's AI; TubeText calls no AI.
 - Settings are read again for every question. Damaged settings are an error, not a reason to use another folder.
 - Only protocol messages go to standard output. Our log gets no transcript text and no questions.
+
+### 10.3 Recordings
+`tubetext transcribe FILE …` (optional extra `tubetext[speech]`) turns a sound or video file on the user's disk into a transcript, with a Whisper model that runs on the processor of this computer. No sound and no text is sent anywhere.
+- **Options:** `-l/--language` (a code or an English name; otherwise it is found out from the first part with speech, and counts for the whole recording), `-o/--out`, `--model`, `--model-folder`, `--download-model`. Format, style and timestamps are those of the window. The last model and folder are remembered.
+- **Models** (in the form for faster-whisper): `base` 148 MB, `small` 486 MB (default), `medium` 1.5 GB, `turbo` 1.6 GB. A missing one is only downloaded after the user was shown its size, address and folder and typed `y` or `yes`, or gave `--download-model`. Anything else, or nobody there to answer, means no. A download that was cut off goes on where it stopped. There must be 200 MB left on the drive afterwards.
+- **What it reads:** usual sound and video formats, by content and not by name. No playlists, and nothing that names other files or addresses.
+- **Long recordings** are read in parts of about 10 minutes, cut at the quietest moment of the last 30 seconds, so that memory use doesn't grow with the length. Progress is shown every few seconds. Stopping (Ctrl+C) saves nothing.
+- **The file** is like that of a video (§7), with these differences. The ID is `rec-` and 12 hexadecimal digits from the SHA-256 of the content, so a recording is recognised after it was renamed or moved, and is not done twice unless another language is asked for. The front matter has `recording_file` (the file name, no folder) and `recording_id` in the place of `video_url`, `video_id` and the channel, `transcript_source: "speech-recognition"` and `speech_model`. Times have no link.
+- There is no English version, because that would send the text to Google or need another model.
+- Recordings are found by the library search and go into AI packs and to the MCP server like videos, without a link.
+- Before every run the user is reminded to record and transcribe only people who have agreed to it.
 
 ## 11. Project layout
 ```

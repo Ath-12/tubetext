@@ -30,7 +30,7 @@ from tubetext.core.reader import (
 )
 from tubetext.core.subtitles import split_text
 from tubetext.core.text import single_line
-from tubetext.core.urls import canonical_url, moment_url
+from tubetext.core.urls import moment_link, page_link
 
 _log = logging.getLogger("tubetext.library")
 
@@ -93,8 +93,8 @@ class Entry:
 
     @property
     def url(self) -> str:
-        """The link to the video."""
-        return canonical_url(self.video_id)
+        """The link to the video. Empty for a recording."""
+        return page_link(self.video_id) or ""
 
 
 @dataclass(frozen=True)
@@ -112,7 +112,7 @@ class Hit:
         """The link to the moment."""
         if self.start is None:
             return self.entry.url
-        return moment_url(self.entry.video_id, self.start)
+        return moment_link(self.entry.video_id, self.start) or ""
 
 
 @dataclass(frozen=True)

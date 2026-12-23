@@ -100,6 +100,12 @@
 | D96 | Programs get 50 videos an hour and 150 a day, over all of TubeText; people are only counted | Nobody knows YouTube's limits. 50 is what one run takes; 150 leaves room for three runs. An AI in a loop would go on without end. |
 | D97 | Answers are plain text in two parts: ours and quotes. No structured output | Models read it equally well, it is shorter, and the border between us and the video stays visible. |
 | D98 | The server makes no attempt to find "bad" text in transcripts | A filter would miss most of it and give a false feeling of safety. Marking and saying so is honest. |
+| D99 | Recordings are transcribed with `faster-whisper`, as an optional extra `speech`, on the processor only | The brief names it. Graphics cards need extra libraries and settings; a first version must just work. About 25 packages and 300 MB that most users don't need. |
+| D100 | Our own small downloader for models, with fixed revisions and checksums, instead of the library's | Theirs keeps a cache on C:, uses links that need rights on Windows, follows settings from outside and sends its own details along. With a checksum it doesn't matter which server delivers the file. |
+| D101 | Our own decoding of the sound (30 lines on PyAV) | The function in faster-whisper 1.2.1 fails with the current PyAV 19, and it loads the whole recording into memory. Ours reads parts and accepts only a list of formats, so a disguised playlist can't open other files or addresses. |
+| D102 | The ID of a recording comes from its content | The name can change, and a path would tell something about the user. |
+| D103 | A model is downloaded only after `y` or `yes`, or with `--download-model`; no answer means no | It is up to 1.6 GB. Nobody should get that by accident or from a script. |
+| D104 | No English version of a recording | Google Translate would get private speech. Whisper can translate by itself, but that takes a second run and its quality is unknown to us. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

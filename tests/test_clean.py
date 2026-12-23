@@ -284,3 +284,19 @@ def test_quotes_and_other_scripts_in_chinese_text() -> None:
     (part,) = sections([Segment(0, text * 30), Segment(600, text * 30)])
     assert "".join(paragraph.text for paragraph in part.paragraphs) == text * 60
     assert all(paragraph.text[0] != '"' for paragraph in part.paragraphs)
+
+
+def test_a_long_silence_ends_a_paragraph() -> None:
+    said = (Segment(0, "Before the break.", 2), Segment(31.9, "Soon.", 2), Segment(64, "After.", 2))
+    (section,) = sections(said)
+    assert [(p.start, p.text) for p in section.paragraphs] == [
+        (0, "Before the break. Soon."),
+        (64, "After."),
+    ]
+    saved = (
+        Segment(0, "A few words.", None),
+        Segment(30, "More.", None),
+        Segment(90, "End.", None),
+    )
+    (section,) = sections(saved)
+    assert [p.start for p in section.paragraphs] == [0, 90]

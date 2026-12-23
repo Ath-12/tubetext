@@ -17,6 +17,7 @@ from tubetext.core.text import clean_text
 ENOUGH = 500
 TOO_MUCH = 1000
 PAUSE_SECONDS = 1.2
+SILENCE_SECONDS = 30  # always ends a paragraph, so that the time of the next words is right
 LONG_SECONDS = 12  # a longer line is split into sentences, so their times can be estimated
 SLOW_SPEECH = 8  # characters per second
 
@@ -58,6 +59,7 @@ class _Piece:
     chapter: int
     line_ends: bool
     pause_after: bool
+    silence_after: bool
 
 
 def sections(segments: Sequence[Segment], chapters: Sequence[Chapter] = ()) -> list[Section]:
@@ -208,6 +210,9 @@ def _pieces(segments: Sequence[Segment], chapters: Sequence[Chapter]) -> Iterato
             if following is not None and segment.duration is not None
             else 0.0
         )
+        quiet = silence  # if the length isn't known, slow speech is assumed
+        if following is not None and segment.duration is None:
+            quiet = following.start - segment.start - _width(segment.text) / SLOW_SPEECH
         words = segment.text.split()
         for number, word in enumerate(words, start=1):
             last = number == len(words)
@@ -218,6 +223,7 @@ def _pieces(segments: Sequence[Segment], chapters: Sequence[Chapter]) -> Iterato
                 chapter=chapter,
                 line_ends=last,
                 pause_after=last and silence >= PAUSE_SECONDS,
+                silence_after=last and quiet >= SILENCE_SECONDS,
             )
 
 
@@ -238,7 +244,7 @@ def _paragraphs(pieces: Sequence[_Piece]) -> Iterator[Paragraph]:
         size += _width(piece.text) + 1
         good_place = ends_sentence(piece.text) if has_stops else piece.pause_after
         enough = size >= ENOUGH and good_place
-        if enough or (size >= TOO_MUCH and piece.line_ends):
+        if enough or piece.silence_after or (size >= TOO_MUCH and piece.line_ends):
             yield Paragraph(start, "".join(words))
             words, size = [], 0
     if words:
