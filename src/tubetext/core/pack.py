@@ -103,7 +103,8 @@ def choose_files(paths: Iterable[Path], language: str = "english") -> list[Path]
     A file that is named is always taken. In a folder, ``language`` decides: the English
     version if there is one, the original, or both.
     """
-    named = [path.resolve() for path in paths if not path.is_dir()]
+    paths = list(dict.fromkeys(path.resolve() for path in paths))
+    named = [path for path in paths if not path.is_dir()]
     known = [saved for path in named if (saved := identify(path)) is not None]
     seen = {_key(saved.video_id, saved.language, language) for saved in known}
     folders = [path for path in paths if path.is_dir()]
@@ -111,15 +112,15 @@ def choose_files(paths: Iterable[Path], language: str = "english") -> list[Path]
     for folder in folders:
         for video_id, files in find_videos(folder).items():
             for code, path in files.items():
-                videos.setdefault(video_id, {}).setdefault(code, path.resolve())
+                videos.setdefault(video_id, {}).setdefault(code, path)
     found = [
         files[code]
         for video_id, files in videos.items()
         for code in _languages(files, language)
         if _key(video_id, code, language) not in seen
     ]
-    order = [folder.resolve() for folder in folders]
-    return list(dict.fromkeys([*named, *sorted(found, key=lambda path: _order(path, order))]))
+    chosen = dict.fromkeys([*named, *(path for path in found if path not in named)])
+    return sorted(chosen, key=lambda path: _order(path, paths))
 
 
 def _key(video_id: str, code: str, language: str) -> tuple[str, str]:
@@ -135,9 +136,11 @@ def _languages(files: Iterable[str], wanted: str) -> list[str]:
     return ((english or original) if wanted == "english" else (original or english))[:1]
 
 
-def _order(path: Path, folders: Sequence[Path]) -> tuple[object, ...]:
-    """Folder by folder, playlist by playlist, then by name with 2 before 10."""
-    first = next((n for n, folder in enumerate(folders) if path.is_relative_to(folder)), 0)
+def _order(path: Path, paths: Sequence[Path]) -> tuple[object, ...]:
+    """As the user named them, then playlist by playlist, then by name with 2 before 10."""
+    first = paths.index(path) if path in paths else -1
+    if first < 0:
+        first = next((n for n, folder in enumerate(paths) if path.is_relative_to(folder)), 0)
     place = playlist_place(path)
     playlist, position = place or ("", 0)
     parents = tuple(map(_by_number, path.parent.parts))
@@ -294,7 +297,8 @@ def _divide(videos: Sequence[_Video], room: int | None) -> list[list[_Piece]]:
 
 def _size(piece: _Piece) -> int:
     # The title is in the list of contents too.
-    about_it = [piece.video.title, piece.video.title, *piece.video.facts]
+    title = escape_markdown(piece.video.title)
+    about_it = [title, title, *piece.video.facts]
     return estimate_tokens("\n".join(about_it)) + 100 + sum(block.tokens for block in piece.blocks)
 
 

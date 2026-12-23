@@ -477,13 +477,18 @@ def plain_name(value: str | None) -> str:
 
 
 def playlist_place(path: Path) -> tuple[str, int] | None:
-    """Return the playlist and the position in it that a saved file names, if any."""
+    """Return the playlist (name and ID) and the position in it that a saved file names."""
     try:
         header = read_header(read_edge(path)) or {}
     except (OSError, UnicodeError):
         return None
     position = position_in(header)
-    return None if position is None else (plain_name(header.get("playlist")), position)
+    if position is None:
+        return None
+    playlist = header.get("playlist") or ""
+    in_text = re.search(r"[?&]list=([\w-]+)", playlist)
+    number = header.get("playlist_id") or (in_text[1] if in_text else "")
+    return f"{plain_name(playlist)} {number}", position
 
 
 def position_in(header: Header) -> int | None:

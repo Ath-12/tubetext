@@ -383,3 +383,28 @@ def test_two_sets_are_never_mixed(tmp_path: Path) -> None:
     second = make_pack([long], tmp_path, PackOptions("x", MIN_SIZE))
     assert 1 < len(first.files) < len(second.files)
     assert all(path.stem.endswith(" (2)") for path in second.files)
+
+
+def test_order_of_the_arguments(tmp_path: Path) -> None:
+    extra, inside = save(tmp_path, 9), save(tmp_path / "in", 1)
+    folder = tmp_path / "in"
+    assert choose_files([folder, extra]) == [inside.resolve(), extra.resolve()]
+    assert choose_files([extra, folder]) == [extra.resolve(), inside.resolve()]
+
+
+def test_titles_full_of_signs(tmp_path: Path) -> None:
+    for number in range(120):
+        save(tmp_path / "in", number, lines=1, title="<" * 100)
+    pack = make_pack(choose_files([tmp_path / "in"]), tmp_path, PackOptions("x", 10_000))
+    assert max(pack.tokens) <= 10_000
+
+
+def test_two_playlists_with_the_same_name(tmp_path: Path) -> None:
+    for number, position in ((1, 1), (2, 1), (3, 2), (4, 2)):
+        kind = "txt" if number > 2 else "md"
+        path = save(tmp_path, number, position=position, file_format=kind)
+        if number % 2:
+            text = path.read_text("utf-8-sig").replace("PLaaaaaaaaaaaaaaaa", "PLbbbbbbbbbbbbbbbb")
+            path.write_text(text, "utf-8")
+    names = [path.name[:8] for path in choose_files([tmp_path])]
+    assert names == ["Lesson 2", "Lesson 4", "Lesson 1", "Lesson 3"]
