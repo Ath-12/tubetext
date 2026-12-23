@@ -3,12 +3,12 @@
 import json
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from tubetext.core.files import UNKNOWN_LANGUAGE, file_language, parse_name
-from tubetext.core.formatters import HEADING, TEXT_RULE, unescape_markdown
+from tubetext.core.formatters import HEADING, TEXT_RULE, escape_markdown, unescape_markdown
 from tubetext.core.languages import ENGLISH_NAME
 from tubetext.core.models import Chapter, Paragraph, Section
 from tubetext.core.urls import LinkError, is_video_id, parse_video_id
@@ -48,8 +48,19 @@ _STAMP = re.compile(
 _OTHER_PART = re.compile(r"#{1,2}\s")
 _CHAPTER = re.compile(r"#{3,6}\s+(.*)")
 _MADE_FROM = re.compile(r"\(made from: (.*)\)")
-_NEVER = re.compile(r"(?!)")
+_FENCE = re.compile(r"\s{0,3}(`{3,}|~{3,})")
+_CLEAN_STYLE = re.compile(r'(?:Style: |text_style:\s*["\']?)clean')
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+FRONT_MATTER_END = frozenset({"---", "..."})
 _TEXT_CHAPTER = re.compile(r"=== (.*) ===")
+
+
+@dataclass(frozen=True)
+class Kept:
+    """Lines in the text that TubeText didn't write like this, so the user did."""
+
+    start: float
+    lines: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -60,10 +71,28 @@ class Body:
     """
 
     before: tuple[str, ...]
-    sections: tuple[Section, ...]
+    blocks: tuple[Paragraph | Chapter | Kept, ...]
     after: tuple[str, ...]
     timestamps: bool
     hours: bool
+    is_text: bool
+
+    @property
+    def sections(self) -> tuple[Section, ...]:
+        """Everything as text. What the user wrote in between counts too."""
+        found: list[Section] = []
+        chapter: Chapter | None = None
+        paragraphs: list[Paragraph] = []
+        for block in _as_text(self.blocks, is_text=self.is_text):
+            if isinstance(block, Paragraph):
+                paragraphs.append(block)
+                continue
+            if paragraphs or chapter:
+                found.append(Section(chapter, tuple(paragraphs)))
+            chapter, paragraphs = block, []
+        if paragraphs or chapter:
+            found.append(Section(chapter, tuple(paragraphs)))
+        return tuple(found)
 
 
 @dataclass(frozen=True)
@@ -102,48 +131,124 @@ def read_header(content: str) -> Header | None:
 def read_body(content: str) -> Body | None:
     """Read the text of a saved file, or return None if it can't be found.
 
-    Lines the user wrote between the paragraphs are read as text too, so nothing is lost.
+    Paragraphs are only what TubeText wrote and nobody changed. All other lines are kept
+    as they are, in their place.
     """
-    lines = content.removeprefix("\ufeff").splitlines()
-    is_text = bool(lines) and lines[0].startswith("Title: ")
-    first = next(
-        (
-            n
-            for n, line in enumerate(lines, 1)
-            if line.rstrip() == (TEXT_RULE if is_text else HEADING)
-        ),
-        None,
-    )
+    lines = _LINE_BREAK.split(content.removeprefix("\ufeff"))
+    is_text = lines[0].startswith("Title: ")
+    first = _find(lines, {TEXT_RULE}) if is_text else _after_front_matter(lines)
     if first is None:
         return None
-    end = len(lines)
-    if not is_text:
-        end = next((n for n in range(first, end) if _OTHER_PART.match(lines[n])), end)
-    chapter_line = _TEXT_CHAPTER if is_text else _CHAPTER
-    if is_text and not any(line.startswith("Style: ") for line in lines[:first]):
-        chapter_line = _NEVER  # such a line is something that was said
-    found: list[Section] = []
-    chapter: Chapter | None = None
-    paragraphs: list[Paragraph] = []
-    stamped = hours = False
+    end = len(lines) if is_text else _user_part(lines, first)
+    has_chapters = any(_CLEAN_STYLE.match(line) for line in lines[:first])
+    groups = list(_groups(lines[first:end], fences=not is_text))
+    stamps = [_stamp(group[0], is_text=is_text) for group in groups]
+    # A text file doesn't say whether it has timestamps, and "[12:34]" can be spoken text.
+    stamped = 2 * sum(map(bool, stamps)) >= max(len(stamps), 1) if is_text else any(stamps)
+    blocks: list[Paragraph | Chapter | Kept] = []
     start = 0.0
-    for line in map(str.strip, lines[first:end]):
-        title = chapter_line.fullmatch(line)
-        stamp = _STAMP.fullmatch(line)
+    for group in groups:
+        found = _own_blocks(group, start, stamped=stamped, chapters=has_chapters, is_text=is_text)
+        blocks += found or [Kept(start, tuple(group))]
+        start = max(start, *(b.start for b in found)) if found else start
+    hours = stamped and any(stamp is not None and stamp[1] is not None for stamp in stamps)
+    return Body(tuple(lines[:first]), tuple(blocks), tuple(lines[end:]), stamped, hours, is_text)
+
+
+def _find(lines: list[str], wanted: Container[str], first: int = 0) -> int | None:
+    """Return the number of the line after the first one that is wanted."""
+    places = (n for n, line in enumerate(lines[first:], first + 1) if line.rstrip() in wanted)
+    return next(places, None)
+
+
+def _after_front_matter(lines: list[str]) -> int | None:
+    end = _find(lines, FRONT_MATTER_END, 1)
+    return None if end is None else _find(lines, {HEADING}, end)
+
+
+def _user_part(lines: list[str], first: int) -> int:
+    """Return where the first big heading of the user is, but not one inside a code block."""
+    position = first
+    while position < len(lines):
+        if _OTHER_PART.match(lines[position]):
+            return position
+        position = _fence_end(lines, position) or position + 1
+    return position
+
+
+def _fence_end(lines: list[str], position: int) -> int | None:
+    """Return the line after a code block that starts here, or None if none does."""
+    fence = _FENCE.match(lines[position])
+    if fence is None:
+        return None
+    closed = re.compile(rf"\s*{re.escape(fence[1])}{re.escape(fence[1][0])}*\s*")
+    ends = (n for n in range(position + 1, len(lines)) if closed.fullmatch(lines[n]))
+    return next((n + 1 for n in ends), None)
+
+
+def _groups(lines: list[str], *, fences: bool) -> Iterator[list[str]]:
+    """Yield the lines between empty lines. A code block is never cut."""
+    group: list[str] = []
+    position = 0
+    while position < len(lines):
+        end = (_fence_end(lines, position) if fences else None) or position + 1
+        if end == position + 1 and not lines[position].strip():
+            if group:
+                yield group
+            group = []
+        else:
+            group += lines[position:end]
+        position = end
+    if group:
+        yield group
+
+
+def _own_blocks(
+    group: list[str], start: float, *, stamped: bool, chapters: bool, is_text: bool
+) -> list[Paragraph | Chapter]:
+    """Read lines that TubeText wrote. Returns nothing if one of them isn't."""
+    found: list[Paragraph | Chapter] = []
+    for line in map(str.rstrip, group):
+        title = (_TEXT_CHAPTER if is_text else _CHAPTER).fullmatch(line) if chapters else None
+        stamp = _stamp(line, is_text=is_text) if stamped else None
+        text = title[1] if title else stamp[5] or "" if stamp else line
         if title:
-            if paragraphs or chapter:
-                found.append(Section(chapter, tuple(paragraphs)))
-            chapter, paragraphs = Chapter(start, _plain(title[1], is_text)), []
+            found.append(Chapter(start, _plain(text, is_text)))
+        elif text and (stamp or not stamped):
+            start = float(stamp[4] or _seconds(stamp)) if stamp else start
+            found.append(Paragraph(start, _plain(text, is_text)))
+        else:
+            return []
+        if not is_text and escape_markdown(_plain(text, is_text)) != text:
+            return []  # with a link or a list, for example
+    # Without times, only a line on its own is certainly a paragraph of ours.
+    return found if stamped or len(found) == 1 else []
+
+
+def _stamp(line: str, *, is_text: bool) -> re.Match[str] | None:
+    stamp = _STAMP.fullmatch(line.strip())
+    return stamp if stamp is None or is_text or stamp[4] is not None else None
+
+
+def _as_text(
+    blocks: Iterable[Paragraph | Chapter | Kept], *, is_text: bool
+) -> Iterator[Paragraph | Chapter]:
+    for block in blocks:
+        if not isinstance(block, Kept):
+            yield block
             continue
-        if stamp:
-            stamped, hours = True, hours or stamp[1] is not None
-            start = float(stamp[4] or _seconds(stamp))
-            line = stamp[5] or ""  # noqa: PLW2901 - the rest of the line
-        if line:
-            paragraphs.append(Paragraph(start, _plain(line, is_text)))
-    if paragraphs or chapter:
-        found.append(Section(chapter, tuple(paragraphs)))
-    return Body(tuple(lines[:first]), tuple(found), tuple(lines[end:]), stamped, hours)
+        start = block.start
+        for line in map(str.strip, block.lines):
+            heading = None if is_text else _CHAPTER.fullmatch(line)
+            if heading:
+                yield Chapter(start, _plain(heading[1], is_text))
+                continue
+            stamp = _stamp(line, is_text=is_text)
+            if stamp and not is_text:
+                start = float(stamp[4])
+            text = (stamp[5] or "") if stamp and not is_text else line
+            if text:
+                yield Paragraph(start, _plain(text, is_text))
 
 
 def _plain(line: str, is_text: bool) -> str:
@@ -157,7 +262,7 @@ def _seconds(stamp: re.Match[str]) -> int:
 def _front_matter(lines: list[str]) -> Header | None:
     header: Header = {}
     for line in lines:
-        if line.rstrip() in {"---", "..."}:
+        if line.rstrip() in FRONT_MATTER_END:
             return header
         match = _KEY.fullmatch(line.rstrip())
         if match and match[1] not in header:

@@ -1,6 +1,7 @@
 """Tests for the clean style: nothing that was said may change."""
 
 import random
+import time
 from dataclasses import replace
 
 import pytest
@@ -157,20 +158,49 @@ def test_rolling_captions_are_shown_once(language: str) -> None:
 
 
 def test_rolling_captions_without_spaces() -> None:
-    text = SPOKEN["chinese"]
+    text = SPOKEN["chinese"] + SPOKEN["japanese"]
     lines = [Segment(n, text[n : n + 10]) for n in range(0, len(text) - 4, 5)]
     assert "".join(line.text for line in without_rolling(lines)) == text
 
 
-def test_a_line_that_grows_word_by_word() -> None:
-    lines = [
-        Segment(0, "we"),
-        Segment(1, "we go"),
-        Segment(2, "we go home"),
-        Segment(3, "we go home"),
-    ]
-    lines += [Segment(4, "go home and"), Segment(5, "home and eat"), Segment(6, "and eat rice")]
-    assert " ".join(line.text for line in without_rolling(lines)) == "we go home and eat rice"
+def test_rolling_lines_that_grow_and_flash() -> None:
+    """The pattern of downloaded tracks: two lines, one line for an instant, two lines."""
+    words = [f"w{n}" for n in range(60)]
+    lines = []
+    for n in range(0, 57, 3):
+        lines += [
+            Segment(n, " ".join(words[max(n - 3, 0) : n + 3]), 2.9),
+            Segment(n + 2.9, " ".join(words[n : n + 3]), 0.01),
+            Segment(n + 2.95, " ".join(words[n : n + 3]), 0.01),
+        ]
+    assert " ".join(line.text for line in without_rolling(lines)).split() == words[:57]
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["Raise your hands"] * 12
+        + ["your hands to the sky", "to the sky tonight", "sky tonight we fly"],
+        ["Raise your hands", "your hands to the sky", "to the sky tonight", "sky tonight we fly"],
+        # a language lesson that builds up sentences
+        [
+            text
+            for who in ("I am", "She is", "We are", "They are", "He is")
+            for text in (who, f"{who} going", f"{who} going to", f"{who} going to school")
+        ],
+        ["yes it is"] * 30,
+        ["one more", "more or", "or less", "less is", "is more", "more is", "is less"] * 5,
+    ],
+)
+def test_speech_with_repeats_is_not_taken_for_rolling_captions(texts: list[str]) -> None:
+    lines = [Segment(n * 2, text, 2.0) for n, text in enumerate(texts)]
+    assert without_rolling(lines) == lines
+
+
+def test_a_line_said_twice_in_rolling_captions_stays() -> None:
+    lines = rolling([f"w{n}" for n in range(60)])
+    lines.insert(5, replace(lines[4], start=lines[4].start + 1))
+    assert len(without_rolling(lines)) == len(lines)
 
 
 def test_what_was_really_said_twice_stays() -> None:
@@ -228,3 +258,29 @@ def test_empty_and_noise_only() -> None:
     assert clean_lines([Segment(0, "[Music]"), Segment(1, " \n")]) == []
     assert sections([]) == []
     assert clean_text("&lt;b&gt;") == "<b>"
+
+
+def test_a_very_long_line_does_not_take_forever() -> None:
+    text = "word " * 200_000
+    started = time.monotonic()
+    (part,) = sections([Segment(0, text), Segment(9, text)])
+    assert without_rolling([Segment(0, text), Segment(9, text)])
+    assert time.monotonic() - started < 20  # a second or two; it was minutes before
+    assert " ".join(p.text for p in part.paragraphs).split() == ["word"] * 400_000
+
+
+def test_long_text_without_sentences_is_cut_between_words() -> None:
+    words = [f"word{n}" for n in range(600)]
+    blocks = [Segment(n * 600.0, " ".join(words)) for n in range(2)]
+    (part,) = sections(blocks)
+    assert all(len(paragraph.text) < 1550 for paragraph in part.paragraphs)
+    assert " ".join(p.text for p in part.paragraphs).split() == words * 2
+    starts = [paragraph.start for paragraph in part.paragraphs]
+    assert starts == sorted(set(starts))
+
+
+def test_quotes_and_other_scripts_in_chinese_text() -> None:
+    text = '他说"你好。"然后走了。OK吗？对！…好。'  # noqa: RUF001
+    (part,) = sections([Segment(0, text * 30), Segment(600, text * 30)])
+    assert "".join(paragraph.text for paragraph in part.paragraphs) == text * 60
+    assert all(paragraph.text[0] != '"' for paragraph in part.paragraphs)

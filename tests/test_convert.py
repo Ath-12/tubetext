@@ -213,3 +213,105 @@ def test_the_header_of_a_clean_file_is_valid(tmp_path: Path) -> None:
     assert copy is not None
     line = next(x for x in copy.read_text("utf-8").splitlines() if x.startswith("converted_from"))
     assert json.loads(line.partition(": ")[2]) == source.name
+
+
+# ---- what the user added
+
+ADDED = [
+    "- one\n- two\n- [ ] task",
+    "| a | b |\n|---|---|\n| 1 | 2 |",
+    "see [other note](b.md) and ![pic](a.png) and <mark>this</mark>",
+    "```python\n# a comment\n\nprint(1)\n```",
+    "~~~\n## not a heading\n~~~",
+    "[00:40] check this claim",
+    "just a remark",
+    "> quoted",
+    "first line\nsecond line",
+]
+
+
+@pytest.mark.parametrize("added", ADDED)
+@pytest.mark.parametrize("place", ["middle", "end", "under ###", "under ##"])
+def test_everything_the_user_added_is_kept(tmp_path: Path, added: str, place: str) -> None:
+    source = save(tmp_path)
+    content = source.read_text("utf-8")
+    middle = content.index("[01:30]")
+    if place == "middle":
+        content = f"{content[:middle]}{added}\n\n{content[middle:]}"
+    else:
+        title = f"{place[6:]} My notes\n\n" if place.startswith("under") else ""
+        content = f"{content}\n{title}{added}\n\nlast words\n"
+    source.write_text(content, "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    result = copy.read_text("utf-8")
+    assert f"\n\n{added}\n\n" in result
+    assert "&t=" not in result  # everything that is ours is in clean style
+    spoken = [n for n in range(40) if f"![a]\\(b) {n}" in result or f"!\\[a]\\(b) {n}" in result]
+    assert spoken == list(range(40))
+
+
+@pytest.mark.parametrize("file_format", ["md", "txt"])
+def test_a_time_that_was_said_stays(tmp_path: Path, file_format: str) -> None:
+    source = save(tmp_path, file_format, timestamps=False)
+    source.write_text(source.read_text("utf-8-sig") + "\n[12:34] is when it broke.\n", "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    result = copy.read_text("utf-8-sig")
+    assert "[12:34] is when it broke." in result
+    assert "[00:00]" not in result
+
+
+def test_a_paragraph_the_user_marked_stays_marked(tmp_path: Path) -> None:
+    source = save(tmp_path)
+    lines = source.read_text("utf-8").split("\n")
+    number = next(n for n, line in enumerate(lines) if line.startswith("[01:30]"))
+    lines[number] += " <mark>important</mark>"
+    source.write_text("\n".join(lines), "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    assert lines[number] in copy.read_text("utf-8").split("\n")
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('"\n---\n', '"\n'),  # the end of the front matter is gone, but a rule comes later
+        ("title:", "## Transcript\ntitle:"),  # a comment in the front matter
+    ],
+)
+def test_an_odd_file_does_not_stop_the_others(tmp_path: Path, old: str, new: str) -> None:
+    odd = save(tmp_path / "a")
+    content = odd.read_text("utf-8").replace(old, new, 1)
+    odd.write_text(content + "\n---\n\nnotes\n", "utf-8")
+    save(tmp_path / "b")
+    results = {result.source.parent.name: result for result in clean_copies([tmp_path])}
+    assert results["b"].copy is not None
+    assert (results["a"].copy is None) == (old != "title:")
+
+
+def test_an_unexpected_error_does_not_stop_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = save(tmp_path / "a")
+    save(tmp_path / "b")
+    real = convert.read_body
+
+    def broken(content: str) -> object:
+        if not seen:
+            seen.append(1)
+            raise RuntimeError("odd")
+        return real(content)
+
+    seen: list[int] = []
+    monkeypatch.setattr(convert, "read_body", broken)
+    results = list(clean_copies([tmp_path]))
+    assert [(r.source == first, r.failed) for r in results] == [(True, True), (False, False)]
+
+
+def test_search_and_other_readers_see_what_the_user_added(tmp_path: Path) -> None:
+    source = save(tmp_path)
+    source.write_text(source.read_text("utf-8") + "\n- a [note](x.md)\n- two\n", "utf-8")
+    body = read_body(source.read_text("utf-8"))
+    assert body is not None
+    assert [p.text for p in body.sections[-1].paragraphs[-2:]] == ["- a [note](x.md)", "- two"]

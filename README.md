@@ -170,7 +170,7 @@ tubetext clean "C:\path\to\your\transcripts"
 
 This writes a `….clean.md` next to each file and downloads nothing; your files stay as they are. Such copies have no chapters, because the older files don't contain them, and times inside a paragraph are estimated.
 
-The words and their order don't change. Expect better reading, not much smaller files: in our test with made-up speech, Markdown files got 3 to 8 % shorter and text files about 1 %. Only captions that repeat every line shrink a lot (about half).
+The words and their order don't change, apart from the repeats of rolling captions. Remarks, lists and links you added to a file stay as they are. Expect better reading, not much smaller files: in our test with made-up speech, Markdown files got 3 to 8 % shorter and text files about 1 %. Only captions that repeat every line shrink a lot (about half).
 
 ## Google Translate
 

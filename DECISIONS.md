@@ -16,7 +16,7 @@
 | D12 | Local-only, no server | YouTube blocks most cloud/datacenter IPs for transcript requests; home internet works. |
 | D13 | (Replaced by D54) Google-Translate fallback is optional and off by default | YouTube's own translation is preferred. The fallback sends text to Google; the user should opt in. |
 | D14 | Conflict: TASKS M0 says push `main` once, SECURITY B2 says never push anything but `dev`. Claude Code pushes only `dev`. | SECURITY.md wins by its own rule. Atharva pushes `main`. |
-| D15 | `.gitattributes` forces LF line endings | Output uses `\n` (SPEC §7.4); golden-file tests would otherwise differ between Windows and Linux. |
+| D15 | `.gitattributes` forces LF line endings | Output uses `\n` (SPEC §7.5); golden-file tests would otherwise differ between Windows and Linux. |
 | D16 | The version lives only in `src/tubetext/__init__.py`; `pyproject.toml` reads it | One place to change, so the two can't disagree. |
 | D17 | (Q1, approved) yt-dlp plugins, JavaScript runtimes, remote components, disk cache and `.netrc` are off. Measured in M8: engine B listed and downloaded 4 of 4 videos (7 of 7 listings that day), no PO-token warnings | They would run code or read files outside our control (SECURITY S3). Cost: engine B may succeed less often without a JavaScript runtime. Measure in M8 and report numbers. |
 | D18 | (Q2, approved) YouTube session and consent cookies in memory only; environment proxies and `.netrc` ignored | The libraries need a session; nothing is stored or read from the user's machine. |
@@ -77,8 +77,8 @@
 | D73 | Unattended commands stop when the settings are damaged; the window goes on with the defaults and says so | Nobody reads a notice at 7 in the morning, and the defaults allow Google Translate. |
 | D74 | `tubetext-gui sync` works too | Task Scheduler would otherwise flash a console window. |
 | D75 | Clean text is a style next to the formats, called `text_style` in files and settings | It works for Markdown and text. `style` alone could clash with a key the user added to the front matter. |
-| D76 | Rolling captions are only cleaned if most of the track rolls | Taking out single repeats would change songs, and people who repeat themselves. |
-| D77 | A clean copy is a new file, `<name>.clean.md`; the header is copied as it is | Never replace a file, and keep what the user added to it. |
+| D76 | Rolling captions are only cleaned if most of the track rolls and at least 8 lines moved on | Taking out single repeats would change songs, language lessons, and people who repeat themselves. A repeat too many is better than a word too few. |
+| D77 | A clean copy is a new file, `<name>.clean.md`; the header is copied as it is | Never replace a file, and keep what the user added to it: only paragraphs that look exactly as TubeText wrote them are changed. |
 | D78 | No token saving is promised | Measured on made-up speech: 3 to 8 % fewer characters in Markdown, about 1 % in text files. The standard style already joins lines into half-minute paragraphs. |
 
 ## Open questions for Atharva
