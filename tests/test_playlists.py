@@ -1,10 +1,12 @@
 """Tests for playlists: links, listing, planning and long playlists over several runs."""
 
+import io
 import json
 import re
 import subprocess
 import sys
 import threading
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,10 +35,12 @@ from tubetext.core.models import (
 )
 from tubetext.core.pipeline import BatchOptions, Services, process_video
 from tubetext.core.playlists import (
+    Links,
     first_jobs,
     only,
     parse_positions,
     plan_playlist,
+    plan_run,
     playlist_folder,
 )
 from tubetext.core.runner import BusyError, fetch_lock, list_playlists, run_batch
@@ -183,14 +187,15 @@ class FakeYdl:
     answer: Any = None
     requests: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
+    arrives_at: str = "https://www.youtube.com/"
     seen: list[Any]
 
     def __init__(self, options: dict[str, Any]) -> None:
         FakeYdl.seen = [options]
 
-    def urlopen(self, request: Any) -> str:
+    def urlopen(self, request: Any) -> Any:
         FakeYdl.seen.append(request)
-        return "answer"
+        return SimpleNamespace(url=self.arrives_at)
 
     def extract_info(self, url: str, download: bool) -> Any:
         FakeYdl.seen.append((url, download))
@@ -245,6 +250,7 @@ def test_listing_refuses_anything_but_a_playlist_id(fake_ydl: type[FakeYdl], bad
         ("something new", (), ErrorKind.UNKNOWN),
         (GOOD, ("page 3: HTTP Error 429: Too Many Requests",), ErrorKind.BLOCKED),
         (GOOD, ("page 3: timed out",), ErrorKind.NETWORK),
+        (GOOD, ("page 2: Incomplete data received",), ErrorKind.UNKNOWN),
         ({**GOOD, "_type": "url"}, (), ErrorKind.NO_PLAYLIST),
         ({**GOOD, "id": OTHER}, (), ErrorKind.UNKNOWN),
         ({**GOOD, "extractor_key": "Generic"}, (), ErrorKind.UNKNOWN),
@@ -267,6 +273,75 @@ def test_listing_only_talks_to_youtube(fake_ydl: type[FakeYdl]) -> None:
     with pytest.raises(FetchError, match="address not allowed"):
         ytdlp.list_playlist(LIST)
     assert "https://evil.com/page" not in FakeYdl.seen
+
+
+@pytest.mark.parametrize(
+    ("address", "kind"),
+    [
+        ("https://evil.com/", ErrorKind.UNKNOWN),
+        ("https://www.google.com/sorry/index", ErrorKind.BLOCKED),
+    ],
+)
+def test_listing_refuses_answers_from_elsewhere(
+    fake_ydl: type[FakeYdl], address: str, kind: ErrorKind
+) -> None:
+    fake_ydl.requests = ("https://www.youtube.com/playlist",)
+    fake_ydl.arrives_at = address
+    with pytest.raises(FetchError) as error:
+        ytdlp.list_playlist(LIST)
+    assert error.value.kind is kind
+
+
+def listed_page(ids: Sequence[int], more: bool) -> str:
+    """Return a playlist page as YouTube sends it, shortened to what yt-dlp reads."""
+    contents: list[Any] = [
+        {
+            "playlistVideoRenderer": {
+                "videoId": video_id(number),
+                "title": {"runs": [{"text": f"Title {number}"}]},
+                "lengthSeconds": "60",
+            }
+        }
+        for number in ids
+    ]
+    if more:
+        token = {"token": "TOKEN", "request": "CONTINUATION_REQUEST_TYPE_BROWSE"}
+        address = {"webCommandMetadata": {"apiUrl": "/youtubei/v1/browse"}}
+        endpoint = {"continuationCommand": token, "commandMetadata": address}
+        contents.append({"continuationItemRenderer": {"continuationEndpoint": endpoint}})
+    items = [{"playlistVideoListRenderer": {"playlistId": LIST, "contents": contents}}]
+    section = {"sectionListRenderer": {"contents": [{"itemSectionRenderer": {"contents": items}}]}}
+    tabs = [{"tabRenderer": {"selected": True, "content": section}}]
+    data = {
+        "metadata": {"playlistMetadataRenderer": {"title": "My list"}},
+        "contents": {"twoColumnBrowseResultsRenderer": {"tabs": tabs}},
+    }
+    return f"<html><script>var ytInitialData = {json.dumps(data)};</script></html>"
+
+
+@pytest.mark.parametrize("more", [False, True])
+def test_the_real_ytdlp_reads_a_page_and_notices_a_missing_one(
+    monkeypatch: pytest.MonkeyPatch, more: bool
+) -> None:
+    """The second page answers, but without videos. A short list must not pass as complete."""
+
+    def answer(_client: Any, request: Any) -> Any:
+        url = request if isinstance(request, str) else request.url
+        browse = "/browse" in url
+        body = '{"responseContext": {}}' if browse else listed_page(range(1, 101), more)
+        headers = {"Content-Type": "application/json" if browse else "text/html; charset=utf-8"}
+        return ytdlp.yt_dlp.networking.Response(io.BytesIO(body.encode()), url, headers)
+
+    monkeypatch.setattr(ytdlp.yt_dlp.YoutubeDL, "urlopen", answer)
+    real = ytdlp.playlist_options
+    monkeypatch.setattr(
+        ytdlp, "playlist_options", lambda log: {**real(log), "sleep_interval_requests": 0}
+    )
+    if more:
+        with pytest.raises(FetchError, match="could not be read to the end"):
+            ytdlp.list_playlist(LIST)
+    else:
+        assert len(read_playlist(LIST, ytdlp.list_playlist(LIST)).videos) == 100
 
 
 def test_listing_requests_are_limited(fake_ydl: type[FakeYdl]) -> None:
@@ -302,7 +377,7 @@ def test_folder_is_inside_the_chosen_one(tmp_path: Path, title: str) -> None:
 @pytest.mark.parametrize("file_format", ["md", "txt"])
 def test_renamed_playlist_keeps_its_folder(tmp_path: Path, file_format: str) -> None:
     old = make_playlist(title="Old name")
-    plan = plan_playlist(old, tmp_path, file_format, True, History(tmp_path / "state"))
+    plan = plan_playlist(old, BatchOptions(tmp_path, file_format), History(tmp_path / "state"))
     options = BatchOptions(tmp_path, file_format)
     process_video(plan.jobs[0], options, services())
     renamed = replace(old, title="New name (https://www.youtube.com/playlist?list=PLx), video 1")
@@ -357,14 +432,14 @@ def test_plan_puts_failures_last_and_skips_what_is_saved(tmp_path: Path) -> None
     process_video(VideoJob(video_id(3), tmp_path / "My list"), BatchOptions(tmp_path), services())
     bad = replace(playlist.videos[4], problem=ErrorKind.PRIVATE)
     playlist = replace(playlist, videos=(*playlist.videos[:4], bad, playlist.videos[5]))
-    plan = plan_playlist(playlist, tmp_path, "md", True, history)
+    plan = plan_playlist(playlist, BatchOptions(tmp_path), history)
     assert plan.complete == {video_id(3)}
     assert [job.video_id for job in plan.jobs] == [video_id(n) for n in (4, 6, 2, 1)]
     assert plan.jobs[0].playlist == PlaylistPlace(LIST, "My list", 4)
-    forced = plan_playlist(playlist, tmp_path, "md", True, history, force=True)
+    forced = plan_playlist(playlist, BatchOptions(tmp_path, force=True), history)
     assert [job.video_id for job in forced.jobs] == [video_id(n) for n in (1, 2, 3, 4, 6)]
     chosen = plan_playlist(
-        playlist, tmp_path, "md", True, history, positions=parse_positions("1-4")
+        playlist, BatchOptions(tmp_path), history, positions=parse_positions("1-4")
     )
     assert [job.video_id for job in chosen.jobs] == [video_id(n) for n in (4, 2, 1)]
 
@@ -372,14 +447,81 @@ def test_plan_puts_failures_last_and_skips_what_is_saved(tmp_path: Path) -> None
 def test_first_jobs_keeps_every_video_once(tmp_path: Path) -> None:
     history = History(tmp_path / "state")
     plans = [
-        plan_playlist(make_playlist(4), tmp_path, "md", True, history),
-        plan_playlist(make_playlist(6, "Other", OTHER), tmp_path, "md", True, history),
+        plan_playlist(make_playlist(4), BatchOptions(tmp_path), history),
+        plan_playlist(make_playlist(6, "Other", OTHER), BatchOptions(tmp_path), history),
     ]
-    jobs, left = first_jobs([video_id(2), ID], plans, 5)
+    jobs, left = first_jobs(Links((VideoJob(video_id(2)), VideoJob(ID))), plans, 5)
     assert [job.video_id for job in jobs] == [video_id(2), ID, *map(video_id, (1, 3, 4))]
-    assert jobs[0].folder is None
+    assert jobs[0].folder == tmp_path / "My list"  # it belongs to the playlist
+    assert jobs[1].folder is None
     assert left == 2
     assert [job.video_id for job in only(plans[0], {video_id(3)}).jobs] == [video_id(3)]
+
+
+def ids_of(jobs: Sequence[VideoJob]) -> list[str]:
+    return [job.video_id for job in jobs]
+
+
+def test_saved_links_leave_room_for_the_playlist(tmp_path: Path) -> None:
+    """Fifty pasted links that are saved already must not use up every run."""
+    options, history = BatchOptions(tmp_path), History(tmp_path / "state")
+    pasted = [video_id(number) for number in (101, 102, 103)]
+    for item in pasted[:2]:
+        process_video(item, options, services())
+    history.record(Result(pasted[2], Status.FAILED, error=ErrorKind.NO_CAPTIONS))
+    links, plans = plan_run([make_playlist(3)], pasted, options, history)
+    assert (ids_of(links.jobs), links.saved) == ([pasted[2]], 2)
+    jobs, left = first_jobs(links, plans, 3)
+    assert ids_of(jobs) == [video_id(1), video_id(2), video_id(3)]
+    assert left == 1  # the one that failed before comes last
+    again = replace(options, force=True)
+    links, _plans = plan_run([make_playlist(3)], pasted, again, history)
+    assert (ids_of(links.jobs), links.saved) == (pasted, 0)
+
+
+def test_a_link_that_is_also_in_the_playlist_is_saved_once(tmp_path: Path) -> None:
+    options, history = BatchOptions(tmp_path), History(tmp_path / "state")
+    for expected in ([video_id(1)], []):
+        links, plans = plan_run([make_playlist(1)], [video_id(1)], options, history)
+        jobs, _left = first_jobs(links, plans, 50)
+        assert ids_of(jobs) == expected
+        for job in jobs:
+            process_video(job, options, services())
+    assert [path.name for path in tmp_path.iterdir()] == ["My list"]
+
+
+def test_two_new_playlists_with_one_name_get_two_folders(tmp_path: Path) -> None:
+    lists = [make_playlist(2), make_playlist(4, "My list", OTHER)]
+    options, history = BatchOptions(tmp_path), History(tmp_path / "state")
+    for _run in range(2):
+        _links, plans = plan_run(lists, [], options, history)
+        assert [plan.folder.name for plan in plans] == ["My list", "My list (2)"]
+        for plan in plans:
+            process_video(plan.jobs[-1], options, services())
+
+
+def test_folder_is_found_among_many_other_files(tmp_path: Path) -> None:
+    """A folder that already had many single videos from an earlier version."""
+    home = tmp_path / "My list"
+    home.mkdir()
+    for number in range(70):
+        (home / f"A [{video_id(100 + number)}].en.md").write_text("---\ntitle: x\n---\n", "utf-8")
+    playlist = make_playlist(2)
+    process_video(
+        VideoJob(video_id(1), home, PlaylistPlace(LIST, "x", 1)), BatchOptions(tmp_path), services()
+    )
+    assert playlist_folder(tmp_path, replace(playlist, title="Renamed")) == home
+    assert playlist_folder(tmp_path, make_playlist(2, "My list", OTHER)).name == "My list (2)"
+
+
+def test_a_copied_file_does_not_move_the_playlist(tmp_path: Path) -> None:
+    home, best = tmp_path / "My list", tmp_path / "Best of"
+    for number in (1, 2):
+        job = VideoJob(video_id(number), home, PlaylistPlace(LIST, "My list", number))
+        (saved,) = process_video(job, BatchOptions(tmp_path), services()).files
+    best.mkdir()
+    (best / saved.name).write_bytes(saved.read_bytes())
+    assert playlist_folder(tmp_path, make_playlist(2, "Renamed")) == home
 
 
 class Picky(FakeEngine):
@@ -402,8 +544,8 @@ def test_a_long_playlist_goes_on_even_if_many_videos_never_work(tmp_path: Path) 
     engine = Picky({video_id(n) for n in range(1, 61)})
     state = tmp_path / "state"
     for _run in range(2):
-        plan = plan_playlist(playlist, tmp_path, "md", True, History(state))
-        jobs, _left = first_jobs((), [plan], 50)
+        plan = plan_playlist(playlist, BatchOptions(tmp_path), History(state))
+        jobs, _left = first_jobs(Links(), [plan], 50)
         run_batch(jobs, BatchOptions(tmp_path), services(engine), lambda _event: None, state)
     assert len(engine.calls) == 100
     assert len(set(engine.calls)) == 90
@@ -415,7 +557,7 @@ def test_a_playlist_that_changed_only_fetches_what_is_new(tmp_path: Path) -> Non
 
     def run(playlist: Playlist) -> list[str]:
         engine.calls.clear()
-        plan = plan_playlist(playlist, tmp_path, "md", True, History(state))
+        plan = plan_playlist(playlist, BatchOptions(tmp_path), History(state))
         run_batch(plan.jobs, BatchOptions(tmp_path), services(engine), lambda _e: None, state)
         return list(engine.calls)
 
@@ -446,7 +588,12 @@ def test_history_survives_and_forgets_success(tmp_path: Path) -> None:
     assert History(tmp_path).failure(ID) is None
 
 
-@pytest.mark.parametrize("text", ["", "[]", "{", '{"videos": 5}', '{"videos": {"x": 1}}', "\x00"])
+ENDLESS = f'{{"videos": {{"{ID}": {{"kind": "x", "tries": 1e999, "last": ""}}}}}}'
+
+
+@pytest.mark.parametrize(
+    "text", ["", "[]", "{", '{"videos": 5}', '{"videos": {"x": 1}}', "\x00", ENDLESS]
+)
 def test_damaged_history_starts_again(tmp_path: Path, text: str) -> None:
     (tmp_path / "history.json").write_text(text, "utf-8")
     history = History(tmp_path)
@@ -556,6 +703,20 @@ def test_skipped_videos_leave_the_history_alone(tmp_path: Path) -> None:
     results = [event.result.status for event in events if isinstance(event, VideoFinished)]
     assert results == [Status.SAVED, Status.SKIPPED]
     assert not (tmp_path / "history.json").exists()
+
+
+def test_only_a_few_playlists_are_looked_up_in_one_run(tmp_path: Path) -> None:
+    asked: list[str] = []
+
+    def answer(playlist_id: str) -> Playlist:
+        asked.append(playlist_id)
+        return make_playlist()
+
+    fake = replace(services(playlist=answer), wait=lambda _stop, _seconds: None)
+    ids = [f"PL{number:016}" for number in range(500)]
+    playlists, errors = list_playlists(ids, fake, (2, 4), tmp_path)
+    assert (len(playlists), len(asked)) == (runner.MAX_PLAYLISTS, runner.MAX_PLAYLISTS)
+    assert errors == ["That's 500 playlists. Only the first 20 are looked up in one run."]
 
 
 def test_playlists_must_be_set_up(tmp_path: Path) -> None:

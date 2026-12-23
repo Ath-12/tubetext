@@ -7,7 +7,7 @@
 - One video at a time, with a random 2–4 second pause between videos.
 - At most 50 videos per run, also for a playlist.
 - One fetch at a time per computer: a second window or command is refused until the first is done.
-- Reading a playlist takes about one request per 100 videos, plus one or two, with a second between them. At most 1,000 videos are read.
+- Reading a playlist takes about one request per 100 videos, plus one or two, with a second between them. At most 1,000 videos are read, and at most 20 playlists per run.
 - A stop after 3 blocked videos in a row.
 - After YouTube refuses one translation, no more translations are asked for in that run.
 

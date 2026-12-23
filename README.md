@@ -84,7 +84,7 @@ py -m venv .venv
 | Playlists | Paste a playlist link. See the videos first, leave some out, and get them in a folder named after the playlist. 50 per run; the next run goes on with the rest. |
 | Demo mode | `TUBETEXT_FAKE_ENGINE=1` uses made-up videos, sends nothing, and writes to a `_demo` folder. |
 
-Exit codes: `0` everything saved (or already saved), `1` some videos failed, `2` bad input.
+Exit codes: `0` every video of this run is saved (a long playlist can still have videos left, the last line says so), `1` some videos failed, `2` bad input.
 
 ## Example output
 

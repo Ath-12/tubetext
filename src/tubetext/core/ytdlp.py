@@ -175,7 +175,8 @@ def list_playlist(playlist_id: str) -> Info:
     finally:
         client.close()
     # A refused later page is only a warning for yt-dlp, but the list is not complete then.
-    if (kind := classify_text("\n".join(logger.problems))) in _INCOMPLETE:
+    problems = "\n".join(logger.problems)
+    if (kind := classify_text(problems)) in _INCOMPLETE or "incomplete data" in problems.lower():
         raise FetchError(kind, "the playlist could not be read to the end")
     if not isinstance(info, dict) or info.get("_type") != "playlist":
         raise FetchError(ErrorKind.NO_PLAYLIST, "yt-dlp found no playlist")
@@ -210,6 +211,8 @@ def _limited(send: Callable[[Any], Any]) -> Callable[[Any], Any]:
             raise FetchError(ErrorKind.UNKNOWN, f"more than {MAX_LIST_REQUESTS} pages")
         check_url(request if isinstance(request, str) else request.url)
         _log.info("playlist request %d", sent)
-        return send(request)
+        response = send(request)
+        check_url(response.url)  # where redirects ended
+        return response
 
     return limited

@@ -349,6 +349,28 @@ def test_long_playlist_goes_on_in_the_next_run(
         assert ("left. Run the same command again" in output) is bool(left)
 
 
+def test_force_does_not_promise_to_go_on(
+    playlist_cli: Callable[..., tuple[int, list[str]]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert playlist_cli(LIST_LINK, "--force", count=60)[0] == 0
+    output = capsys.readouterr().out
+    assert "9 videos left. One run saves at most 50" in output
+    assert "Run the same command again" not in output
+
+
+def test_saved_links_do_not_stop_the_playlist(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pasted = [f"single{number:05}" for number in range(50)]
+    assert playlist_cli(*pasted)[0] == 0
+    capsys.readouterr()
+    assert playlist_cli(*pasted, LIST_LINK, count=3)[0] == 0
+    assert "50 videos from single links already saved." in capsys.readouterr().out
+    assert len(list((tmp_path / "out" / "My list").iterdir())) == 2
+
+
 def test_preview_saves_nothing(
     playlist_cli: Callable[..., tuple[int, list[str]]],
     tmp_path: Path,

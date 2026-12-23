@@ -18,7 +18,7 @@ import pytest
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import gui, look, services
 from tubetext.core.config import Settings, load_settings
-from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.models import ListedVideo, Playlist, Result, Status, Track
 from tubetext.core.pipeline import Services
 from tubetext.core.runner import fetch_lock
@@ -531,9 +531,7 @@ def test_long_playlist_goes_on_in_the_window(playlist_app: App, tmp_path: Path) 
     app = playlist_app
     open_picker(app).accept()
     wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
-    assert app.message.get() == (
-        "9 videos of the playlist left. Click Get transcripts again to go on."
-    )
+    assert app.message.get() == ("9 videos left. Click Get transcripts again to go on.")
     app.start()
     wait_until(app, lambda: app.picker is not None)
     assert app.picker is not None
@@ -542,6 +540,50 @@ def test_long_playlist_goes_on_in_the_window(playlist_app: App, tmp_path: Path) 
     wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
     assert len(list((tmp_path / "out" / "My list").iterdir())) == 59
     assert app.message.get() == ""
+
+
+def test_a_block_is_not_hidden_by_what_is_left(playlist_app: App) -> None:
+    app = playlist_app
+    app.settings = replace(app.settings, max_batch=10)
+    factory = app._make_services
+
+    class Blocked(FakeEngine):
+        def list_tracks(self, video_id: str) -> tuple[Track, ...]:
+            raise FetchError(ErrorKind.BLOCKED)
+
+    app._make_services = lambda settings: replace(factory(settings), engines=(Blocked([]),))
+    open_picker(app).accept()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert app.message.get() == (
+        f"{BLOCKED_MESSAGE} 56 videos left. Click Get transcripts again later to go on."
+    )
+
+
+def test_pasted_videos_and_a_playlist(playlist_app: App, tmp_path: Path) -> None:
+    """The videos of single links are saved even if nothing in the playlist is chosen."""
+    app = playlist_app
+    picker = open_picker(app, f"{LIST_LINK}\n{VIDEO_IDS[0]}")
+    assert "This includes 1 video from single links." in picker.summary.get()
+    picker.select_none()
+    assert picker.save_button.cget("text") == "Save 1 video"
+    picker.accept()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert [path.name[-18:-7] for path in (tmp_path / "out").iterdir()] == [VIDEO_IDS[0]]
+    picker = open_picker(app, f"{LIST_LINK}\n{VIDEO_IDS[0]}")
+    assert "1 video from single links already saved." in picker.summary.get()
+    assert picker.save_button.cget("text") == "Save 50 videos"
+    picker.cancel()
+
+
+def test_saving_a_long_playlist_again(playlist_app: App) -> None:
+    app = playlist_app
+    app.settings = replace(app.settings, max_batch=3)
+    app.force.set(True)
+    picker = open_picker(app)
+    assert "one run saves at most 3" in picker.summary.get()
+    picker.accept()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert "One run saves at most 3, and saving again always starts" in app.message.get()
 
 
 def test_cancelled_playlist_saves_nothing(playlist_app: App, tmp_path: Path) -> None:

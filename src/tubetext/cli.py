@@ -23,10 +23,11 @@ from tubetext.core.models import (
     VideoJob,
 )
 from tubetext.core.pipeline import BatchOptions, Services
-from tubetext.core.playlists import Plan, first_jobs, parse_positions, plan_playlist
+from tubetext.core.playlists import Links, Plan, first_jobs, parse_positions, plan_run
 from tubetext.core.runner import BusyError, list_playlists, run_batch
 from tubetext.core.urls import ParsedLinks, parse_links
 from tubetext.core.ytdlp import MAX_LISTED
+from tubetext.words import left_over, videos
 
 EXIT_OK = 0
 EXIT_SOME_FAILED = 1
@@ -153,21 +154,15 @@ def _fetch(
     for message in errors:
         _complain(message)
     history = History(state)
-    plans = [
-        plan_playlist(
-            playlist,
-            options.folder,
-            options.file_format,
-            options.save_english,
-            history,
-            force=options.force,
-            positions=arguments.items or (lambda _position: True),
-        )
-        for playlist in playlists
-    ]
-    jobs, left = first_jobs(parsed.video_ids, plans, max_batch)
+    positions = arguments.items or (lambda _position: True)
+    links, plans = plan_run(playlists, parsed.video_ids, options, history, positions)
+    if not plans:  # single videos only: in the order they were given, saved ones are named
+        links = Links(tuple(map(VideoJob, parsed.video_ids)))
+    jobs, left = first_jobs(links, plans, max_batch)
     for plan in plans:
         _print_plan(plan, {job.video_id for job in jobs}, everything=arguments.preview)
+    if links.saved:
+        print(f"{videos(links.saved)} from single links already saved.")
     if parsed.offered:
         print("A link is also part of a playlist. Add --playlist to save the whole playlist.")
     problems = len(parsed.errors) + len(errors)
@@ -181,7 +176,10 @@ def _fetch(
     batch = _run(jobs, options, batch_services, state, pause_first=bool(parsed.playlist_ids))
     _print_summary(batch, problems, options.folder)
     if left:
-        print(f"{_videos(left)} left. Run the same command again to go on.")
+        left += len(batch.not_processed)
+        again = "Run the same command again"
+        halted = bool(batch.not_processed)
+        print(left_over(left, again, max_batch, halted=halted, force=options.force))
     all_saved = all(result.status is not Status.FAILED for result in batch.results)
     complete = all_saved and not batch.not_processed and not problems
     return EXIT_OK if complete else EXIT_SOME_FAILED
@@ -191,7 +189,7 @@ def _print_plan(plan: Plan, chosen: Collection[str], *, everything: bool) -> Non
     """Show a playlist: its name and the videos of this run, or every video."""
     playlist = plan.playlist
     by = f", by {playlist.channel}" if playlist.channel else ""
-    print(f"Playlist: {playlist.title} ({_videos(len(playlist.videos))}{by})")
+    print(f"Playlist: {playlist.title} ({videos(len(playlist.videos))}{by})")
     print(f"Folder: {plan.folder}")
     planned = {job.video_id for job in plan.jobs}
     for video in playlist.videos:
@@ -212,7 +210,7 @@ def _print_plan(plan: Plan, chosen: Collection[str], *, everything: bool) -> Non
             print(f"  {video.position:>4}. {video.title}{length} - {state}")
     notes = []
     if plan.complete:
-        notes.append(f"{_videos(len(plan.complete))} already saved")
+        notes.append(f"{videos(len(plan.complete))} already saved")
     if playlist.duplicates:
         notes.append(f"{playlist.duplicates} listed twice")
     if len(playlist.videos) + playlist.duplicates >= MAX_LISTED:
@@ -221,10 +219,6 @@ def _print_plan(plan: Plan, chosen: Collection[str], *, everything: bool) -> Non
         notes.append(f"{playlist.missing} not shown by YouTube, probably private or deleted")
     if notes:
         print("  (" + "; ".join(notes) + ")")
-
-
-def _videos(count: int) -> str:
-    return f"{count} video" if count == 1 else f"{count} videos"
 
 
 def _read_links(arguments: argparse.Namespace, max_batch: int) -> ParsedLinks:

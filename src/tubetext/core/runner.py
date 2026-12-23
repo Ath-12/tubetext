@@ -34,6 +34,7 @@ from tubetext.core.pipeline import (
 
 _log = logging.getLogger("tubetext.runner")
 LOCK_NAME = "fetching.lock"
+MAX_PLAYLISTS = 20  # per run; every playlist takes at least one request
 
 
 class BusyError(Exception):
@@ -78,12 +79,20 @@ def list_playlists(
     state: Path,
     stop: threading.Event | None = None,
 ) -> tuple[list[Playlist], list[str]]:
-    """List playlists one after the other. Returns them and a message for every failure."""
+    """List playlists one after the other. Returns them and a message for every failure.
+
+    At most MAX_PLAYLISTS are asked for, however many links there are (SECURITY S6).
+    """
     stop = stop or threading.Event()
     playlists: list[Playlist] = []
     errors: list[str] = []
+    if len(playlist_ids) > MAX_PLAYLISTS:
+        errors.append(
+            f"That's {len(playlist_ids)} playlists. Only the first {MAX_PLAYLISTS} are looked "
+            "up in one run."
+        )
     with fetch_lock(state):
-        for number, playlist_id in enumerate(playlist_ids):
+        for number, playlist_id in enumerate(playlist_ids[:MAX_PLAYLISTS]):
             if number:
                 services.wait(stop, pause_seconds(delay_seconds))
             if stop.is_set():
@@ -113,14 +122,14 @@ def run_batch(
     ``pause_first`` waits before the first video, because a playlist was just listed.
     """
     stop = stop or threading.Event()
-    history = History(state)
-
-    def record(event: Event) -> None:
-        if isinstance(event, VideoFinished) and event.result.used_network:
-            history.record(event.result)
-        on_event(event)
-
     with fetch_lock(state):
+        history = History(state)  # read now, so nothing written by another run gets lost
+
+        def record(event: Event) -> None:
+            if isinstance(event, VideoFinished) and event.result.used_network:
+                history.record(event.result)
+            on_event(event)
+
         if pause_first and videos:
             services.wait(stop, pause_seconds(options.delay_seconds))
             if stop.is_set():

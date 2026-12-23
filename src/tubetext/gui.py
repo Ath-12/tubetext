@@ -41,10 +41,11 @@ from tubetext.core.models import (
     VideoStarted,
 )
 from tubetext.core.pipeline import BatchOptions, Services
-from tubetext.core.playlists import Plan, first_jobs, plan_playlist
+from tubetext.core.playlists import Links, Plan, first_jobs, plan_run
 from tubetext.core.runner import BusyError, list_playlists, run_batch
 from tubetext.core.urls import ParsedLinks, parse_links
-from tubetext.picker import PlaylistPicker, videos
+from tubetext.picker import PlaylistPicker
+from tubetext.words import left_over
 
 _log = logging.getLogger("tubetext.gui")
 
@@ -82,6 +83,7 @@ class _Finished:
 class _Listed:
     """Internal event: the playlists have been looked up."""
 
+    links: Links
     plans: tuple[Plan, ...]
     errors: tuple[str, ...]
 
@@ -134,6 +136,7 @@ class App:
         self._last_folder: Path | None = None
         self._listed: _Listed | None = None
         self._left = 0
+        self._halted = False
         self._state_folder = state_folder or services.state_folder(self.demo)
 
         main_window: tk.Tk = root.nametowidget(".")
@@ -441,7 +444,11 @@ class App:
         if parsed.playlist_ids:
             self._look_up_playlists()
         else:
-            self._save(())
+            self._save(self._single_links(), ())
+
+    def _single_links(self) -> Links:
+        """Return the pasted videos in the order they were pasted."""
+        return Links(tuple(map(VideoJob, self._links.video_ids)))
 
     def _show_problem(self, text: str) -> None:
         self.results.insert("", "end", image=self.icons["failed"], values=("", text))
@@ -460,7 +467,7 @@ class App:
     def _look_up_playlists(self) -> None:
         self.progress.configure(value=0)
         self.counter.set("")
-        self._run_in_background(_look_up, self._links.playlist_ids, "Looking up the playlist…")
+        self._run_in_background(_look_up, self._links, "Looking up the playlist…")
 
     def _choose_videos(self, listed: _Listed) -> None:
         """Show the playlists, so the user can untick videos before anything is fetched."""
@@ -468,29 +475,31 @@ class App:
             self._show_problem(error)
         if not listed.plans:
             if self._links.video_ids:
-                self._save(())
+                self._save(self._single_links(), ())
             return
         self.message.set("")
         self.picker = PlaylistPicker(
             self.root,
             listed.plans,
-            self.settings.max_batch - len(self._links.video_ids),
+            self.settings.max_batch,
             self.palette,
-            self._videos_chosen,
+            partial(self._videos_chosen, listed.links),
+            links=listed.links,
+            force=self.force.get(),
         )
         self.picker.show()
 
-    def _videos_chosen(self, plans: tuple[Plan, ...] | None) -> None:
+    def _videos_chosen(self, links: Links, plans: tuple[Plan, ...] | None) -> None:
         self.picker = None
         if plans is None:
             self.message.set("Nothing was saved.")
             return
-        self._save(plans)
+        self._save(links, plans)
 
-    def _save(self, plans: tuple[Plan, ...]) -> None:
+    def _save(self, links: Links, plans: tuple[Plan, ...]) -> None:
         """Start saving the pasted videos and the chosen videos of the playlists."""
-        jobs, left = first_jobs(self._links.video_ids, plans, self.settings.max_batch)
-        self._left = left
+        jobs, left = first_jobs(links, plans, self.settings.max_batch)
+        self._left, self._halted = left, False
         titles = {video.video_id: video.title for plan in plans for video in plan.playlist.videos}
         for job in jobs:
             self._names[job.video_id] = titles.get(job.video_id, job.video_id)
@@ -501,10 +510,13 @@ class App:
                 values=(self._names[job.video_id], "Waiting"),
             )
         options = self._options()
-        self._last_folder = plans[0].folder if len(plans) == 1 else options.folder
+        folders = {job.folder or options.folder for job in jobs}
+        self._last_folder = folders.pop() if len(folders) == 1 else options.folder
         self.progress.configure(maximum=max(1, len(jobs)), value=0)
         self.counter.set(f"0 of {len(jobs)}")
-        self._run_in_background(partial(_work, pause_first=bool(plans)), jobs, "")
+        self._run_in_background(
+            partial(_work, pause_first=bool(self._links.playlist_ids)), jobs, ""
+        )
 
     def _run_in_background(self, work: Callable[..., None], items: object, message: str) -> None:
         """Run ``work`` in the background thread. It gets no reference to the window."""
@@ -574,6 +586,8 @@ class App:
         elif isinstance(event, BatchStopped):
             for video_id in event.not_processed:
                 self._set_row(video_id, "waiting", "Not processed")
+            self._left += len(event.not_processed)
+            self._halted = True
             self.message.set(event.message)
 
     def _set_row(self, video_id: str, kind: str, text: str) -> None:
@@ -609,9 +623,16 @@ class App:
             self.message.set("")
             self._choose_videos(listed)
         elif self._left:
-            self.message.set(
-                f"{videos(self._left)} of the playlist left. Click Get transcripts again to go on."
+            reason = f"{self.message.get()} " if self._halted else ""
+            again = "Click Get transcripts again"
+            left = left_over(
+                self._left,
+                again,
+                self.settings.max_batch,
+                halted=self._halted,
+                force=self.force.get(),
             )
+            self.message.set(reason + left)
 
     # ---- other buttons and closing
 
@@ -662,7 +683,7 @@ def _work(
 
 
 def _look_up(
-    playlist_ids: Sequence[str],
+    links: ParsedLinks,
     options: BatchOptions,
     settings: Settings,
     make_batch_services: ServicesFactory,
@@ -675,21 +696,10 @@ def _look_up(
 
     def look_up(batch_services: Services) -> None:
         playlists, errors = list_playlists(
-            playlist_ids, batch_services, options.delay_seconds, state, stop
+            links.playlist_ids, batch_services, options.delay_seconds, state, stop
         )
-        history = History(state)
-        plans = tuple(
-            plan_playlist(
-                playlist,
-                options.folder,
-                options.file_format,
-                options.save_english,
-                history,
-                force=options.force,
-            )
-            for playlist in playlists
-        )
-        events.put(_Listed(plans, tuple(errors)))
+        single, plans = plan_run(playlists, links.video_ids, options, History(state))
+        events.put(_Listed(single, plans, tuple(errors)))
 
     _guarded(look_up, make_batch_services, settings, events)
 

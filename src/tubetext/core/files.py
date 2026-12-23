@@ -10,6 +10,7 @@ import re
 import secrets
 import unicodedata
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from tubetext.core.languages import short_code
@@ -25,6 +26,9 @@ _RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
 }
 _LANGUAGE = re.compile(r"[A-Za-z0-9-]{1,35}")
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_SAVED_NAME = re.compile(
+    r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \(([0-9]{1,3})\))?\.([a-z]{1,8})"
+)
 _EXTENSIONS = {"md", "txt"}
 
 
@@ -58,24 +62,37 @@ def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
     return find_all_saved(folder, extension).get(video_id, {})
 
 
+@dataclass(frozen=True)
+class SavedName:
+    """What the name of a saved file says."""
+
+    video_id: str
+    language: str
+    copy: int
+    extension: str
+
+
+def parse_name(name: str) -> SavedName | None:
+    """Read the name of a file that TubeText saved, or return None for any other name."""
+    match = _SAVED_NAME.fullmatch(name)
+    if match is None:
+        return None
+    return SavedName(match[1], file_language(match[2]), int(match[3] or 1), match[4])
+
+
 def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
     """Return the saved files of every video in a folder: video ID, then language."""
-    pattern = re.compile(
-        r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \((\d{1,3})\))?"
-        rf"\.{re.escape(extension)}"
-    )
     found: dict[str, dict[str, tuple[int, Path]]] = {}
     try:
         paths = sorted(path for path in folder.iterdir() if path.is_file())
     except OSError:
         return {}
     for path in paths:
-        match = pattern.fullmatch(path.name)
-        if match:
-            files = found.setdefault(match[1], {})
-            language, copy = file_language(match[2]), int(match[3] or 1)
-            if language not in files or copy < files[language][0]:
-                files[language] = (copy, path)
+        name = parse_name(path.name)
+        if name is not None and name.extension == extension:
+            files = found.setdefault(name.video_id, {})
+            if name.language not in files or name.copy < files[name.language][0]:
+                files[name.language] = (name.copy, path)
     return {
         video_id: {language: path for language, (_copy, path) in files.items()}
         for video_id, files in found.items()

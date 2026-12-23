@@ -5,51 +5,99 @@ are not saved yet, so a long playlist goes on where the last run stopped.
 """
 
 import re
-from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from tubetext.core.files import FileSafetyError, find_all_saved, sanitize_title
+from tubetext.core.files import FileSafetyError, find_all_saved, parse_name, sanitize_title
 from tubetext.core.formatters import playlist_of, single_line
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, PlaylistPlace, VideoJob
-from tubetext.core.pipeline import HEADER_CHARACTERS, is_complete
+from tubetext.core.pipeline import HEADER_CHARACTERS, BatchOptions, is_complete
 
 MAX_FOLDER_NAME = 60
-_FILES_TO_CHECK = 50
+_FILES_TO_CHECK = 2000
 _READABLE = {".md", ".txt"}
 
 
 @dataclass(frozen=True)
 class Plan:
-    """What to do for one playlist. ``jobs`` is in the order they should be fetched."""
+    """What to do for one playlist. ``tried`` has the last attempt of videos tried before."""
 
     playlist: Playlist
     folder: Path
     jobs: tuple[VideoJob, ...]
     complete: frozenset[str]
+    tried: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Links:
+    """The single videos the user pasted: those to fetch, and how many are saved already."""
+
+    jobs: tuple[VideoJob, ...] = ()
+    saved: int = 0
+    tried: Mapping[str, str] = field(default_factory=dict)
+
+
+def _any_position(_position: int) -> bool:
+    return True
+
+
+def plan_run(
+    playlists: Iterable[Playlist],
+    video_ids: Sequence[str],
+    options: BatchOptions,
+    history: History,
+    positions: Callable[[int], bool] = _any_position,
+) -> tuple[Links, tuple[Plan, ...]]:
+    """Plan the playlists and the single videos of one run together."""
+    plans: list[Plan] = []
+    for playlist in playlists:
+        taken = [plan.folder for plan in plans]
+        plans.append(plan_playlist(playlist, options, history, positions=positions, taken=taken))
+    if options.force:
+        return Links(tuple(map(VideoJob, video_ids))), tuple(plans)
+    saved = find_all_saved(options.folder, options.file_format)
+    done = _complete(saved, options).union(*(plan.complete for plan in plans))
+    jobs = tuple(VideoJob(video_id) for video_id in video_ids if video_id not in done)
+    tried = _tried([job.video_id for job in jobs], saved, history)
+    return Links(jobs, len(video_ids) - len(jobs), tried), tuple(plans)
+
+
+def _complete(saved: Mapping[str, Mapping[str, Path]], options: BatchOptions) -> set[str]:
+    return {
+        video_id for video_id, files in saved.items() if is_complete(files, options.save_english)
+    }
+
+
+def _tried(video_ids: Iterable[str], saved: Collection[str], history: History) -> dict[str, str]:
+    """Return the time of the last attempt of every video that was tried but isn't complete."""
+    tried = {}
+    for video_id in video_ids:
+        failure = history.failure(video_id)
+        if failure is not None or video_id in saved:
+            tried[video_id] = failure.last if failure else ""
+    return tried
 
 
 def plan_playlist(
     playlist: Playlist,
-    root: Path,
-    extension: str,
-    save_english: bool,
+    options: BatchOptions,
     history: History,
     *,
-    force: bool = False,
-    positions: Callable[[int], bool] = lambda _position: True,
+    positions: Callable[[int], bool] = _any_position,
+    taken: Collection[Path] = (),
 ) -> Plan:
     """Choose what to fetch: first what was never tried, then earlier failures, oldest first.
 
     Failures come last so that videos without captions can't keep a long playlist
-    from going on.
+    from going on. ``taken`` has the folders of other playlists in the same run.
     """
-    folder = playlist_folder(root, playlist)
-    saved = find_all_saved(folder, extension)
-    complete = {
-        video_id for video_id, files in saved.items() if is_complete(files, save_english)
-    } & {video.video_id for video in playlist.videos}
+    force = options.force
+    folder = playlist_folder(options.folder, playlist, taken)
+    saved = find_all_saved(folder, options.file_format)
+    complete = _complete(saved, options) & {video.video_id for video in playlist.videos}
     wanted = [
         video
         for video in playlist.videos
@@ -57,11 +105,10 @@ def plan_playlist(
         and positions(video.position)
         and (force or video.video_id not in complete)
     ]
+    tried = {} if force else _tried([video.video_id for video in wanted], saved, history)
 
     def order(video: ListedVideo) -> tuple[bool, str, int]:
-        failure = history.failure(video.video_id)
-        tried = not force and (failure is not None or video.video_id in saved)
-        return tried, failure.last if failure and tried else "", video.position
+        return video.video_id in tried, tried.get(video.video_id, ""), video.position
 
     jobs = tuple(
         VideoJob(
@@ -71,7 +118,7 @@ def plan_playlist(
         )
         for video in sorted(wanted, key=order)
     )
-    return Plan(playlist, folder, jobs, frozenset(complete))
+    return Plan(playlist, folder, jobs, frozenset(complete), tried)
 
 
 def only(plan: Plan, video_ids: Collection[str]) -> Plan:
@@ -79,18 +126,26 @@ def only(plan: Plan, video_ids: Collection[str]) -> Plan:
     return replace(plan, jobs=tuple(job for job in plan.jobs if job.video_id in video_ids))
 
 
-def first_jobs(
-    video_ids: Iterable[str], plans: Iterable[Plan], limit: int
-) -> tuple[tuple[VideoJob, ...], int]:
-    """Return the jobs for one run, each video once, and how many are left for later."""
-    jobs = {video_id: VideoJob(video_id) for video_id in video_ids}
+def first_jobs(links: Links, plans: Iterable[Plan], limit: int) -> tuple[tuple[VideoJob, ...], int]:
+    """Return the jobs for one run, each video once, and how many are left for later.
+
+    A pasted video that is also in a playlist goes into the folder of the playlist.
+    """
+    tried = dict(links.tried)
+    listed: dict[str, VideoJob] = {}
     for plan in plans:
+        tried.update(plan.tried)
         for job in plan.jobs:
-            jobs.setdefault(job.video_id, job)
-    return tuple(jobs.values())[:limit], max(0, len(jobs) - limit)
+            listed.setdefault(job.video_id, job)
+    pasted = [listed.pop(job.video_id, job) for job in links.jobs]
+    jobs = sorted(
+        [*pasted, *listed.values()],
+        key=lambda job: (job.video_id in tried, tried.get(job.video_id, "")),
+    )
+    return tuple(jobs[:limit]), max(0, len(jobs) - limit)
 
 
-def playlist_folder(root: Path, playlist: Playlist) -> Path:
+def playlist_folder(root: Path, playlist: Playlist, taken: Collection[Path] = ()) -> Path:
     """Return the folder of a playlist inside ``root``.
 
     The folder is found again after the playlist is renamed on YouTube, because the
@@ -99,39 +154,48 @@ def playlist_folder(root: Path, playlist: Playlist) -> Path:
     """
     name = sanitize_title(playlist.title, playlist.playlist_id, MAX_FOLDER_NAME)
     named = root / name
-    if _holds(named, playlist.playlist_id):
+    if named not in taken and _count(named, playlist)[0]:
         return named
     try:
-        others = sorted(path for path in root.iterdir() if path.is_dir())
+        others = sorted(path for path in root.iterdir() if path.is_dir() and path not in taken)
     except OSError:
         others = []
-    for folder in others:
-        if _holds(folder, playlist.playlist_id):
-            return folder
+    # Someone may have copied a file to another folder, so take the one with the most.
+    counts = {folder: _count(folder, playlist)[0] for folder in others}
+    if counts and max(counts.values()):
+        return max(others, key=lambda folder: counts[folder])
     for number in range(1, 100):
         folder = named if number == 1 else root / f"{name} ({number})"
-        if not folder.is_file() and _holds(folder, playlist.playlist_id) is None:
+        if folder not in taken and not folder.is_file() and not _count(folder, playlist)[1]:
             return folder
     raise FileSafetyError("There are too many folders with the name of this playlist already.")
 
 
-def _holds(folder: Path, playlist_id: str) -> bool | None:
-    """Say whether a folder has files of this playlist; None if it has none of any playlist."""
-    others = False
+def _count(folder: Path, playlist: Playlist) -> tuple[int, int]:
+    """Count the files of this playlist and of other playlists in a folder."""
+    mine = others = 0
+    ids = {video.video_id for video in playlist.videos}
     try:
-        paths = sorted(path for path in folder.iterdir() if path.suffix in _READABLE)
+        paths = [path for path in folder.iterdir() if path.suffix in _READABLE]
     except OSError:
-        return None
+        return 0, 0
+
+    def unlikely(path: Path) -> tuple[bool, str]:
+        name = parse_name(path.name)
+        return name is None or name.video_id not in ids, path.name
+
+    paths.sort(key=unlikely)
     for path in paths[:_FILES_TO_CHECK]:
         try:
             with path.open(encoding="utf-8-sig") as stream:
                 found = playlist_of(stream.read(HEADER_CHARACTERS))
         except (OSError, UnicodeError):
             continue
-        if found == playlist_id:
-            return True
-        others = others or found is not None
-    return False if others else None
+        if found == playlist.playlist_id:
+            mine += 1
+        elif found is not None:
+            others += 1
+    return mine, others
 
 
 def parse_positions(text: str) -> Callable[[int], bool]:

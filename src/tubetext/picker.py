@@ -8,21 +8,18 @@ from tubetext import look
 from tubetext.core.errors import ErrorKind
 from tubetext.core.formatters import timestamp
 from tubetext.core.models import ListedVideo
-from tubetext.core.playlists import Plan, first_jobs, only
+from tubetext.core.playlists import Links, Plan, first_jobs, only
 from tubetext.core.ytdlp import MAX_LISTED
+from tubetext.words import videos
 
 TITLE = "Choose videos"
+NO_LINKS = Links()
 _REASONS = {
     ErrorKind.PRIVATE: "Private",
     ErrorKind.UNAVAILABLE: "Removed",
     ErrorKind.LIVE: "Live or upcoming",
     ErrorKind.MEMBERS_ONLY: "Members only",
 }
-
-
-def videos(count: int) -> str:
-    """Return ``1 video`` or ``3 videos``."""
-    return f"{count} video" if count == 1 else f"{count} videos"
 
 
 class PlaylistPicker:
@@ -38,8 +35,16 @@ class PlaylistPicker:
         limit: int,
         palette: look.Palette,
         on_done: Callable[[tuple[Plan, ...] | None], None],
+        *,
+        links: Links = NO_LINKS,
+        force: bool = False,
     ) -> None:
-        """Build the dialog. ``limit`` is how many videos fit into this run."""
+        """Build the dialog. ``limit`` is how many videos fit into this run.
+
+        ``links`` are the single videos that will be saved in the same run.
+        """
+        self._links = links
+        self._force = force
         self._plans = tuple(plans)
         self._limit = limit
         self._on_done = on_done
@@ -203,17 +208,25 @@ class PlaylistPicker:
             if key in self._possible and self._ticked.get(row) is not ticked:
                 self.list.item(row, image=self._icons[ticked])
                 self._ticked[row] = ticked
-        jobs, left = first_jobs((), self._picked(), self._limit)
-        if not self._possible:
-            text = "There is nothing new to save in this playlist."
+        jobs, left = first_jobs(self._links, self._picked(), self._limit)
+        text = "" if self._possible else "There is nothing new to save in this playlist. "
+        if left and self._force:
+            text += (
+                f"{videos(len(jobs))} will be saved again now, {left} not: "
+                f"one run saves at most {self._limit}."
+            )
         elif left:
-            text = (
+            text += (
                 f"{videos(len(jobs))} will be saved now, {left} left. "
                 "Get the same playlist again later to go on."
             )
-        else:
-            text = f"{videos(len(jobs))} will be saved."
-        self.summary.set(text)
+        elif jobs or self._possible:
+            text += f"{videos(len(jobs))} will be saved."
+        if self._links.jobs:
+            text += f" This includes {videos(len(self._links.jobs))} from single links."
+        if self._links.saved:
+            text += f" {videos(self._links.saved)} from single links already saved."
+        self.summary.set(text.strip())
         self.save_button.configure(text=f"Save {videos(len(jobs))}")
         self.save_button.state(["!disabled"] if jobs else ["disabled"])
 
@@ -227,7 +240,7 @@ class PlaylistPicker:
 
     def accept(self) -> None:
         """Close the dialog and save the chosen videos."""
-        if self.chosen:
+        if first_jobs(self._links, self._picked(), self._limit)[0]:
             self._close(self._picked())
 
     def cancel(self) -> None:
