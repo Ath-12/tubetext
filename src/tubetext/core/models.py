@@ -96,6 +96,7 @@ class Playlist:
     channel: str | None = None
     total: int | None = None
     duplicates: int = 0
+    cut_short: bool = False  # YouTube may have more videos than it showed
 
     @property
     def missing(self) -> int:

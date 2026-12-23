@@ -154,8 +154,6 @@ def playlist_folder(root: Path, playlist: Playlist, taken: Collection[Path] = ()
     """
     name = sanitize_title(playlist.title, playlist.playlist_id, MAX_FOLDER_NAME)
     named = root / name
-    if named not in taken and _count(named, playlist)[0]:
-        return named
     try:
         others = sorted(path for path in root.iterdir() if path.is_dir() and path not in taken)
     except OSError:
@@ -163,7 +161,7 @@ def playlist_folder(root: Path, playlist: Playlist, taken: Collection[Path] = ()
     # Someone may have copied a file to another folder, so take the one with the most.
     counts = {folder: _count(folder, playlist)[0] for folder in others}
     if counts and max(counts.values()):
-        return max(others, key=lambda folder: counts[folder])
+        return max(others, key=lambda folder: (counts[folder], folder == named))
     for number in range(1, 100):
         folder = named if number == 1 else root / f"{name} ({number})"
         if folder not in taken and not folder.is_file() and not _count(folder, playlist)[1]:
@@ -172,20 +170,21 @@ def playlist_folder(root: Path, playlist: Playlist, taken: Collection[Path] = ()
 
 
 def _count(folder: Path, playlist: Playlist) -> tuple[int, int]:
-    """Count the files of this playlist and of other playlists in a folder."""
+    """Count the files of this playlist and of other playlists in a folder.
+
+    Only files with a name that TubeText gave them are opened, so a big folder of notes
+    doesn't take long.
+    """
     mine = others = 0
     ids = {video.video_id for video in playlist.videos}
     try:
-        paths = [path for path in folder.iterdir() if path.suffix in _READABLE]
+        names = [(path, parse_name(path.name)) for path in folder.iterdir()]
     except OSError:
         return 0, 0
-
-    def unlikely(path: Path) -> tuple[bool, str]:
-        name = parse_name(path.name)
-        return name is None or name.video_id not in ids, path.name
-
-    paths.sort(key=unlikely)
-    for path in paths[:_FILES_TO_CHECK]:
+    ours = [(name.video_id not in ids, path) for path, name in names if name is not None]
+    for _unlikely, path in sorted(ours)[:_FILES_TO_CHECK]:
+        if path.suffix not in _READABLE:
+            continue
         try:
             with path.open(encoding="utf-8-sig") as stream:
                 found = playlist_of(stream.read(HEADER_CHARACTERS))

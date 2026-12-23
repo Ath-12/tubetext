@@ -149,6 +149,8 @@ class PlaylistPicker:
                 words.append(f"{len(plan.complete)} already saved")
             if len(playlist.videos) + playlist.duplicates >= MAX_LISTED:
                 words.append(f"only the first {MAX_LISTED} are looked at")
+            elif playlist.cut_short:
+                words.append("YouTube may not have shown all videos, try again later")
             elif playlist.missing:
                 words.append(f"{playlist.missing} not shown by YouTube (private or deleted)")
             parts.append(" · ".join(words))
@@ -222,8 +224,9 @@ class PlaylistPicker:
             )
         elif jobs or self._possible:
             text += f"{videos(len(jobs))} will be saved."
-        if self._links.jobs:
-            text += f" This includes {videos(len(self._links.jobs))} from single links."
+        pasted = {job.video_id for job in self._links.jobs}
+        if single := sum(job.video_id in pasted for job in jobs):
+            text += f" This includes {videos(single)} from single links."
         if self._links.saved:
             text += f" {videos(self._links.saved)} from single links already saved."
         self.summary.set(text.strip())

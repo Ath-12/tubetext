@@ -10,7 +10,7 @@ from tubetext.core.errors import ErrorKind, FetchError, classify_text
 from tubetext.core.formatters import single_line
 from tubetext.core.models import ListedVideo, Playlist, VideoMeta
 from tubetext.core.urls import canonical_url, is_video_id
-from tubetext.core.ytdlp import Info, YtDlpClient
+from tubetext.core.ytdlp import CUT_SHORT, Info, YtDlpClient
 
 _log = logging.getLogger("tubetext.metadata")
 OEMBED_URL = "https://www.youtube.com/oembed"
@@ -106,6 +106,7 @@ def read_playlist(playlist_id: str, info: dict[str, Any]) -> Playlist:
         channel=(single_line(channel) if isinstance(channel, str) else "") or None,
         total=total if isinstance(total, int) and total >= 0 else None,
         duplicates=listed - len(videos),
+        cut_short=info.get(CUT_SHORT) is True,
     )
 
 

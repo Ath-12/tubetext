@@ -441,6 +441,8 @@ class App:
             return
         self._links = parsed
         self._remember_choices()
+        # Kept for the whole run: the user may change something while a playlist is looked up.
+        self._options = self._read_options()
         if parsed.playlist_ids:
             self._look_up_playlists()
         else:
@@ -453,7 +455,7 @@ class App:
     def _show_problem(self, text: str) -> None:
         self.results.insert("", "end", image=self.icons["failed"], values=("", text))
 
-    def _options(self) -> BatchOptions:
+    def _read_options(self) -> BatchOptions:
         return BatchOptions(
             folder=services.output_folder(Path(self.folder.get()), self.demo),
             file_format=self.file_format.get(),
@@ -485,7 +487,7 @@ class App:
             self.palette,
             partial(self._videos_chosen, listed.links),
             links=listed.links,
-            force=self.force.get(),
+            force=self._options.force,
         )
         self.picker.show()
 
@@ -509,7 +511,7 @@ class App:
                 image=self.icons["waiting"],
                 values=(self._names[job.video_id], "Waiting"),
             )
-        options = self._options()
+        options = self._options
         folders = {job.folder or options.folder for job in jobs}
         self._last_folder = folders.pop() if len(folders) == 1 else options.folder
         self.progress.configure(maximum=max(1, len(jobs)), value=0)
@@ -527,7 +529,7 @@ class App:
         self.open_button.state(["disabled"])
         self._worker = threading.Thread(
             target=work,
-            args=(items, self._options(), self.settings, self._make_services),
+            args=(items, self._options, self.settings, self._make_services),
             kwargs={
                 "state": self._state_folder,
                 "events": self._events,
@@ -630,7 +632,7 @@ class App:
                 again,
                 self.settings.max_batch,
                 halted=self._halted,
-                force=self.force.get(),
+                force=self._options.force,
             )
             self.message.set(reason + left)
 

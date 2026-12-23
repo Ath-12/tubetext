@@ -215,6 +215,8 @@ def _print_plan(plan: Plan, chosen: Collection[str], *, everything: bool) -> Non
         notes.append(f"{playlist.duplicates} listed twice")
     if len(playlist.videos) + playlist.duplicates >= MAX_LISTED:
         notes.append(f"only the first {MAX_LISTED} videos are looked at")
+    elif playlist.cut_short:
+        notes.append("YouTube may not have shown all videos, try again later")
     elif playlist.missing:
         notes.append(f"{playlist.missing} not shown by YouTube, probably private or deleted")
     if notes:

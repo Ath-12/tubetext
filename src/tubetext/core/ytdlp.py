@@ -23,6 +23,7 @@ MAX_LISTED = 1000  # videos of one playlist; YouTube hands out about 100 per req
 MAX_LIST_REQUESTS = 25  # a stop for the unexpected; 1,000 videos need about 11
 
 Info = dict[str, Any]
+CUT_SHORT = "_tubetext_cut_short"  # our own note in the answer: videos may be missing
 
 
 class YtDlpLog:
@@ -176,16 +177,21 @@ def list_playlist(playlist_id: str) -> Info:
         client.close()
     # A refused later page is only a warning for yt-dlp, but the list is not complete then.
     problems = "\n".join(logger.problems)
-    if (kind := classify_text(problems)) in _INCOMPLETE or "incomplete data" in problems.lower():
+    if (kind := classify_text(problems)) in _INCOMPLETE:
         raise FetchError(kind, "the playlist could not be read to the end")
     if not isinstance(info, dict) or info.get("_type") != "playlist":
         raise FetchError(ErrorKind.NO_PLAYLIST, "yt-dlp found no playlist")
     if info.get("extractor_key") != "YoutubeTab" or info.get("id") != playlist_id:
         raise FetchError(ErrorKind.UNKNOWN, "yt-dlp answered for something else")
     _log.info("%s: listed", playlist_id)
-    return info
+    # yt-dlp may ask for a second page of a playlist that has only a few videos, and an empty
+    # answer is right then. After a (nearly) full page of 100, videos may be missing.
+    empty_page = "incomplete data" in problems.lower()
+    cut_short = empty_page and len(info.get("entries") or ()) >= _NEARLY_FULL_PAGE
+    return {**info, CUT_SHORT: cut_short}
 
 
+_NEARLY_FULL_PAGE = 50
 _INCOMPLETE = {ErrorKind.BLOCKED, ErrorKind.NETWORK}
 
 

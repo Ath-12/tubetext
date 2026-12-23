@@ -19,6 +19,7 @@ from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import gui, look, services
 from tubetext.core.config import Settings, load_settings
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
+from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, Result, Status, Track
 from tubetext.core.pipeline import Services
 from tubetext.core.runner import fetch_lock
@@ -572,6 +573,30 @@ def test_pasted_videos_and_a_playlist(playlist_app: App, tmp_path: Path) -> None
     picker = open_picker(app, f"{LIST_LINK}\n{VIDEO_IDS[0]}")
     assert "1 video from single links already saved." in picker.summary.get()
     assert picker.save_button.cget("text") == "Save 50 videos"
+    picker.cancel()
+
+
+def test_choices_changed_during_the_lookup_count_for_the_next_run(
+    playlist_app: App, tmp_path: Path
+) -> None:
+    app = playlist_app
+    app.settings = replace(app.settings, max_batch=2)
+    picker = open_picker(app)
+    app.folder.set(str(tmp_path / "elsewhere"))
+    app.file_format.set("txt")
+    picker.accept()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert [path.suffix for path in (tmp_path / "out" / "My list").iterdir()] == [".md", ".md"]
+    assert not (tmp_path / "elsewhere").exists()
+
+
+def test_a_link_that_must_wait_is_not_announced(playlist_app: App, own_state: Path) -> None:
+    app = playlist_app
+    failed = Result(VIDEO_IDS[0], Status.FAILED, error=ErrorKind.NO_CAPTIONS)
+    History(app._state_folder).record(failed)
+    picker = open_picker(app, f"{LIST_LINK}\n{VIDEO_IDS[0]}")
+    assert "50 videos will be saved now, 10 left" in picker.summary.get()
+    assert "single links" not in picker.summary.get()
     picker.cancel()
 
 

@@ -222,7 +222,7 @@ def fake_ydl(monkeypatch: pytest.MonkeyPatch) -> type[FakeYdl]:
 
 
 def test_listing_opens_no_video(fake_ydl: type[FakeYdl]) -> None:
-    assert ytdlp.list_playlist(LIST) == GOOD
+    assert ytdlp.list_playlist(LIST) == {**GOOD, ytdlp.CUT_SHORT: False}
     options, asked, closed = FakeYdl.seen
     assert asked == (f"https://www.youtube.com/playlist?list={LIST}", False)
     assert closed == "closed"
@@ -250,7 +250,6 @@ def test_listing_refuses_anything_but_a_playlist_id(fake_ydl: type[FakeYdl], bad
         ("something new", (), ErrorKind.UNKNOWN),
         (GOOD, ("page 3: HTTP Error 429: Too Many Requests",), ErrorKind.BLOCKED),
         (GOOD, ("page 3: timed out",), ErrorKind.NETWORK),
-        (GOOD, ("page 2: Incomplete data received",), ErrorKind.UNKNOWN),
         ({**GOOD, "_type": "url"}, (), ErrorKind.NO_PLAYLIST),
         ({**GOOD, "id": OTHER}, (), ErrorKind.UNKNOWN),
         ({**GOOD, "extractor_key": "Generic"}, (), ErrorKind.UNKNOWN),
@@ -266,6 +265,15 @@ def test_listing_failures(
         ytdlp.list_playlist(LIST)
     assert error.value.kind is kind
     assert FakeYdl.seen[-1] == "closed"
+
+
+@pytest.mark.parametrize(("listed", "cut_short"), [(9, False), (98, True), (200, True)])
+def test_an_empty_page_is_only_suspicious_after_a_full_one(
+    fake_ydl: type[FakeYdl], listed: int, cut_short: bool
+) -> None:
+    fake_ydl.answer = {**GOOD, "entries": [{}] * listed}
+    fake_ydl.warnings = ("page 2: Incomplete data received",)
+    assert ytdlp.list_playlist(LIST) == {**fake_ydl.answer, ytdlp.CUT_SHORT: cut_short}
 
 
 def test_listing_only_talks_to_youtube(fake_ydl: type[FakeYdl]) -> None:
@@ -337,11 +345,8 @@ def test_the_real_ytdlp_reads_a_page_and_notices_a_missing_one(
     monkeypatch.setattr(
         ytdlp, "playlist_options", lambda log: {**real(log), "sleep_interval_requests": 0}
     )
-    if more:
-        with pytest.raises(FetchError, match="could not be read to the end"):
-            ytdlp.list_playlist(LIST)
-    else:
-        assert len(read_playlist(LIST, ytdlp.list_playlist(LIST)).videos) == 100
+    playlist = read_playlist(LIST, ytdlp.list_playlist(LIST))
+    assert (len(playlist.videos), playlist.cut_short) == (100, more)
 
 
 def test_listing_requests_are_limited(fake_ydl: type[FakeYdl]) -> None:
@@ -522,6 +527,19 @@ def test_a_copied_file_does_not_move_the_playlist(tmp_path: Path) -> None:
     best.mkdir()
     (best / saved.name).write_bytes(saved.read_bytes())
     assert playlist_folder(tmp_path, make_playlist(2, "Renamed")) == home
+    # Not even if the other folder has the name of the playlist.
+    assert playlist_folder(tmp_path, make_playlist(2, "Best of")) == home
+
+
+def test_only_our_files_are_opened_to_find_a_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chosen folder may be a big notes folder."""
+    (tmp_path / "Notes").mkdir()
+    for number in range(20):
+        (tmp_path / "Notes" / f"note {number}.md").write_text("my note", "utf-8")
+    monkeypatch.setattr(Path, "open", lambda *_args, **_options: pytest.fail("a note was opened"))
+    assert playlist_folder(tmp_path, make_playlist()) == tmp_path / "My list"
 
 
 class Picky(FakeEngine):

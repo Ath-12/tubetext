@@ -2,8 +2,10 @@
 
 import logging
 import re
+import sys
 import threading
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -369,6 +371,18 @@ def test_saved_links_do_not_stop_the_playlist(
     assert playlist_cli(*pasted, LIST_LINK, count=3)[0] == 0
     assert "50 videos from single links already saved." in capsys.readouterr().out
     assert len(list((tmp_path / "out" / "My list").iterdir())) == 2
+
+
+def test_a_list_that_may_be_cut_off_is_mentioned(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "Playlist", partial(Playlist, cut_short=True))
+    assert playlist_cli(LIST_LINK, "--preview")[0] == 0
+    output = capsys.readouterr().out
+    assert "YouTube may not have shown all videos, try again later" in output
+    assert "probably private" not in output
 
 
 def test_preview_saves_nothing(
