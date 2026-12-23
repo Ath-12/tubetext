@@ -14,11 +14,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tubetext.core.languages import short_code
+from tubetext.core.subtitles import JSON_KIND, SRT_EDGE, has_json_top, json_top, srt_notes
 
 MAX_TITLE = 100
 MAX_PATH = 239
 MAX_COPIES = 999
 UNKNOWN_LANGUAGE = "und"
+MAX_FILE_BYTES = 50_000_000  # a bigger file is no transcript
 
 _ILLEGAL = re.compile(r'[<>:"/\\|?*]')
 _BIDI = re.compile("[‪-‮⁦-⁩‎‏﻿]")
@@ -33,7 +35,7 @@ _SAVED_NAME = re.compile(
 )
 # Other programs save files with these endings under the same names: yt-dlp, for example.
 _MADE_HERE = {
-    "srt": re.compile(r"\nSource: https://www\.youtube\.com/watch\?v=[\w-]{11}\n"),
+    "srt": re.compile(r"\A" + SRT_EDGE),
     "vtt": re.compile(r"\AWEBVTT\b[^\0]*\nFetched: .* by tubetext "),
     "json": re.compile(r'\A\s*\{[^\0]*?"kind"\s*:\s*"tubetext-transcript"'),
 }
@@ -93,17 +95,23 @@ def parse_name(name: str) -> SavedName | None:
 
 
 def read_edge(path: Path) -> str:
-    """Return the part of a saved file that says what it is: the start, or the end of SRT.
+    """Return the part of a saved file that says what it is.
 
-    Raises OSError or UnicodeError if it can't be read.
+    That is the start. For SRT it is the last cue of ours, marked with ``SRT_EDGE`` so that
+    nobody's notes can be taken for it. Raises OSError or UnicodeError if it can't be read.
     """
     if path.suffix.lower() != ".srt":
         with path.open(encoding="utf-8-sig") as stream:
-            return stream.read(EDGE)
+            start = stream.read(EDGE)
+            is_json = path.suffix.lower() == ".json" and JSON_KIND in start
+            if is_json and not has_json_top(start):
+                return json_top(start + stream.read(MAX_FILE_BYTES))
+            return start
     with path.open("rb") as raw:
         raw.seek(max(path.stat().st_size - EDGE, 0))
         text = raw.read().decode("utf-8", "ignore")
-    return text.replace("\r\n", "\n")
+    notes = srt_notes(text)
+    return "\n".join([SRT_EDGE, *notes]) if notes else ""
 
 
 def made_here(path: Path) -> bool:

@@ -23,7 +23,7 @@ from tubetext.core.models import (
     Transcript,
     VideoMeta,
 )
-from tubetext.core.subtitles import json_values, render_json, render_srt, render_vtt, srt_notes
+from tubetext.core.subtitles import SRT_EDGE, json_values, render_json, render_srt, render_vtt
 from tubetext.core.text import clean_text, paragraphs, single_line, strip_controls
 from tubetext.core.urls import canonical_url, moment_url, playlist_url
 
@@ -211,14 +211,13 @@ def _header_lines(content: str) -> tuple[bool, list[str]] | None:
         return False, lines[: lines.index(TEXT_RULE)]
     if lines[0] == "WEBVTT" and "NOTE" in lines:
         return False, content.partition("\nNOTE\n")[2].partition("\n\n")[0].split("\n")
-    notes = srt_notes(content)
-    return (False, notes) if notes else None
+    return (False, lines[1:]) if lines[0] == SRT_EDGE else None
 
 
 def names_companion(content: str) -> bool | None:
     """Tell from what a saved file says about itself whether it belongs to a pair.
 
-    Returns None if that is unclear. ``content`` is the start of the file, or the end of SRT.
+    Returns None if that is unclear. ``content`` is what ``files.read_edge`` returns.
     """
     header = _header_lines(content)
     if header is None:

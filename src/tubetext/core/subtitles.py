@@ -9,7 +9,7 @@ import json
 import math
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,13 +21,16 @@ MAX_CUE = 84  # characters on the screen at once: two lines of 42
 SLOW_SPEECH = 8  # characters per second; used where YouTube gives no length
 SHORTEST = 0.3  # seconds
 LAST_CUE_SECONDS = 2.0
+BLINK = 0.01  # no part of a line is shown for less
 JSON_KIND = "tubetext-transcript"
 JSON_VERSION = 1
+SRT_EDGE = "\0srt"  # no text file begins like this
 
 _TAG_START = re.compile(r"<(?=[/!?a-zA-Z])")
 _TIME = r"(?:(\d{1,4}):)?(\d{1,2}):(\d{2})[,.](\d{3})"
 _TIMES = re.compile(rf"\s*{_TIME}\s*-->\s*{_TIME}(?:\s.*)?")
 _SOURCE = re.compile(r"Source: https://www\.youtube\.com/watch\?v=[\w-]{11}")
+_OWN_CUE = re.compile(rf"{_SOURCE.pattern} Language: ")
 _JSON_LISTS = re.compile(r'"(?:chapters|segments)"\s*:\s*\[')
 _JSON_VALUE = re.compile(r'"([a-z_]+)"\s*:\s*(null|"(?:[^"\\]|\\.)*")')
 _CUE_TAG = re.compile(r"<[^<>]*>")
@@ -47,37 +50,47 @@ def cues(segments: Sequence[Segment]) -> list[Cue]:
 
     Lines that start at nearly the same time, such as two speakers, are shown together.
     """
-    lines: list[Segment] = []
+    groups: list[tuple[float, float, list[str]]] = []  # start, end, texts
     for line in sorted(
         (item for item in segments if item.text and math.isfinite(item.start)),
         key=lambda item: item.start,
     ):
         start = max(line.start, 0.0)
-        length = line.duration or max(len(line.text) / SLOW_SPEECH, 1.0)
-        if lines and start - lines[-1].start < SHORTEST:
-            before = lines[-1]
-            end = max(before.start + (before.duration or 0.0), start + length)
-            text = f"{before.text}\n{line.text}"
-            lines[-1] = Segment(before.start, text, end - before.start)
+        end = start + (line.duration or max(len(line.text) / SLOW_SPEECH, 1.0))
+        if groups and start - groups[-1][0] < SHORTEST:
+            first, before, texts = groups[-1]
+            texts.append(line.text)
+            groups[-1] = (first, max(before, end), texts)
         else:
-            lines.append(Segment(start, line.text, length))
+            groups.append((start, end, [line.text]))
     result: list[Cue] = []
-    for position, line in enumerate(lines):
-        start, length = line.start, max(line.duration or 0.0, SHORTEST)
-        if position + 1 < len(lines):  # YouTube's automatic captions overlap
-            length = min(length, lines[position + 1].start - start)
+    for position, (start, end, texts) in enumerate(groups):
+        if position + 1 < len(groups):  # YouTube's automatic captions overlap
+            end = min(end, groups[position + 1][0])  # noqa: PLW2901
+        length = max(end - start, SHORTEST)
+        # The letters of scripts without spaces are wider.
         parts = [
             part
-            for text in line.text.split("\n")
-            # The letters of scripts without spaces are wider.
+            for text in texts
             for part in split_text(text, MAX_CUE // 2 if is_unspaced(text) else MAX_CUE)
         ]
-        whole = sum(map(len, parts))
-        for part in parts:
-            end = start + length * len(part) / whole
-            result.append(Cue(start, end, part))
-            start = end
+        result += _share_time(start, length, parts)
     return result
+
+
+def _share_time(start: float, length: float, parts: Sequence[str]) -> Iterator[Cue]:
+    """Show the parts one after the other, each for a time that fits its length."""
+    most = max(int(length / BLINK), 1)
+    size = -(-len(parts) // most)  # far too much text for the time: more of it at once
+    parts = ["\n".join(parts[n : n + size]) for n in range(0, len(parts), size)] if size else []
+    whole = sum(map(len, parts))
+    shares = [len(part) / whole for part in parts]
+    if shares and min(shares) * length < BLINK:
+        shares = [1 / len(parts)] * len(parts)
+    passed = 0.0
+    for part, share in zip(parts, shares, strict=True):
+        yield Cue(start + passed * length, start + (passed + share) * length, part)
+        passed += share
 
 
 def split_text(text: str, limit: int) -> list[str]:
@@ -189,9 +202,8 @@ def read_cues(content: str) -> list[Segment]:
         if is_vtt:
             text = html.unescape(_CUE_TAG.sub("", text))
         found.append(Segment(start, " ".join(text.split()), max(end - start, 0.0)))
-    if found and not is_vtt and found[-1].text.startswith("Source: https://www.youtube.com/"):
-        found.pop()
-    return [item for item in found if item.text]
+    # Our own notes at the end, also if somebody added cues after them.
+    return [item for item in found if item.text and (is_vtt or not _OWN_CUE.match(item.text))]
 
 
 def _seconds(parts: Iterable[str | None]) -> float:
@@ -222,7 +234,7 @@ def json_chapters(data: dict[str, Any]) -> list[Chapter]:
 def srt_notes(content: str) -> list[str]:
     """Return the notes in the last cue of an SRT file of ours, or nothing."""
     before, _source, rest = content.replace("\r\n", "\n").rpartition("\nSource: ")
-    notes = f"Source: {rest}".strip().split("\n")
+    notes = f"Source: {rest}".partition("\n\n")[0].strip().split("\n")
     return notes if before and _SOURCE.fullmatch(notes[0]) else []
 
 
@@ -230,6 +242,17 @@ def json_values(content: str) -> dict[str, str]:
     """Return the values at the top of a JSON transcript as JSON, also if the end is missing."""
     top = _JSON_LISTS.split(content, maxsplit=1)[0]
     return {match[1]: match[2] for match in _JSON_VALUE.finditer(top)}
+
+
+def has_json_top(content: str) -> bool:
+    """Tell whether the start of a JSON transcript already says what it is."""
+    return {"kind", "video_id"} <= json_values(content).keys()
+
+
+def json_top(content: str) -> str:
+    """Return a JSON transcript without its lists, for one with its keys in another order."""
+    data = read_json(content) or {}
+    return json.dumps({key: value for key, value in data.items() if not isinstance(value, list)})
 
 
 def json_segments(data: dict[str, Any]) -> list[Segment]:

@@ -154,7 +154,7 @@ def short_lines(segments: Sequence[Segment]) -> Iterator[Segment]:
         longest = _width(segment.text) / SLOW_SPEECH
         if position + 1 < len(segments):
             longest = min(longest, segments[position + 1].start - segment.start)
-        seconds = min(longest, segment.duration or longest)
+        seconds = max(min(longest, segment.duration or longest), 0.0)
         parts = [segment.text]
         if seconds > LONG_SECONDS or _width(segment.text) > TOO_MUCH:
             parts = [part for text in _sentences(segment.text) for part in _portions(text)]

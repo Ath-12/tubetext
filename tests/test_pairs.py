@@ -268,3 +268,13 @@ def test_a_tag_at_the_end_of_a_long_line_is_kept(tmp_path: Path) -> None:
     (result,) = make_pairs([tmp_path])
     assert result.file is not None
     assert result.file.read_text("utf-8").count("[Applause]") == 2
+
+
+def test_copies_in_a_language_with_three_letters(tmp_path: Path) -> None:
+    for number in ("first", "second"):
+        for language in ("fil", "en"):
+            saved(tmp_path, language, number, "md")
+    (result,) = make_pairs([tmp_path])
+    assert result.file is not None
+    assert result.file.name == f"T [{ID}].fil+en.md"
+    assert [again.reason for again in make_pairs([tmp_path])] == [HAS_PAIR]

@@ -80,7 +80,7 @@ def make_pair(
         return Paired(original, reason=HAS_PAIR)
     try:
         first, second = read_saved(original), read_saved(english)
-    except OSError:
+    except Exception:  # the transcripts are saved, so nothing here may stop a run
         _log.warning("a saved file can't be read", exc_info=True)
         return Paired(original, reason=UNREADABLE, failed=True)
     if first is None or second is None:

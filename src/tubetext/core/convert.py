@@ -8,7 +8,7 @@ from itertools import groupby
 from pathlib import Path
 
 from tubetext.core.clean import sections
-from tubetext.core.files import FileSafetyError, parse_name, write_beside
+from tubetext.core.files import MAX_FILE_BYTES, FileSafetyError, parse_name, write_beside
 from tubetext.core.formatters import (
     CLEAN,
     SIDE_BY_SIDE,
@@ -19,7 +19,6 @@ from tubetext.core.formatters import (
 from tubetext.core.models import Chapter, Paragraph, Section, Segment
 from tubetext.core.reader import (
     FRONT_MATTER_END,
-    MAX_FILE_BYTES,
     Body,
     Kept,
     read_body,
@@ -55,16 +54,20 @@ def clean_copies(paths: Iterable[Path], *, another: bool = False) -> Iterator[Co
     """
     for path in paths:
         if not path.is_dir():
-            yield clean_copy(path, another=another)
+            yield _try_copy(path, another=another)
             continue
         for file in list(saved_files(path)):
-            try:
-                result = clean_copy(file, another=another)
-            except Exception:  # one odd file never stops the others
-                _log.exception("a file can't be converted")
-                result = Converted(file, reason=NO_TEXT, failed=True)
+            result = _try_copy(file, another=another)
             if result.reason not in {NOT_OURS, ONLY_TEXT}:
                 yield result
+
+
+def _try_copy(path: Path, *, another: bool) -> Converted:
+    try:
+        return clean_copy(path, another=another)
+    except Exception:  # one odd file never stops the others
+        _log.exception("a file can't be converted")
+        return Converted(path, reason=NO_TEXT, failed=True)
 
 
 def clean_copy(path: Path, *, another: bool = False) -> Converted:

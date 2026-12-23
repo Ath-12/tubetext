@@ -157,14 +157,15 @@ def test_what_later_runs_read_from_a_file(tmp_path: Path, file_format: str) -> N
     assert names_companion(read_edge(path)) is True
 
 
-def test_words_in_captions_are_not_read_as_a_header() -> None:
+@pytest.mark.parametrize("file_format", ["srt", "vtt", "json"])
+def test_words_in_captions_are_not_read_as_a_header(tmp_path: Path, file_format: str) -> None:
     said = (Segment(0, "Companion file: x"), Segment(1, '"playlist_id": "PLx"'))
     base = document()
     doc = replace(base, transcript=replace(base.transcript, segments=said))
-    for file_format in ("srt", "vtt", "json"):
-        content = render(doc, file_format).decode("utf-8")
-        assert names_companion(content) is False
-        assert playlist_of(content) is None
+    path = tmp_path / f"x [{ID}].hi.{file_format}"
+    path.write_bytes(render(doc, file_format))
+    assert names_companion(read_edge(path)) is False
+    assert playlist_of(read_edge(path)) is None
 
 
 def test_files_changed_by_other_programs() -> None:
@@ -274,3 +275,55 @@ def test_codes_for_players_do_not_work() -> None:
     shown = strict_srt(render(doc, "srt"))
     assert "{\\" not in shown[0][2]
     assert "{fine}" in shown[0][2]
+
+
+@pytest.mark.parametrize("name", ["My notes.md", "My notes.txt", "notes.json", "notes.vtt"])
+def test_a_note_that_names_a_video_is_not_a_transcript(tmp_path: Path, name: str) -> None:
+    path = tmp_path / name
+    note = f"Water\n\nSource: {canonical_url(ID)}\nLanguage: Hindi\n"
+    path.write_text(note, "utf-8")
+    assert find_videos(tmp_path) == {}
+    assert read_saved(path) is None
+
+
+def test_long_srt_files_are_known_wherever_their_end_begins(tmp_path: Path) -> None:
+    for extra in range(0, 60, 7):
+        said = tuple(Segment(n, "{{{" * 12 + "x" * extra) for n in range(400))
+        base = document()
+        content = render(replace(base, transcript=replace(base.transcript, segments=said)), "srt")
+        path = tmp_path / f"lesson {extra}.srt"
+        path.write_bytes(content)
+        assert identify(path) is not None
+        assert names_companion(read_edge(path)) is False
+
+
+def test_json_with_sorted_keys(tmp_path: Path) -> None:
+    data = json.loads(render(document(), "json"))
+    path = tmp_path / "lesson.json"
+    path.write_text(json.dumps(data, sort_keys=True), "utf-8")
+    assert find_videos(tmp_path) == {ID: {"hi": path}}
+    saved = read_saved(path)
+    assert saved is not None
+    assert len(saved.segments) == 5
+
+
+def test_a_cue_added_after_ours(tmp_path: Path) -> None:
+    path = tmp_path / "lesson.srt"
+    added = "\n99\n02:00:00,000 --> 02:00:01,000\nadded by me\n"
+    path.write_text(render(document(), "srt").decode("utf-8") + added, "utf-8")
+    saved = read_saved(path)
+    assert saved is not None
+    assert saved.header["language_name"] == "Hindi"
+    assert saved.segments[-1].text == "added by me"
+    assert not any("Source: " in item.text for item in saved.segments)
+
+
+def test_very_many_lines_at_the_same_time() -> None:
+    started = time.monotonic()
+    lines = [Segment(0, f"w{n} " * 9, 0.1) for n in range(40_000)]
+    doc = document()
+    doc = replace(doc, transcript=replace(doc.transcript, segments=(*lines, Segment(0.4, "x"))))
+    shown = read_cues(render(doc, "vtt").decode("utf-8"))
+    assert time.monotonic() - started < 20
+    assert all(item.duration for item in shown)
+    assert " ".join(item.text for item in shown).split()[-2:] == ["w39999", "x"]

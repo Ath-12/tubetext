@@ -373,3 +373,36 @@ def test_long_paragraphs_without_times_are_cut(tmp_path: Path) -> None:
     copy = clean_copy(source).copy
     assert copy is not None
     assert max(map(len, copy.read_text("utf-8").split("\n"))) < 1700
+
+
+def test_a_text_file_without_text(tmp_path: Path) -> None:
+    path = tmp_path / "x.txt"
+    path.write_text(f"Title: x\nVideo: https://youtu.be/{ID}\n{'-' * 40}\n", "utf-8")
+    (result,) = clean_copies([path])
+    assert (result.reason, result.failed) == (NO_TEXT, True)
+
+
+def test_times_never_run_backwards_because_of_a_moved_paragraph(tmp_path: Path) -> None:
+    source = save(tmp_path, paragraph_seconds=100)
+    lines = source.read_text("utf-8").split("\n")
+    last = next(n for n, line in enumerate(lines) if line.startswith("[01:40]"))
+    first = next(n for n, line in enumerate(lines) if line.startswith("[00:00]"))
+    lines[first], lines[last] = lines[last], lines[first]
+    source.write_text("\n".join(lines), "utf-8")
+    copy = clean_copy(source).copy
+    assert copy is not None
+    body = read_body(copy.read_text("utf-8"))
+    assert body is not None
+    starts = [p.start for part in body.sections for p in part.paragraphs]
+    assert [start for start in starts if start >= 100] == sorted(s for s in starts if s >= 100)
+    assert starts[0] == 100
+
+
+def test_a_clean_file_that_lost_its_style_is_still_read(tmp_path: Path) -> None:
+    copy = clean_copy(save(tmp_path)).copy
+    assert copy is not None
+    content = copy.read_text("utf-8").replace('text_style: "clean"\n', "")
+    body = read_body(content)
+    assert body is not None
+    assert body.timestamps
+    assert "youtu.be" not in body.sections[0].paragraphs[0].text

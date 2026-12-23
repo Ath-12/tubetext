@@ -9,7 +9,14 @@ from itertools import takewhile
 from pathlib import Path
 
 from tubetext.core.clean import sections
-from tubetext.core.files import UNKNOWN_LANGUAGE, file_language, made_here, parse_name, read_edge
+from tubetext.core.files import (
+    MAX_FILE_BYTES,
+    UNKNOWN_LANGUAGE,
+    file_language,
+    made_here,
+    parse_name,
+    read_edge,
+)
 from tubetext.core.formatters import (
     CLEAN,
     HEADING,
@@ -21,18 +28,17 @@ from tubetext.core.languages import ENGLISH_NAME
 from tubetext.core.models import Chapter, Paragraph, Section, Segment
 from tubetext.core.subtitles import (
     JSON_KIND,
+    SRT_EDGE,
     json_chapters,
     json_segments,
     json_values,
     read_cues,
     read_json,
-    srt_notes,
 )
 from tubetext.core.urls import LinkError, is_video_id, moment_url, parse_video_id
 
 READABLE = frozenset({".md", ".txt", ".srt", ".vtt", ".json"})
 _BY_RANK = (".md", ".txt", ".json", ".vtt", ".srt")
-MAX_FILE_BYTES = 50_000_000
 DEMO_FOLDER = "_demo"
 _JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
 
@@ -151,8 +157,10 @@ def read_header(content: str) -> Header | None:
         header = _text_header(list(takewhile(str.strip, lines[lines.index("NOTE") + 1 :])))
     elif content.lstrip("\ufeff \t\r\n").startswith("{"):
         header = _json_header(content)
+    elif content.startswith(SRT_EDGE):
+        header = _text_header(content.split("\n"))
     else:
-        header = _text_header(srt_notes(content))
+        return None
     if header is None:
         return None
     if not is_video_id(header.get("video_id") or ""):
@@ -181,6 +189,11 @@ def read_body(content: str) -> Body | None:
     groups = list(_groups(lines, first, end, fences))
     link = None if is_text else _link_start(header.get("video_id") or "", short=has_chapters)
     stamps = [_stamp(group[0], link) for group in groups]
+    if link is not None and not any(stamps):  # the user may have deleted the style
+        other = _link_start(header.get("video_id") or "", short=not has_chapters)
+        others = [_stamp(group[0], other) for group in groups]
+        if 2 * sum(map(bool, others)) > len(others):
+            link, stamps = other, others
     stamped = _has_timestamps(stamps) if is_text else any(stamps)
     blocks: list[Paragraph | Chapter | Kept] = []
     start = 0.0
@@ -195,9 +208,9 @@ def read_body(content: str) -> Body | None:
 def _has_timestamps(stamps: Sequence[re.Match[str] | None]) -> bool:
     """A text file doesn't say whether it has timestamps, and "[12:34]" can be spoken text."""
     times = [_seconds(stamp) for stamp in stamps if stamp]
-    if 2 * len(times) >= max(len(stamps), 1):
+    if stamps and 2 * len(times) >= len(stamps):
         return True
-    return stamps[0] is not None and len(times) > 1 and times == sorted(times)
+    return len(times) > 1 and times == sorted(times) and times[0] < 60
 
 
 def _find(lines: list[str], wanted: Container[str], first: int = 0) -> int | None:
@@ -413,13 +426,17 @@ def identify(path: Path) -> SavedFile | None:
         language = parts.language
     is_copy = "converted_from" in header
     return SavedFile(
-        header["video_id"] or "", file_language(language or UNKNOWN_LANGUAGE), path, is_copy
+        header["video_id"] or "",
+        file_language(language or UNKNOWN_LANGUAGE),
+        path,
+        is_copy,
+        parts.copy if parts else 1,
     )
 
 
 def _is_transcript(header: Header, start: str) -> bool:
     """Tell a renamed transcript from a note about a video with a similar header."""
-    if header.get("kind") == JSON_KIND or srt_notes(start):
+    if header.get("kind") == JSON_KIND or start.startswith(SRT_EDGE):
         return True
     if start.startswith(("Title: ", "WEBVTT")):  # read_header found the end of the header
         return any(
@@ -482,8 +499,9 @@ def read_saved(path: Path) -> SavedText | None:
     except UnicodeError:
         return None
     kind = path.suffix.lower()
-    header = read_header(content)
-    if header is None or not _is_transcript(header, content):
+    edge = read_edge(path) if kind in {".srt", ".json"} else content
+    header = read_header(edge)
+    if header is None or not _is_transcript(header, edge):
         return None
     name = parse_name(path.name)
     if not header.get("title"):  # SRT
