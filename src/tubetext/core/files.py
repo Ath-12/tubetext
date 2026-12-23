@@ -32,13 +32,13 @@ class FileSafetyError(Exception):
     """A file can't be written safely. The message is safe to show to the user."""
 
 
-def sanitize_title(title: str, video_id: str) -> str:
-    """Return a title that is safe in a Windows file name; never empty."""
+def sanitize_title(title: str, video_id: str, limit: int = MAX_TITLE) -> str:
+    """Return a title that is safe in a Windows file or folder name; never empty."""
     text = unicodedata.normalize("NFC", title)
     text = " ".join(_BIDI.sub("", text).split())
     text = "".join(char for char in text if unicodedata.category(char) not in {"Cc", "Cs", "Cn"})
     text = " ".join(_ILLEGAL.sub("", text).split())
-    text = _cut(text.strip(". "), MAX_TITLE) or video_id
+    text = _cut(text.strip(". "), limit) or video_id
     if text.split(".")[0].strip().upper() in _RESERVED:
         text = f"_{text}"
     return text
@@ -55,11 +55,16 @@ def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
     The title is ignored, because it can change. Of several copies, the one
     with the lowest number counts.
     """
+    return find_all_saved(folder, extension).get(video_id, {})
+
+
+def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
+    """Return the saved files of every video in a folder: video ID, then language."""
     pattern = re.compile(
-        rf".+ \[{re.escape(video_id)}\]\.([A-Za-z0-9-]{{1,35}})(?: \((\d{{1,3}})\))?"
+        r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \((\d{1,3})\))?"
         rf"\.{re.escape(extension)}"
     )
-    found: dict[str, tuple[int, Path]] = {}
+    found: dict[str, dict[str, tuple[int, Path]]] = {}
     try:
         paths = sorted(path for path in folder.iterdir() if path.is_file())
     except OSError:
@@ -67,10 +72,14 @@ def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
     for path in paths:
         match = pattern.fullmatch(path.name)
         if match:
-            language, copy = file_language(match[1]), int(match[2] or 1)
-            if language not in found or copy < found[language][0]:
-                found[language] = (copy, path)
-    return {language: path for language, (_copy, path) in found.items()}
+            files = found.setdefault(match[1], {})
+            language, copy = file_language(match[2]), int(match[3] or 1)
+            if language not in files or copy < files[language][0]:
+                files[language] = (copy, path)
+    return {
+        video_id: {language: path for language, (_copy, path) in files.items()}
+        for video_id, files in found.items()
+    }
 
 
 def build_path(

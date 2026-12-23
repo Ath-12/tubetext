@@ -31,6 +31,11 @@ def config_path() -> Path:
     return Path(platformdirs.user_config_dir(APP, appauthor=False)) / "config.json"
 
 
+def state_folder() -> Path:
+    """Return where TubeText remembers things for itself, next to the settings."""
+    return config_path().parent
+
+
 def log_path() -> Path:
     """Return where the log is written."""
     return Path(platformdirs.user_log_dir(APP, appauthor=False)) / "tubetext.log"
@@ -83,17 +88,24 @@ def load_settings(path: Path) -> tuple[Settings, str | None]:
 
 def save_settings(settings: Settings, path: Path) -> None:
     """Write the settings. A problem is logged, never fatal."""
+    write_json(path, asdict(settings))
+
+
+def write_json(path: Path, data: object) -> bool:
+    """Replace one of TubeText's own files in one step. A problem is logged, never fatal."""
     temporary = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(asdict(settings), indent=2, ensure_ascii=False)
+        text = json.dumps(data, indent=2, ensure_ascii=False)
         temporary.write_text(text + "\n", "utf-8")
         temporary.replace(path)
     except OSError:
-        _log.warning("settings can't be saved", exc_info=True)
+        _log.warning("%s can't be saved", path.name, exc_info=True)
+        return False
     finally:
         with contextlib.suppress(OSError):
             temporary.unlink(missing_ok=True)
+    return True
 
 
 def start_logging(path: Path) -> None:

@@ -96,7 +96,7 @@ If that file is missing, build everything with mocks and leave network tests ski
 ---
 
 ## v2 backlog (do NOT build in v0.1.0)
-1. Playlists and channels (yt-dlp `extract_flat`), with a confirm step showing the video count
+1. ~~Playlists~~ (done for 0.2). Channels are still open
 2. No-captions videos → local Whisper (`faster-whisper`, runs offline, free). Optional extra `[whisper]`. Downloads audio only, to temp, deleted after.
 3. Last-resort browser fallback (Playwright reading the transcript panel) — only if real-world failure rate is high
 4. Clipboard watcher: copy a YouTube link anywhere → auto-saved

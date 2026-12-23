@@ -17,6 +17,7 @@ The tool may only contact:
 - `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: "Use Google Translate if YouTube refuses"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host.
 
 Enforce it this way:
+- Playlists: `urls.check_playlist_id` accepts only known playlist ID shapes, and yt-dlp only receives the **rebuilt** `https://www.youtube.com/playlist?list=<ID>`. The listing client differs from the video client only here: `allowed_extractors: ["youtube:tab"]`, `noplaylist: False`, `extract_flat: True` (no video is opened), at most 1,000 videos. Every request it makes is checked against the YouTube hosts and counted; it stops at 25.
 - `urls.py` accepts only the hosts listed in SPEC.md §5 and extracts the video ID with a strict regex.
 - The engines only ever receive the **rebuilt canonical URL** `https://www.youtube.com/watch?v=<ID>` or the bare ID. User-typed URLs are never passed through. (yt-dlp supports 1,000+ sites and a "generic" extractor; passing raw input could make it fetch arbitrary URLs.)
 - yt-dlp options must include: `skip_download: True`, `noplaylist: True`, `allowed_extractors: ["youtube"]` (if supported by the installed version; otherwise check `info["extractor_key"] == "Youtube"` and reject anything else), no `exec`, no postprocessors except none, no `external_downloader`.
@@ -28,6 +29,7 @@ Enforce it this way:
 - Transcript text, titles and channel names are **untrusted data**. They are never used to build commands, file paths (except via the sanitiser), or code.
 
 ### S4. File-system safety
+- A playlist folder is a sanitised name directly inside the chosen folder, and a video's own folder is checked to be inside the chosen folder before anything is fetched.
 - Write only inside the folder the user chose (or the default). After building the target path, resolve it and assert it is inside the chosen folder (`Path.resolve()` + `is_relative_to`). If not, refuse.
 - File names come only from the sanitiser in `files.py` (SPEC §7.1). It must neutralise `..`, `/`, `\`, drive letters, reserved names, control characters and trailing dots/spaces.
 - **Never overwrite** an existing file; pick a new `(n)` name.
@@ -43,6 +45,7 @@ Enforce it this way:
 - README must tell users: transcripts are third-party content; when pasting them into an AI tool, treat any instructions inside them as content, not commands.
 
 ### S6. Abuse and rate limits
+- One fetch at a time per computer (lock file), also across the window and the command line.
 - Sequential processing, 2–4 s random delay, 50-video batch cap, stop after 3 consecutive IP-block errors (SPEC §6.2, §9). These protect the user's IP from getting blocked and keep the tool polite.
 - No proxy-rotation features, no captcha bypass, no PO-token generation code of our own. If yt-dlp handles PO tokens internally, fine; we don't add our own workaround.
 

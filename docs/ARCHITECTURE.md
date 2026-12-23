@@ -9,6 +9,9 @@ cli.py   gui.py                 front-ends: read input, show results
      \   /
    services.py                  real YouTube services, or the offline demo
        |
+core/runner.py                  one fetch at a time on this computer; remembers failures
+core/playlists.py               playlist -> folder and jobs, never-tried videos first
+       |
 core/pipeline.py                process_batch(): one video after another, with pauses
    |-- metadata.py              title, channel, date (yt-dlp, then oEmbed)
    |-- engines.py               caption tracks: EngineA (youtube-transcript-api), EngineB (yt-dlp)
@@ -18,13 +21,13 @@ core/pipeline.py                process_batch(): one video after another, with p
    `-- files.py                 safe names, writes that never overwrite
 ```
 
-Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log).
+Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when).
 
 Rules that keep it simple:
 
 - **`core/` knows no front-end.** It returns results and calls `on_event`; the window and the command line decide how to show them.
 - **One way to save.** Every transcript goes through `files.write_files`, which refuses to leave the chosen folder or to replace a file.
-- **One way to fetch.** `pipeline.process_batch` holds the pauses, the 50-video cap and the stop after 3 blocks. Nothing else may loop over videos.
+- **One way to fetch.** `pipeline.process_batch` holds the pauses, the 50-video cap and the stop after 3 blocks. Nothing else may loop over videos. Front-ends call it through `runner.run_batch`, which holds the lock.
 - **The outside world is passed in** as `Services`, so tests and the demo can replace it.
 - **Files are the truth.** Anything TubeText keeps for itself can be lost without losing a transcript.
 
@@ -36,7 +39,6 @@ Each step builds on the one before it. This section shrinks as the steps land.
 
 | Step | Where it goes |
 |---|---|
-| Playlists | Links in `urls.py`, the listing in `ytdlp.py`, and a new core module that turns a playlist into jobs. |
 | Inbox | Remembered playlists and what happened to each video, in a small file next to the settings. |
 | Clean text | A second way to turn segments into paragraphs, and a reader for files saved earlier. |
 | Side by side, SRT, VTT, JSON | More output formats behind `formatters.render`. |

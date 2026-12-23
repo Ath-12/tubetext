@@ -73,7 +73,7 @@ py -m venv .venv
 | Feature | Details |
 |---|---|
 | Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
-| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--version`. With no arguments it opens the window. |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. |
 | Formats | Markdown or Text, with a front-matter header (title, channel, link, date, length, language, source). |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
 | English version | From human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (on by default, can be turned off). |
@@ -81,6 +81,7 @@ py -m venv .venv
 | Two engines | `youtube-transcript-api` first, `yt-dlp` as fallback. |
 | Re-runs | Skips what is already saved and fetches only what is missing, such as an English version. |
 | Many links | Paste up to 50 links at once, or read them from a file (`#` lines are ignored). |
+| Playlists | Paste a playlist link. See the videos first, leave some out, and get them in a folder named after the playlist. 50 per run; the next run goes on with the rest. |
 | Demo mode | `TUBETEXT_FAKE_ENGINE=1` uses made-up videos, sends nothing, and writes to a `_demo` folder. |
 
 Exit codes: `0` everything saved (or already saved), `1` some videos failed, `2` bad input.
@@ -120,6 +121,17 @@ companion_file: "Rainwater Harvesting at Home [rWh7Kp2LmQa].hi.md"
   <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/screenshot-output.png" alt="A Hindi transcript and its English version side by side, each starting with a front-matter header and timestamped paragraphs (made-up demo data)" width="700">
 </p>
 
+## Playlists
+
+```powershell
+tubetext "https://www.youtube.com/playlist?list=PLAYLIST_ID" --preview
+tubetext "https://www.youtube.com/playlist?list=PLAYLIST_ID"
+```
+
+`--preview` only shows the list. A run saves up to 50 videos that you don't have yet and tells you how many are left; run the same command again to go on. `--items 1-20,25` picks videos by position. If a link names a video *and* a playlist, TubeText takes the one video unless you add `--playlist` (in the window: tick **Get the whole playlist**).
+
+The playlist must be public or unlisted. TubeText looks at its first 1,000 videos.
+
 ## Google Translate
 
 YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint: no account or key, but Google may limit or stop it at any time. Turn it off with **Use Google Translate if YouTube refuses** in the window (remembered), or `--no-google`.
@@ -140,7 +152,8 @@ YouTube publishes no limit and may temporarily block a connection that asks too 
 
 **What doesn't work yet?**
 - Videos without any captions (planned: offline speech-to-text).
-- Playlists and channels: paste the individual video links.
+- Channels. A channel's videos in a playlist work.
+- Watch Later, Liked videos and mixes: put the videos into an unlisted playlist instead.
 - Private, members-only and age-restricted videos.
 - Cloud servers: YouTube blocks most of them. Run it on your own computer.
 - If YouTube's automatic captions detect the wrong language, or a channel labels its captions wrongly, TubeText saves what YouTube provides.

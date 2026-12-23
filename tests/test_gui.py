@@ -18,9 +18,12 @@ import pytest
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import gui, look, services
 from tubetext.core.config import Settings, load_settings
-from tubetext.core.models import Result, Status, Track
+from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.models import ListedVideo, Playlist, Result, Status, Track
 from tubetext.core.pipeline import Services
+from tubetext.core.runner import fetch_lock
 from tubetext.gui import HINT, App, describe
+from tubetext.picker import PlaylistPicker
 
 VIDEO_IDS = [f"video{number:06}" for number in range(3)]
 
@@ -465,3 +468,127 @@ def test_theme_read_that_failed_halfway_is_completed(main_window: tk.Tk) -> None
         [sys.executable, "-c", HALFWAY], capture_output=True, text=True, timeout=60, check=False
     )
     assert "theme completed" in result.stdout, result.stderr
+
+
+# ---- playlists
+
+LIST = "PLaaaaaaaaaaaaaaaa"
+LIST_LINK = f"https://www.youtube.com/playlist?list={LIST}"
+
+
+@pytest.fixture
+def playlist_app(make_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch) -> App:
+    """An app whose playlist has 60 videos; the second one is private."""
+    listed = tuple(
+        ListedVideo(f"video{n:06}", f"Title {n}", n, 60, ErrorKind.PRIVATE if n == 2 else None)
+        for n in range(1, 61)
+    )
+    app = make_app()
+    factory = app._make_services
+    playlist = Playlist(LIST, "My list", listed)
+    app._make_services = lambda settings: replace(
+        factory(settings), playlist=lambda _playlist_id: playlist
+    )
+    monkeypatch.setattr(PlaylistPicker, "show", lambda _self: None)  # no pop-ups in tests
+    return app
+
+
+def open_picker(app: App, text: str = LIST_LINK) -> PlaylistPicker:
+    type_links(app, text)
+    app.start()
+    assert app.message.get() == "Looking up the playlist…"
+    wait_until(app, lambda: app.picker is not None)
+    assert app.picker is not None
+    return app.picker
+
+
+def test_playlist_is_shown_before_anything_is_saved(playlist_app: App, tmp_path: Path) -> None:
+    picker = open_picker(playlist_app)
+    assert not (tmp_path / "out").exists()
+    assert picker.save_button.cget("text") == "Save 50 videos"
+    assert "50 videos will be saved now, 9 left" in picker.summary.get()
+    lines = picker.list.get_children()
+    assert picker.list.item(lines[1], "values")[2] == "Private"
+    picker.toggle(lines[1])  # can't be ticked
+    assert len(picker.chosen) == 59
+    picker.select_none()
+    assert "disabled" in picker.save_button.state()
+    picker.accept()
+    assert playlist_app.picker is picker  # nothing chosen, so nothing happens
+    picker.toggle(lines[0])
+    picker.toggle(lines[2])
+    assert picker.save_button.cget("text") == "Save 2 videos"
+    picker.accept()
+    app = playlist_app
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert [name for name, _text in rows(app)] == ["Title 1", "Title 3"]
+    folder = tmp_path / "out" / "My list"
+    assert len(list(folder.iterdir())) == 2
+    assert app._last_folder == folder
+
+
+def test_long_playlist_goes_on_in_the_window(playlist_app: App, tmp_path: Path) -> None:
+    app = playlist_app
+    open_picker(app).accept()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert app.message.get() == (
+        "9 videos of the playlist left. Click Get transcripts again to go on."
+    )
+    app.start()
+    wait_until(app, lambda: app.picker is not None)
+    assert app.picker is not None
+    assert app.picker.save_button.cget("text") == "Save 9 videos"
+    app.picker.accept()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert len(list((tmp_path / "out" / "My list").iterdir())) == 59
+    assert app.message.get() == ""
+
+
+def test_cancelled_playlist_saves_nothing(playlist_app: App, tmp_path: Path) -> None:
+    open_picker(playlist_app).cancel()
+    assert playlist_app.picker is None
+    assert playlist_app.message.get() == "Nothing was saved."
+    assert not playlist_app.running
+    assert not (tmp_path / "out").exists()
+
+
+def test_whole_playlist_is_offered_for_a_video_link(playlist_app: App) -> None:
+    app = playlist_app
+    type_links(app, f"https://www.youtube.com/watch?v={VIDEO_IDS[0]}&list={LIST}")
+    app.root.update()
+    assert app.offer.winfo_manager() == "grid"
+    app.whole_playlist.set(True)
+    app.start()
+    wait_until(app, lambda: app.picker is not None)
+    assert app.picker is not None
+    app.picker.cancel()
+    app.links.delete("1.0", "end")
+    app.links.insert("1.0", VIDEO_IDS[0])
+    app.root.update()
+    assert app.offer.winfo_manager() == ""
+    assert app.whole_playlist.get() is False
+
+
+def test_busy_message_in_the_window(make_app: Callable[..., App], own_state: Path) -> None:
+    app = make_app()
+    type_links(app, VIDEO_IDS[0])
+    with fetch_lock(own_state):
+        app.start()
+        wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert "already fetching" in app.message.get()
+
+
+def test_playlist_that_cannot_be_listed(playlist_app: App) -> None:
+    app = playlist_app
+    factory = app._make_services
+
+    def hidden(_playlist_id: str) -> Playlist:
+        raise FetchError(ErrorKind.NO_PLAYLIST)
+
+    app._make_services = lambda settings: replace(factory(settings), playlist=hidden)
+    type_links(app, LIST_LINK)
+    app.start()
+    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    assert app.picker is None
+    assert "doesn't show this playlist" in rows(app)[0][1]
+    assert app.message.get() == ""

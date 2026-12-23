@@ -18,6 +18,8 @@ class ErrorKind(Enum):
     EMPTY = "empty"
     TRANSLATOR = "translator"
     UNCLEAR_LANGUAGE = "unclear-language"
+    NO_PLAYLIST = "no-playlist"
+    EMPTY_PLAYLIST = "empty-playlist"
     UNKNOWN = "unknown"
 
 
@@ -51,6 +53,11 @@ _MESSAGES = {
         "This video is dubbed and YouTube didn't say which language is the original. "
         "Try again later."
     ),
+    ErrorKind.NO_PLAYLIST: (
+        "YouTube doesn't show this playlist. It may be private or deleted. "
+        "If it is yours, set it to unlisted or public."
+    ),
+    ErrorKind.EMPTY_PLAYLIST: "This playlist has no videos that can be seen.",
     ErrorKind.UNKNOWN: "Something unexpected went wrong. The log file has the details.",
 }
 

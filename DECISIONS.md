@@ -65,6 +65,12 @@
 | D61 | Every image and link in README.md is an absolute `github.com` / `raw.githubusercontent.com` URL on `main`; no mermaid | PyPI shows the same README but can't resolve relative paths or render mermaid. Cost: new images show only after `dev` is merged into `main`. |
 | D62 | (Reverses D25) README installs with `pipx install tubetext`; from source stays as an alternative | The name is being published. `pipx install` fails until the first upload. |
 | D63 | Exception to SECURITY S7 ("pin to a major version"): `pypa/gh-action-pypi-publish` is pinned to the full commit SHA of v1.14.3 (`7245906…`, checked through the GitHub API on 2026-12-10: the annotated tag points to that commit). Other actions stay on major tags | The publish step runs with `id-token: write`, so it gets the strictest pin. Dependabot still proposes updates for SHA pins. |
+| D64 | (Atharva, 2026-12-23) Work on 0.2 happens on local branches `night/01` to `night/12`, one feature each; SPEC and SECURITY may be extended for playlists, a local index, a local MCP server and offline speech-to-text | One unattended session; every branch is reviewed on its own and merged by Atharva. |
+| D65 | A link with a video and a playlist means the video; "whole playlist" is one click or `--playlist` | YouTube adds `&list=` to many links by itself. Saving 200 videos by accident is worse than one extra click. |
+| D66 | A playlist folder is found again by the `playlist_id` in its files, not by a list kept elsewhere | Playlists get renamed. Files are the truth: it also works on another computer. Doesn't work for a renamed playlist whose folder has no readable TubeText file. |
+| D67 | Never-tried videos first, failed ones last, oldest failure first | With playlist order, 50 videos without captions at the start would use up every run. |
+| D68 | Unavailable videos are not asked for (`no-youtube-unavailable-videos`) | Saves a request per listing. Cost: hidden videos are only counted, not named. |
+| D69 | A lock held by the operating system, not a file with a process number | It can't be left behind by a crash or a forced restart. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

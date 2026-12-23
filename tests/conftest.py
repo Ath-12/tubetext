@@ -3,10 +3,12 @@
 import socket
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import NoReturn
 
 import pytest
 
+from tubetext.core import config
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.models import Segment, Track, VideoMeta
 
@@ -25,6 +27,14 @@ def no_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+
+@pytest.fixture(autouse=True)
+def own_state(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep every test away from the real settings folder. Returns the folder used instead."""
+    folder = tmp_path_factory.mktemp("state")
+    monkeypatch.setattr(config, "config_path", lambda: folder / "config.json")
+    return folder
 
 
 def segments(*texts: str) -> tuple[Segment, ...]:

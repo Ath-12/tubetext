@@ -6,14 +6,16 @@ sends events through a queue that the window reads every 100 ms (SPEC 4.1).
 
 import contextlib
 import ctypes
+import gc
 import logging
 import os
 import queue
 import sys
 import threading
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from tkinter import filedialog, ttk
 
@@ -27,21 +29,28 @@ from tubetext.core.config import (
     start_logging,
 )
 from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.files import FileSafetyError
+from tubetext.core.history import History
 from tubetext.core.models import (
     BatchStopped,
     Event,
     Result,
     Status,
     VideoFinished,
+    VideoJob,
     VideoStarted,
 )
-from tubetext.core.pipeline import BatchOptions, Services, process_batch
-from tubetext.core.urls import parse_links
+from tubetext.core.pipeline import BatchOptions, Services
+from tubetext.core.playlists import Plan, first_jobs, plan_playlist
+from tubetext.core.runner import BusyError, list_playlists, run_batch
+from tubetext.core.urls import ParsedLinks, parse_links
+from tubetext.picker import PlaylistPicker, videos
 
 _log = logging.getLogger("tubetext.gui")
 
 TITLE = "TubeText"
-HINT = "Paste one or more YouTube links, one per line"
+HINT = "Paste links to YouTube videos or playlists, one per line"
+WHOLE_PLAYLIST = "A link is part of a playlist. Get the whole playlist"
 DEMO_BANNER = (
     "DEMO MODE  ·  Made-up videos, nothing is downloaded. "
     f'Files go to a "{services.DEMO_FOLDER}" folder inside the folder below.'
@@ -66,6 +75,18 @@ class _Finished:
     """Internal event: the background thread has ended."""
 
     crashed: bool = False
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class _Listed:
+    """Internal event: the playlists have been looked up."""
+
+    plans: tuple[Plan, ...]
+    errors: tuple[str, ...]
+
+
+_Message = Event | _Listed | _Finished
 
 
 def describe(result: Result) -> str:
@@ -93,6 +114,7 @@ class App:
         *,
         theme: str | None = None,
         demo: bool | None = None,
+        state_folder: Path | None = None,
     ) -> None:
         """Build the window in ``root``. ``notice`` is shown once, e.g. after a reset."""
         self.root = root
@@ -100,13 +122,19 @@ class App:
         self.demo = services.demo_enabled() if demo is None else demo
         self._make_services = make_batch_services
         self._settings_file = settings_file or config_path()
-        self._events: queue.Queue[Event | _Finished] = queue.Queue()
+        self._events: queue.Queue[_Message] = queue.Queue()
         self._stop = threading.Event()
         self._worker: threading.Thread | None = None
         self._closing = False
         self._rows: dict[str, str] = {}
+        self._names: dict[str, str] = {}
+        self._links: ParsedLinks = ParsedLinks((), ())
+        self.picker: PlaylistPicker | None = None
         self._hint_shown = False
         self._last_folder: Path | None = None
+        self._listed: _Listed | None = None
+        self._left = 0
+        self._state_folder = state_folder or services.state_folder(self.demo)
 
         main_window: tk.Tk = root.nametowidget(".")
         self.palette = look.apply_theme(main_window, theme)
@@ -130,6 +158,7 @@ class App:
         self.timestamps = tk.BooleanVar(value=settings.timestamps)
         self.save_english = tk.BooleanVar(value=settings.save_english)
         self.force = tk.BooleanVar(value=False)
+        self.whole_playlist = tk.BooleanVar(value=False)
         self.use_google = tk.BooleanVar(value=settings.use_google_translate)
         self.counter = tk.StringVar(value="")
         self.message = tk.StringVar(value=notice or "")
@@ -247,6 +276,10 @@ class App:
         self.links.configure(yscrollcommand=scroll.set)
         self.links.bind("<FocusIn>", lambda _event: self._hide_hint())
         self.links.bind("<FocusOut>", lambda _event: self._show_hint())
+        self.links.bind("<<Modified>>", lambda _event: self._links_changed())
+        self.offer = ttk.Checkbutton(body, text=WHOLE_PLAYLIST, variable=self.whole_playlist)
+        self.offer.grid(row=1, column=0, sticky="w", pady=(self._px(6), 0))
+        self.offer.grid_remove()
         return row + 2
 
     def _build_folder(self, page: ttk.Frame, row: int) -> int:
@@ -343,6 +376,17 @@ class App:
             self.links.configure(foreground=self.palette.text)
             self._hint_shown = False
 
+    def _links_changed(self) -> None:
+        """Offer the whole playlist if a pasted link names a video and its playlist."""
+        if not self.links.edit_modified():
+            return
+        self.links.edit_modified(False)
+        if parse_links(self.link_text()).offered:
+            self.offer.grid()
+        else:
+            self.whole_playlist.set(False)
+            self.offer.grid_remove()
+
     def link_text(self) -> str:
         """Return what the user typed, without the hint."""
         return "" if self._hint_shown else self.links.get("1.0", "end")
@@ -378,12 +422,12 @@ class App:
         if self.running:
             self.stop()
             return
-        parsed = parse_links(self.link_text())
+        parsed = parse_links(self.link_text(), whole_playlists=self.whole_playlist.get())
         self.results.delete(*self.results.get_children())
-        self._rows = {}
+        self._rows, self._names = {}, {}
         for error in parsed.errors:
-            self.results.insert("", "end", image=self.icons["failed"], values=("", error))
-        if not parsed.video_ids:
+            self._show_problem(error)
+        if not parsed.video_ids and not parsed.playlist_ids:
             self.message.set("Paste at least one YouTube video link." if not parsed.errors else "")
             return
         if len(parsed.video_ids) > self.settings.max_batch:
@@ -392,15 +436,19 @@ class App:
                 "per run, so please split them up."
             )
             return
-        for video_id in parsed.video_ids:
-            self._rows[video_id] = self.results.insert(
-                "", "end", image=self.icons["waiting"], values=(video_id, "Waiting")
-            )
+        self._links = parsed
         self._remember_choices()
-        folder = services.output_folder(Path(self.folder.get()), self.demo)
-        self._last_folder = folder
-        options = BatchOptions(
-            folder=folder,
+        if parsed.playlist_ids:
+            self._look_up_playlists()
+        else:
+            self._save(())
+
+    def _show_problem(self, text: str) -> None:
+        self.results.insert("", "end", image=self.icons["failed"], values=("", text))
+
+    def _options(self) -> BatchOptions:
+        return BatchOptions(
+            folder=services.output_folder(Path(self.folder.get()), self.demo),
             file_format=self.file_format.get(),
             timestamps=self.timestamps.get(),
             save_english=self.save_english.get(),
@@ -408,16 +456,71 @@ class App:
             delay_seconds=self.settings.delay_seconds,
             force=self.force.get(),
         )
-        self._stop.clear()
-        self.progress.configure(maximum=len(parsed.video_ids), value=0)
-        self.counter.set(f"0 of {len(parsed.video_ids)}")
+
+    def _look_up_playlists(self) -> None:
+        self.progress.configure(value=0)
+        self.counter.set("")
+        self._run_in_background(_look_up, self._links.playlist_ids, "Looking up the playlist…")
+
+    def _choose_videos(self, listed: _Listed) -> None:
+        """Show the playlists, so the user can untick videos before anything is fetched."""
+        for error in listed.errors:
+            self._show_problem(error)
+        if not listed.plans:
+            if self._links.video_ids:
+                self._save(())
+            return
         self.message.set("")
+        self.picker = PlaylistPicker(
+            self.root,
+            listed.plans,
+            self.settings.max_batch - len(self._links.video_ids),
+            self.palette,
+            self._videos_chosen,
+        )
+        self.picker.show()
+
+    def _videos_chosen(self, plans: tuple[Plan, ...] | None) -> None:
+        self.picker = None
+        if plans is None:
+            self.message.set("Nothing was saved.")
+            return
+        self._save(plans)
+
+    def _save(self, plans: tuple[Plan, ...]) -> None:
+        """Start saving the pasted videos and the chosen videos of the playlists."""
+        jobs, left = first_jobs(self._links.video_ids, plans, self.settings.max_batch)
+        self._left = left
+        titles = {video.video_id: video.title for plan in plans for video in plan.playlist.videos}
+        for job in jobs:
+            self._names[job.video_id] = titles.get(job.video_id, job.video_id)
+            self._rows[job.video_id] = self.results.insert(
+                "",
+                "end",
+                image=self.icons["waiting"],
+                values=(self._names[job.video_id], "Waiting"),
+            )
+        options = self._options()
+        self._last_folder = plans[0].folder if len(plans) == 1 else options.folder
+        self.progress.configure(maximum=max(1, len(jobs)), value=0)
+        self.counter.set(f"0 of {len(jobs)}")
+        self._run_in_background(partial(_work, pause_first=bool(plans)), jobs, "")
+
+    def _run_in_background(self, work: Callable[..., None], items: object, message: str) -> None:
+        """Run ``work`` in the background thread. It gets no reference to the window."""
+        gc.collect()  # free old window objects here, never in the background thread (D43)
+        self._stop.clear()
+        self.message.set(message)
         self.run_button.configure(text="Stop")
         self.open_button.state(["disabled"])
         self._worker = threading.Thread(
-            target=_work,
-            args=(parsed.video_ids, options, self.settings, self._make_services),
-            kwargs={"events": self._events, "stop": self._stop},
+            target=work,
+            args=(items, self._options(), self.settings, self._make_services),
+            kwargs={
+                "state": self._state_folder,
+                "events": self._events,
+                "stop": self._stop,
+            },
             name="tubetext-batch",
             daemon=True,
         )
@@ -454,7 +557,10 @@ class App:
             if isinstance(event, _Finished):
                 self._finish(event)
                 return
-            self._show(event)
+            if isinstance(event, _Listed):
+                self._listed = event
+            else:
+                self._show(event)
         self.root.after(POLL_MS, self._poll)
 
     def _show(self, event: Event) -> None:
@@ -473,7 +579,7 @@ class App:
     def _set_row(self, video_id: str, kind: str, text: str) -> None:
         row = self._rows.get(video_id)
         if row is not None:
-            self.results.item(row, image=self.icons[kind], values=(video_id, text))
+            self.results.item(row, image=self.icons[kind], values=(self._names[video_id], text))
             self.results.see(row)
 
     def _show_selected(self) -> None:
@@ -488,12 +594,24 @@ class App:
         if self._closing:
             self.root.destroy()
             return
-        if event.crashed:
-            self.message.set(CRASH_MESSAGE)
+        if event.crashed or event.message:
+            self.message.set(event.message or CRASH_MESSAGE)
         self.run_button.configure(text="Get transcripts")
         self.run_button.state(["!disabled"])
         if self._last_folder is not None and self._last_folder.is_dir():
             self.open_button.state(["!disabled"])
+        listed, self._listed = self._listed, None
+        if self._stop.is_set() or event.crashed or event.message:
+            if listed is not None:
+                self.message.set("Stopped.")
+            return
+        if listed is not None:
+            self.message.set("")
+            self._choose_videos(listed)
+        elif self._left:
+            self.message.set(
+                f"{videos(self._left)} of the playlist left. Click Get transcripts again to go on."
+            )
 
     # ---- other buttons and closing
 
@@ -521,30 +639,81 @@ class App:
 
 
 def _work(
-    video_ids: tuple[str, ...],
+    jobs: Sequence[VideoJob],
     options: BatchOptions,
     settings: Settings,
     make_batch_services: ServicesFactory,
     *,
-    events: "queue.Queue[Event | _Finished]",
+    state: Path,
+    events: "queue.Queue[_Message]",
     stop: threading.Event,
+    pause_first: bool = False,
 ) -> None:
-    """Run the batch in the background thread.
+    """Save the videos in the background thread.
 
     It gets no reference to the window: tkinter may only be used from the
     window's own thread.
     """
-    crashed = False
+
+    def save(batch_services: Services) -> None:
+        run_batch(jobs, options, batch_services, events.put, state, stop, pause_first=pause_first)
+
+    _guarded(save, make_batch_services, settings, events)
+
+
+def _look_up(
+    playlist_ids: Sequence[str],
+    options: BatchOptions,
+    settings: Settings,
+    make_batch_services: ServicesFactory,
+    *,
+    state: Path,
+    events: "queue.Queue[_Message]",
+    stop: threading.Event,
+) -> None:
+    """Look up playlists in the background thread and plan what to fetch."""
+
+    def look_up(batch_services: Services) -> None:
+        playlists, errors = list_playlists(
+            playlist_ids, batch_services, options.delay_seconds, state, stop
+        )
+        history = History(state)
+        plans = tuple(
+            plan_playlist(
+                playlist,
+                options.folder,
+                options.file_format,
+                options.save_english,
+                history,
+                force=options.force,
+            )
+            for playlist in playlists
+        )
+        events.put(_Listed(plans, tuple(errors)))
+
+    _guarded(look_up, make_batch_services, settings, events)
+
+
+def _guarded(
+    work: Callable[[Services], None],
+    make_batch_services: ServicesFactory,
+    settings: Settings,
+    events: "queue.Queue[_Message]",
+) -> None:
+    """Run ``work``, and always report the end."""
+    crashed, message = False, ""
     try:
         batch_services = make_batch_services(settings)
         try:
-            process_batch(video_ids, options, batch_services, events.put, stop)
+            work(batch_services)
         finally:
             batch_services.close()
+    except (BusyError, FileSafetyError) as error:
+        message = str(error)
     except Exception:
         _log.exception("the batch crashed")
         crashed = True
-    events.put(_Finished(crashed))
+    events.put(_Finished(crashed, message))
 
 
 def _sharp_on_windows() -> None:

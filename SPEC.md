@@ -1,4 +1,4 @@
-# SPEC.md — TubeText v0.1.0
+# SPEC.md — TubeText v0.2 (in progress)
 
 ## 1. Problem
 Getting a YouTube transcript today means: open the video → open the transcript panel → copy → paste into a file → save in the right folder. If the captions are in Hindi (or any other language), translate it as well. This is repeated for every video.
@@ -9,7 +9,7 @@ Paste one or many YouTube links → pick a folder (or use the default) → pick 
 No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
 
 ## 3. Non-goals for v0.1.0 (go in the v2 backlog, TASKS.md)
-- Playlists and channels
+- Playlists (added in 0.2, §5.1) and channels
 - Transcribing videos with no captions (local Whisper speech-to-text)
 - Driving a real browser (Playwright) as a last-resort fallback
 - PDF output
@@ -53,6 +53,9 @@ Options:
   --no-english           do not create the English version
   --no-google            don't send captions to Google Translate
   --force                save again even if the file already exists
+  --playlist             a link names a video and a playlist: save the whole playlist
+  --preview              only show the videos of a playlist, save nothing
+  --items RANGE          only these videos of a playlist, e.g. 1-20,25
   --version
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
@@ -68,13 +71,27 @@ Accept these link forms and extract the 11-character video ID (`[A-Za-z0-9_-]{11
 - A bare 11-character ID
 - With or without `http(s)://`
 
-Rejected input gets a clear message: "Not a YouTube video link: …". Playlist-only links (`/playlist?list=`) get: "Playlists aren't supported yet — paste the individual video links."
+Rejected input gets a clear message: "Not a YouTube video link: …".
 
 After parsing, **rebuild a canonical URL from the ID** (`https://www.youtube.com/watch?v=ID`) and only ever pass that to the engines (see SECURITY.md S2).
 
 Duplicate IDs in one batch are processed once.
 
-Batch limit: 50 videos per run (setting `max_batch`). More than that → message asking to split.
+Batch limit: 50 videos per run (setting `max_batch`). More than 50 pasted video links → message asking to split. A playlist may be longer (§5.1).
+
+### 5.1 Playlists
+- **Links:** `/playlist?list=ID`, `/watch?list=ID`, `/embed/videoseries?list=ID`, or a bare playlist ID (`PL`, `UU`, `FL`, `EC`, `PU`, `OLAK5uy_`). Only the checked ID is used; the address is rebuilt from it.
+- **A link with a video and a playlist** (`watch?v=…&list=…`) means the one video. The window offers a checkbox "Get the whole playlist", the command line `--playlist`.
+- **Refused with an explanation:** mixes (`RD…`, `UL…`: endless), Watch Later and Liked videos (`WL`, `LL`, `LM`: need a login; suggest an unlisted playlist).
+- **The list is shown first.** The window opens a dialog with a tick box per video. The command line prints the list; `--preview` stops there, `--items` chooses positions.
+- **Folder:** `<chosen folder>\<playlist name>`, name made safe like a title, at most 60 characters. If the playlist is renamed on YouTube, its old folder is found again through the `playlist_id` in the saved files. Another playlist with the same name gets `Name (2)`.
+- **Metadata:** front matter gets `playlist`, `playlist_id` and `playlist_position` (the position at the time of saving) after `duration`; text files get a `Playlist:` line. Files of single videos don't change.
+- **Long playlists:** a run takes at most 50 videos that are not completely saved yet, and says how many are left. Never-tried videos go first, earlier failures last (oldest first), so videos without captions can't keep the rest waiting. TubeText looks at the first 1,000 videos of a playlist.
+- **Videos that can't be saved** (private, deleted, live, upcoming, members-only) are shown with the reason and not requested. Duplicates are saved once. YouTube leaves some hidden videos out of the list; their number is shown.
+- With `--force`, a run always takes the first 50 chosen videos; use `--items` for the others.
+
+### 5.2 One fetch at a time
+All front-ends share one lock file next to the settings. A second fetch on the same computer is refused with "TubeText is already fetching in another window or program." The operating system frees the lock if the program ends in any way. Failed videos are remembered in `history.json` (video ID, kind of error, number of tries, time; no titles, no text). Losing it only loses the order.
 
 ## 6. Fetching
 

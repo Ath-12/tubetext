@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from tubetext.core.errors import ErrorKind
+
 UNKNOWN = "unknown"
 
 
@@ -65,11 +67,49 @@ class VideoMeta:
 
 
 @dataclass(frozen=True)
+class PlaylistPlace:
+    """The playlist a video was saved from, and its position there, starting at 1."""
+
+    playlist_id: str
+    title: str
+    position: int
+
+
+@dataclass(frozen=True)
+class ListedVideo:
+    """One line of a playlist. ``problem`` says why the video can't be saved."""
+
+    video_id: str
+    title: str
+    position: int
+    duration: int | None = None
+    problem: ErrorKind | None = None
+
+
+@dataclass(frozen=True)
+class Playlist:
+    """A playlist and its videos. ``total`` is the length YouTube reports, if any."""
+
+    playlist_id: str
+    title: str
+    videos: tuple[ListedVideo, ...]
+    channel: str | None = None
+    total: int | None = None
+    duplicates: int = 0
+
+    @property
+    def missing(self) -> int:
+        """How many videos YouTube counts but doesn't list, mostly private or deleted ones."""
+        return max(0, (self.total or 0) - len(self.videos) - self.duplicates)
+
+
+@dataclass(frozen=True)
 class VideoJob:
     """One video to save. ``folder``, if given, must be inside the folder of the batch."""
 
     video_id: str
     folder: Path | None = None
+    playlist: PlaylistPlace | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +136,7 @@ class Result:
     used_network: bool = True
     english_refused: bool = False
     google_refused: bool = False
+    error: ErrorKind | None = None
 
 
 @dataclass(frozen=True)

@@ -35,11 +35,13 @@ from tubetext.core.languages import (
     get_english,
     is_english,
 )
-from tubetext.core.metadata import get_metadata
+from tubetext.core.metadata import get_metadata, read_playlist
 from tubetext.core.models import (
     BatchResult,
     BatchStopped,
     Event,
+    Playlist,
+    PlaylistPlace,
     Result,
     Segment,
     SegmentLoader,
@@ -53,7 +55,7 @@ from tubetext.core.models import (
     VideoStarted,
 )
 from tubetext.core.network import YouTubeSession
-from tubetext.core.ytdlp import YtDlpClient
+from tubetext.core.ytdlp import YtDlpClient, list_playlist
 
 _log = logging.getLogger("tubetext.pipeline")
 
@@ -88,6 +90,7 @@ class Services:
     engines: tuple[Engine, ...]
     now: Callable[[], datetime]
     translator: Translator | None = None
+    playlist: Callable[[str], Playlist] = lambda _playlist_id: _no_playlists()
     close: Callable[[], None] = lambda: None
     wait: Callable[[threading.Event, float], object] = threading.Event.wait
 
@@ -113,6 +116,10 @@ class _English:
     google_refused: bool = False
 
 
+def _no_playlists() -> Playlist:
+    raise FetchError(ErrorKind.UNKNOWN, "playlists are not set up")
+
+
 def default_services(settings: Settings) -> Services:
     """Return the services that talk to the real YouTube."""
     session, ytdlp = YouTubeSession(), YtDlpClient()
@@ -133,6 +140,7 @@ def default_services(settings: Settings) -> Services:
         engines=(EngineA(session), EngineB(ytdlp)),
         now=lambda: datetime.now().astimezone(),
         translator=translator,
+        playlist=lambda playlist_id: read_playlist(playlist_id, list_playlist(playlist_id)),
         close=close,
     )
 
@@ -173,7 +181,7 @@ def process_batch(
         reason = BLOCKED_MESSAGE if blocked_in_a_row >= MAX_BLOCKED_IN_A_ROW else None
         if reason is None:
             if result.used_network and not stop.is_set():
-                services.wait(stop, _delay(options.delay_seconds))
+                services.wait(stop, pause_seconds(options.delay_seconds))
             reason = STOPPED_MESSAGE if stop.is_set() else None
         if reason is not None:
             on_event(BatchStopped(reason, left))
@@ -181,7 +189,7 @@ def process_batch(
     return BatchResult(tuple(results))
 
 
-def _delay(limits: tuple[float, float]) -> float:
+def pause_seconds(limits: tuple[float, float]) -> float:
     """Return a random pause, so requests don't look like an attack (SECURITY S6)."""
     return random.uniform(*limits)  # noqa: S311 - not used for security
 
@@ -203,26 +211,29 @@ def process_video(video: str | VideoJob, options: BatchOptions, services: Servic
             return Result(video_id, Status.FAILED, message=str(error), used_network=False)
         options = replace(options, folder=job.folder)
     try:
-        result = _process(video_id, options, services)
+        result = _process(job, options, services)
     except FetchError as error:
         _log.warning("%s: %s", video_id, error, exc_info=True)
         blocked = error.kind is ErrorKind.BLOCKED
-        result = Result(video_id, Status.FAILED, message=error.message, blocked=blocked)
+        result = Result(
+            video_id, Status.FAILED, message=error.message, blocked=blocked, error=error.kind
+        )
     except FileSafetyError as error:
         _log.warning("%s: %s", video_id, error, exc_info=True)
         result = Result(video_id, Status.FAILED, message=str(error))
     except Exception:
         _log.exception("%s: unexpected error", video_id)
         message = FetchError(ErrorKind.UNKNOWN).message
-        result = Result(video_id, Status.FAILED, message=message)
+        result = Result(video_id, Status.FAILED, message=message, error=ErrorKind.UNKNOWN)
     _log.info("%s: %s in %.1f s", video_id, result.status.value, time.monotonic() - started)
     return result
 
 
-def _process(video_id: str, options: BatchOptions, services: Services) -> Result:
+def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result:
+    video_id = job.video_id
     folder, file_format = options.folder, options.file_format
     saved = {} if options.force else find_saved(folder, video_id, file_format)
-    if _nothing_missing(saved, options.save_english):
+    if is_complete(saved, options.save_english):
         files = tuple(saved.values())
         return Result(video_id, Status.SKIPPED, files, used_network=False)
     meta = services.metadata(video_id)
@@ -243,7 +254,7 @@ def _process(video_id: str, options: BatchOptions, services: Services) -> Result
     files = tuple(saved.values())
     if new:
         companion = existing if existing is not None else saved.get(ENGLISH_FILE)
-        files = _save(meta, new, options, services.now(), companion)
+        files = _save(meta, new, options, services.now(), companion, job.playlist)
     status = Status.SAVED if new else Status.SKIPPED
     if english.message:
         status = Status.PARTIAL
@@ -258,7 +269,7 @@ def _process(video_id: str, options: BatchOptions, services: Services) -> Result
     )
 
 
-def _nothing_missing(saved: Mapping[str, Path], save_english: bool) -> bool:
+def is_complete(saved: Mapping[str, Path], save_english: bool) -> bool:
     """Tell, without asking YouTube, whether a video is completely saved."""
     others = [language for language in saved if language != ENGLISH_FILE]
     if others:
@@ -346,6 +357,7 @@ def _save(
     options: BatchOptions,
     now: datetime,
     saved_companion: Path | None,
+    playlist: PlaylistPlace | None = None,
 ) -> tuple[Path, ...]:
     """Write one file per transcript, each naming the other as its companion."""
 
@@ -362,6 +374,7 @@ def _save(
                     fetched_at=now,
                     timestamps=options.timestamps,
                     paragraph_seconds=options.paragraph_seconds,
+                    playlist=playlist,
                 ),
                 options.file_format,
             )

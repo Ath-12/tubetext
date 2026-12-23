@@ -211,6 +211,15 @@ def status_icon(window: tk.Misc, kind: str, color: str, palette: Palette) -> tk.
     return _image(window, size, _status_pixels(kind, color, mark, palette.background, size))
 
 
+def check_icon(window: tk.Misc, ticked: bool, palette: Palette) -> tk.PhotoImage:
+    """Draw a tick box, sized for the screen."""
+    accent = ACCENT if palette.name == "light" else "#60cdff"
+    mark = "#ffffff" if palette.name == "light" else "#1c1c1c"
+    size = round(16 * ui_scale(window))
+    color = accent if ticked else palette.subtle
+    return _image(window, size, _check_pixels(ticked, color, mark, palette.background, size))
+
+
 def app_icons(window: tk.Misc) -> list[tk.PhotoImage]:
     """Draw the app icon (a blue tile with a play sign and text lines) in three sizes."""
     return [_image(window, size, _app_pixels(size)) for size in (64, 32, 16)]
@@ -231,6 +240,22 @@ def _status_pixels(kind: str, color: str, mark: str, background: str, size: int)
         if _on_glyph(x, y, strokes, dots):
             return mark
         return color
+
+    return _pixels(size, paint, background)
+
+
+@functools.cache
+def _check_pixels(ticked: bool, color: str, mark: str, background: str, size: int) -> Pixels:
+    strokes = GLYPHS["saved"][0]
+
+    def paint(x: float, y: float) -> str | None:
+        if not _in_rounded_square(x, y, 0.2):
+            return None
+        if ticked:
+            return mark if _on_glyph(x, y, strokes, ()) else color
+        inner = (x - 0.5) / 0.84 + 0.5, (y - 0.5) / 0.84 + 0.5
+        inside = 0 <= inner[0] <= 1 and 0 <= inner[1] <= 1 and _in_rounded_square(*inner, 0.16)
+        return None if inside else color
 
     return _pixels(size, paint, background)
 

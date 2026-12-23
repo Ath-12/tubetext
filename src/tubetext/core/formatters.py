@@ -15,8 +15,8 @@ from urllib.parse import quote, urlsplit
 
 from tubetext import __version__
 from tubetext.core.languages import short_code
-from tubetext.core.models import UNKNOWN, Segment, Source, Transcript, VideoMeta
-from tubetext.core.urls import canonical_url
+from tubetext.core.models import UNKNOWN, PlaylistPlace, Segment, Source, Transcript, VideoMeta
+from tubetext.core.urls import canonical_url, playlist_url
 
 FORMATS = ("md", "txt")
 TOOL = f"tubetext {__version__}"
@@ -39,6 +39,7 @@ class Document:
     fetched_at: datetime
     timestamps: bool = True
     paragraph_seconds: int = 30
+    playlist: PlaylistPlace | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,7 @@ def render_text(document: Document) -> str:
         f"Title: {_title(meta)}",
         f"Channel: {channel} ({channel_url})" if channel_url else f"Channel: {channel}",
         f"Video: {canonical_url(meta.video_id)}",
+        *_playlist_line(document.playlist),
         f"Uploaded: {meta.upload_date or UNKNOWN}   Length: {_length(meta)}",
         f"Language: {_language_label(transcript)}",
         f"Fetched: {document.fetched_at:%Y-%m-%d %H:%M} by {TOOL}",
@@ -130,6 +132,20 @@ def names_companion(content: str) -> bool | None:
         header = lines[: lines.index(TEXT_RULE)]
         return any(line.startswith(("Companion file: ", "Note: ")) for line in header)
     return None
+
+
+def playlist_of(content: str) -> str | None:
+    """Return the ID of the playlist a saved file came from, or None."""
+    lines = content.split("\n")
+    if lines[0] == "---" and "---" in lines[1:]:
+        header, pattern = lines[1 : lines.index("---", 1)], r'playlist_id: "?([\w-]+)"?\s*'
+    elif lines[0].startswith("Title: ") and TEXT_RULE in lines:
+        header = lines[: lines.index(TEXT_RULE)]
+        pattern = r"Playlist: .*\(https://www\.youtube\.com/playlist\?list=([\w-]+)\), video \d+"
+    else:
+        return None
+    found = (re.fullmatch(pattern, line) for line in header)
+    return next((match[1] for match in found if match), None)
 
 
 def paragraphs(segments: Sequence[Segment], seconds: int) -> list[Paragraph]:
@@ -216,6 +232,7 @@ def _front_matter(document: Document) -> str:
         ("channel_url", safe_channel_url(meta.channel_url)),
         ("upload_date", meta.upload_date or UNKNOWN),
         ("duration", _length(meta)),
+        *_playlist_values(document.playlist),
         ("language", single_line(short_code(transcript.language))),
         ("language_code", single_line(transcript.language)),
         ("language_name", single_line(transcript.language_name)),
@@ -228,6 +245,23 @@ def _front_matter(document: Document) -> str:
     ]
     lines = [f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in values]
     return "\n".join(["---", *lines, "---"])
+
+
+def _playlist_values(place: PlaylistPlace | None) -> list[tuple[str, str | None]]:
+    if place is None:
+        return []
+    return [
+        ("playlist", single_line(place.title) or place.playlist_id),
+        ("playlist_id", place.playlist_id),
+        ("playlist_position", str(place.position)),
+    ]
+
+
+def _playlist_line(place: PlaylistPlace | None) -> list[str]:
+    if place is None:
+        return []
+    title = single_line(place.title) or place.playlist_id
+    return [f"Playlist: {title} ({playlist_url(place.playlist_id)}), video {place.position}"]
 
 
 def _channel_link(meta: VideoMeta) -> str:

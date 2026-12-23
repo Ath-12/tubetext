@@ -3,7 +3,7 @@
 import logging
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -11,9 +11,17 @@ import pytest
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import __version__, cli, gui
 from tubetext.core.config import Settings, save_settings
-from tubetext.core.errors import ErrorKind
-from tubetext.core.models import BatchStopped, Event, Track, VideoFinished
+from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.models import (
+    BatchStopped,
+    Event,
+    ListedVideo,
+    Playlist,
+    Track,
+    VideoFinished,
+)
 from tubetext.core.pipeline import STOPPED_MESSAGE, BatchOptions, Services, process_batch
+from tubetext.core.runner import fetch_lock
 
 VIDEO_IDS = [f"video{number:06}" for number in range(5)]
 
@@ -263,3 +271,159 @@ def test_no_google_switch(run: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
     run(VIDEO_IDS[0], "-o", str(run.out))
     run(VIDEO_IDS[1], "-o", str(run.out), "--no-google")
     assert seen == [True, False]
+
+
+# ---- playlists
+
+LIST = "PLaaaaaaaaaaaaaaaa"
+LIST_LINK = f"https://www.youtube.com/playlist?list={LIST}"
+
+
+def playlist_services(count: int, calls: list[str]) -> Callable[[Settings], Services]:
+    videos = tuple(
+        ListedVideo(f"video{n:06}", f"Title {n}", n, 60, ErrorKind.PRIVATE if n == 2 else None)
+        for n in range(1, count + 1)
+    )
+
+    def listing(playlist_id: str) -> Playlist:
+        calls.append(playlist_id)
+        if playlist_id != LIST:
+            raise FetchError(ErrorKind.NO_PLAYLIST)
+        return Playlist(LIST, "My list", videos, "Someone", count + 1)
+
+    engine = FakeEngine([make_track("en", "English")])
+    return lambda _settings: Services(
+        make_meta, (engine,), lambda: NOW, playlist=listing, wait=lambda *_: None
+    )
+
+
+@pytest.fixture
+def playlist_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Callable[..., tuple[int, list[str]]]]:
+    monkeypatch.setattr(cli, "config_path", lambda: tmp_path / "config.json")
+    monkeypatch.setattr(cli, "log_path", lambda: tmp_path / "log" / "tubetext.log")
+
+    def run(*arguments: str, count: int = 5) -> tuple[int, list[str]]:
+        calls: list[str] = []
+        code = cli.main([*arguments, "-o", str(tmp_path / "out")], playlist_services(count, calls))
+        return code, calls
+
+    yield run
+    logger = logging.getLogger("tubetext")
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    logger.propagate = True
+
+
+def test_playlist_is_saved_into_its_folder(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, _calls = playlist_cli(LIST_LINK)
+    output = capsys.readouterr().out
+    assert code == 0
+    assert "Playlist: My list (5 videos, by Someone)" in output
+    assert output.index("   1. Title 1 (01:00) - will be saved") < output.index("[1/4] SAVED")
+    assert "   2. Title 2 (01:00) - can't be saved: This video is private." in output
+    assert "1 not shown by YouTube" in output
+    files = list((tmp_path / "out" / "My list").iterdir())
+    assert len(files) == 4
+    assert playlist_cli(LIST_LINK)[0] == 0
+    assert "Nothing new to save." in capsys.readouterr().out
+
+
+def test_long_playlist_goes_on_in_the_next_run(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = tmp_path / "out" / "My list"
+    for saved, left in ((50, "61 videos left."), (100, "11 videos left."), (111, "")):
+        assert playlist_cli(LIST_LINK, count=112)[0] == 0
+        assert len(list(folder.iterdir())) == saved
+        output = capsys.readouterr().out
+        assert left in output
+        assert ("left. Run the same command again" in output) is bool(left)
+
+
+def test_preview_saves_nothing(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, calls = playlist_cli(LIST_LINK, "--preview", "--items", "3-", count=60)
+    output = capsys.readouterr().out
+    assert (code, calls) == (0, [LIST])
+    assert "   1. Title 1 (01:00) - not chosen" in output
+    assert "  60. Title 60 (01:00) - left for the next run" in output
+    assert not (tmp_path / "out").exists()
+
+
+def test_items_choose_videos(
+    playlist_cli: Callable[..., tuple[int, list[str]]], tmp_path: Path
+) -> None:
+    assert playlist_cli(LIST_LINK, "--items", "1,4-5")[0] == 0
+    names = [path.name for path in (tmp_path / "out" / "My list").iterdir()]
+    assert [name[-18:-7] for name in names] == ["video000001", "video000004", "video000005"]
+
+
+def test_video_in_a_playlist_saves_one_video_by_default(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    link = f"https://www.youtube.com/watch?v=video000001&list={LIST}"
+    code, calls = playlist_cli(link)
+    assert (code, calls) == (0, [])
+    assert "Add --playlist to save the whole playlist." in capsys.readouterr().out
+    assert len(list((tmp_path / "out").iterdir())) == 1
+    assert playlist_cli(link, "--playlist") == (0, [LIST])
+    assert len(list((tmp_path / "out" / "My list").iterdir())) == 4
+
+
+def test_playlist_that_cannot_be_seen(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    hidden = "https://www.youtube.com/playlist?list=PLhiddenhiddenhidden"
+    assert playlist_cli(hidden)[0] == 1
+    assert "doesn't show this playlist" in capsys.readouterr().err
+    assert playlist_cli(hidden, "video000001")[0] == 1  # the video is saved all the same
+    assert len(list((tmp_path / "out").iterdir())) == 1
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["video000001", "--items", "1"],
+        ["video000001", "--preview"],
+        ["https://www.youtube.com/playlist?list=RDvideo000001"],
+        ["https://www.youtube.com/playlist?list=WL"],
+    ],
+)
+def test_bad_playlist_input(
+    playlist_cli: Callable[..., tuple[int, list[str]]], arguments: list[str], tmp_path: Path
+) -> None:
+    assert playlist_cli(*arguments) == (2, [])
+    assert not (tmp_path / "out").exists()
+
+
+def test_bad_items_are_explained(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([LIST_LINK, "--items", "3-1"])
+    assert exit_info.value.code == 2
+    assert "Can't read this choice of videos: 3-1" in capsys.readouterr().err
+
+
+def test_second_fetch_is_refused(
+    playlist_cli: Callable[..., tuple[int, list[str]]],
+    own_state: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with fetch_lock(own_state):
+        assert playlist_cli("video000001")[0] == 1
+    assert "already fetching" in capsys.readouterr().err

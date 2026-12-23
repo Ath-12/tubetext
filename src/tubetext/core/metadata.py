@@ -1,4 +1,4 @@
-"""Look up video details: yt-dlp first, then oEmbed, then just the video ID."""
+"""Look up video details (yt-dlp, then oEmbed, then just the video ID) and playlists."""
 
 import logging
 from datetime import datetime
@@ -7,14 +7,26 @@ from typing import Any
 import requests
 
 from tubetext.core.errors import ErrorKind, FetchError, classify_text
-from tubetext.core.models import VideoMeta
-from tubetext.core.urls import canonical_url
+from tubetext.core.formatters import single_line
+from tubetext.core.models import ListedVideo, Playlist, VideoMeta
+from tubetext.core.urls import canonical_url, is_video_id
 from tubetext.core.ytdlp import Info, YtDlpClient
 
 _log = logging.getLogger("tubetext.metadata")
 OEMBED_URL = "https://www.youtube.com/oembed"
 _LIVE_STATES = {"is_live", "is_upcoming"}
 ORIGINAL_AUDIO = 10  # yt-dlp's language_preference for audio labelled "original"
+
+_HIDDEN_TITLES = {
+    "[private video]": ErrorKind.PRIVATE,
+    "[deleted video]": ErrorKind.UNAVAILABLE,
+    "[unavailable video]": ErrorKind.UNAVAILABLE,
+}
+_AVAILABILITY = {
+    "private": ErrorKind.PRIVATE,
+    "subscriber_only": ErrorKind.MEMBERS_ONLY,
+    "premium_only": ErrorKind.MEMBERS_ONLY,
+}
 
 
 def get_metadata(video_id: str, ytdlp: YtDlpClient, session: requests.Session) -> VideoMeta:
@@ -70,6 +82,43 @@ def _from_oembed(video_id: str, session: requests.Session) -> VideoMeta:
         raise ValueError("oEmbed gave no title")
     channel, channel_url = _text(data.get("author_name")), _text(data.get("author_url"))
     return VideoMeta(video_id, title, channel, channel_url)
+
+
+def read_playlist(playlist_id: str, info: dict[str, Any]) -> Playlist:
+    """Build the playlist from yt-dlp's answer. Odd entries are left out, never trusted."""
+    entries = info.get("entries")
+    videos: dict[str, ListedVideo] = {}
+    listed = 0
+    for position, entry in enumerate(entries if isinstance(entries, list) else (), start=1):
+        video_id = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(video_id, str) or not is_video_id(video_id):
+            continue
+        listed += 1
+        if video_id not in videos:
+            videos[video_id] = _listed(video_id, position, entry)
+    if not videos:
+        raise FetchError(ErrorKind.EMPTY_PLAYLIST)
+    title, channel, total = info.get("title"), info.get("channel"), info.get("playlist_count")
+    return Playlist(
+        playlist_id=playlist_id,
+        title=(single_line(title) if isinstance(title, str) else "") or playlist_id,
+        videos=tuple(videos.values()),
+        channel=(single_line(channel) if isinstance(channel, str) else "") or None,
+        total=total if isinstance(total, int) and total >= 0 else None,
+        duplicates=listed - len(videos),
+    )
+
+
+def _listed(video_id: str, position: int, entry: dict[str, Any]) -> ListedVideo:
+    title, duration = entry.get("title"), entry.get("duration")
+    title = single_line(title) if isinstance(title, str) else ""
+    problem = _HIDDEN_TITLES.get(title.lower()) or _AVAILABILITY.get(str(entry.get("availability")))
+    if problem is None and entry.get("live_status") in _LIVE_STATES:
+        problem = ErrorKind.LIVE
+    is_number = isinstance(duration, int | float) and 0 < duration < 10**7
+    return ListedVideo(
+        video_id, title or video_id, position, int(duration or 0) if is_number else None, problem
+    )
 
 
 def _original_audio(formats: Any) -> str | None:  # noqa: ANN401 - untrusted input

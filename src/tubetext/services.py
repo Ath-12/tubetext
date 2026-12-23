@@ -5,13 +5,15 @@ instead of YouTube. It is for demos and testing only and is off by default.
 """
 
 import os
+import re
 import time
 from datetime import datetime
 from pathlib import Path
 
+from tubetext.core import config
 from tubetext.core.config import Settings
 from tubetext.core.errors import ErrorKind, FetchError
-from tubetext.core.models import Segment, Track, VideoMeta
+from tubetext.core.models import ListedVideo, Playlist, Segment, Track, VideoMeta
 from tubetext.core.pipeline import Services, default_services
 
 FAKE_ENGINE_VARIABLE = "TUBETEXT_FAKE_ENGINE"
@@ -29,6 +31,11 @@ def output_folder(folder: Path, demo: bool) -> Path:
     return folder / DEMO_FOLDER if demo else folder
 
 
+def state_folder(demo: bool) -> Path:
+    """Return where TubeText remembers things. The demo keeps its own memory."""
+    return config.state_folder() / DEMO_FOLDER if demo else config.state_folder()
+
+
 def make_services(settings: Settings) -> Services:
     """Return the services to use for one batch."""
     if demo_enabled():
@@ -42,6 +49,7 @@ def demo_services(seconds: float = DEMO_SECONDS) -> Services:
         metadata=_demo_meta,
         engines=(_DemoEngine(seconds),),
         now=lambda: datetime.now().astimezone(),
+        playlist=_demo_playlist,
     )
 
 
@@ -85,3 +93,23 @@ def _demo_meta(video_id: str) -> VideoMeta:
         upload_date="2026-01-01",
         duration=72,
     )
+
+
+def _demo_playlist(playlist_id: str) -> Playlist:
+    """Return a made-up playlist. Digits at the end of its ID say how long it is."""
+    digits = re.search(r"(\d{1,3})$", playlist_id)
+    count = min(int(digits[1]), 999) if digits else 9
+    if count == 0:
+        raise FetchError(ErrorKind.EMPTY_PLAYLIST)
+    problems = {3: ErrorKind.PRIVATE, 6: ErrorKind.LIVE}
+    videos = tuple(
+        ListedVideo(
+            f"demovideo{number:02}" if number < 100 else f"demovid{number:04}",
+            f"Demo video {number}: नमूना",
+            number + 1,
+            72,
+            problems.get(number),
+        )
+        for number in range(count)
+    )
+    return Playlist(playlist_id, "Demo playlist: हिंदी & English", videos, "TubeText demo", count)
