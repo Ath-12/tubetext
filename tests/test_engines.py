@@ -194,6 +194,8 @@ def test_only_some_errors_fall_back() -> None:
         ("[WinError 10061] No connection: the machine actively refused it", ErrorKind.NETWORK),
         ("[WinError 10054] An existing connection was forcibly closed", ErrorKind.NETWORK),
         ("This content isn\u2019t available, try again later.", ErrorKind.BLOCKED),
+        ("[WinError 10051] tried to reach an unreachable network", ErrorKind.NETWORK),
+        ("Remote end closed connection without response", ErrorKind.NETWORK),
         ("odd", ErrorKind.UNKNOWN),
     ],
 )

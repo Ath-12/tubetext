@@ -568,11 +568,12 @@ class App:
 
     def check(self) -> None:
         """Open the window that says what is wrong and what to do."""
+        chosen = services.output_folder(Path(self.folder.get()), self.demo)
         if self.checks is not None and self.checks.window.winfo_exists():
             self.checks.show()
             self.checks.window.lift()
+            self.checks.again(self.settings, chosen)
             return
-        chosen = services.output_folder(Path(self.folder.get()), self.demo)
         self.checks = CheckWindow(self.root, self.ui, self.settings, chosen, demo=self.demo)
         self.checks.show()
 

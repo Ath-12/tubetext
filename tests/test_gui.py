@@ -1124,8 +1124,12 @@ def test_check_window(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None
     assert window.message.get() == "One problem found."
     window.copy()
     assert "PROBLEM  YouTube: It says no." in app.root.clipboard_get()
-    app.check()
-    assert app.checks is window  # not a second one
+    app.folder.set(str(Path(app.folder.get()) / "file.txt"))
+    Path(app.folder.get()).write_text("x", "utf-8")
+    text = checked(app)
+    assert app.checks is window  # not a second one, but new results
+    assert "It says no." not in text
+    assert "is not a folder" in text
     window.close()
     assert not window.window.winfo_exists()
 

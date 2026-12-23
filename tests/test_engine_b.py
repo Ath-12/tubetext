@@ -87,6 +87,7 @@ def test_tracks() -> None:
             "rate-limited by YouTube for up to an hour.",
             ErrorKind.BLOCKED,
         ),
+        ("Please sign in. Use --cookies-from-browser", ErrorKind.UNKNOWN),
         ("Your IP is likely being blocked by Youtube", ErrorKind.BLOCKED),
         ("Error. YouTube is requiring a captcha challenge before playback", ErrorKind.BLOCKED),
         ("This video is private", ErrorKind.PRIVATE),

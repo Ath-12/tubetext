@@ -5,6 +5,7 @@ Nothing is sent over the network, except one single request if the user asks for
 
 import importlib.metadata
 import logging
+import os
 import platform
 import re
 import secrets
@@ -222,13 +223,13 @@ def _folder(name: str, folder: Path) -> Check:
         return Check(
             name, State.PROBLEM, f"{plain(place)} is not a folder.", "Choose another folder."
         )
-    # Windows lets nobody but administrators put files directly on C:, but everybody folders.
-    is_new_on_the_drive = place != folder and place == Path(place.anchor)
-    if not is_new_on_the_drive and not _can_write(place):
+    # Windows lets only administrators put files directly on C:, but everybody make folders there.
+    system_drive = Path(f"{os.environ.get('SYSTEMDRIVE', 'C:')}\\")
+    if not (place != folder and place == system_drive) and (problem := _cannot_write(place)):
         return Check(
             name,
             State.PROBLEM,
-            f"No files can be saved in {plain(place)}.",
+            problem,
             "Choose another folder. Windows' ransomware protection can also be the reason: it has "
             "a list of apps that may change protected folders.",
         )
@@ -243,18 +244,18 @@ def _folder(name: str, folder: Path) -> Check:
 
 def _own_folder(state: Path) -> Check:
     name = "TubeText's own folder"
-    if state.is_dir() and not _can_write(state):
+    if state.is_dir() and (problem := _cannot_write(state)):
         return Check(
             name,
             State.PROBLEM,
-            f"Nothing can be saved in {plain(state)}, so settings and the inbox are lost.",
+            f"{problem} So settings and the inbox are lost.",
             "Check the permissions of this folder.",
         )
     return Check(name, State.OK, f"Settings, inbox and search index are in {plain(state)}")
 
 
-def _can_write(folder: Path) -> bool:
-    """Make an empty file with a name of its own, and remove it at once.
+def _cannot_write(folder: Path) -> str:
+    """Make an empty file with a name of its own, and remove it. Returns what went wrong.
 
     Python's ``tempfile`` tries again nearly forever if Windows denies access to a folder.
     """
@@ -263,12 +264,16 @@ def _can_write(folder: Path) -> bool:
         file.open("xb").close()
     except OSError:
         _log.warning("no file can be made", exc_info=True)
-        return False
+        return f"No files can be saved in {plain(folder)}."
     try:
         patiently(file.unlink)  # a virus scanner may look at it for a moment
     except OSError:
         _log.warning("the empty test file can't be removed", exc_info=True)
-    return True
+        return (
+            f"Files can be made in {plain(folder)}, but not renamed or deleted, and saving needs "
+            f"that. An empty file was left there: {file.name}"
+        )
+    return ""
 
 
 def _index(place: Place) -> Check:

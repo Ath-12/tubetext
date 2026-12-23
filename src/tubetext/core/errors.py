@@ -135,6 +135,8 @@ _PHRASES: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
             "actively refused",
             "forcibly closed",
             "unreachable host",
+            "unreachable network",
+            "closed connection without response",
             "connection aborted",
             "connection reset",
             "network is unreachable",

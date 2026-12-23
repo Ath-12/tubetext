@@ -306,7 +306,7 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 ### 10.1 Doctor
 `tubetext doctor` and the **Check** button say what is wrong and what to do next: versions of TubeText, Python and the two YouTube libraries (yt-dlp older than 60 days is worth a note), settings, the user's folder (is there, can be written to, has 100 MB free), TubeText's own folder, the search index, whether a fetch is running, the failures of videos and playlists in the last 7 days by cause, and unexpected errors in the log.
 - **Nothing is sent** by itself. `--online` or **Ask YouTube once** sends exactly one request, for the page of one fixed public video, without following a redirect, and never while something is being fetched.
-- It repairs and changes nothing. It makes one empty file in the folder to see whether that works, and removes it at once.
+- It repairs and changes nothing. It makes one empty file in every folder it tests (yours, another one chosen on the Save page, its own) to see whether saving works, and removes it at once.
 - **The report can be copied and shared:** no names or IDs of videos or playlists, and `~` for the user's own Windows folder. Other folder names are shown as they are.
 - Exit codes: 0 no problem, 1 a problem was found.
 

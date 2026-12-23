@@ -25,7 +25,6 @@ class CheckWindow:
         ``chosen`` is the folder on the Save page.
         """
         self._ui = ui
-        self._settings = settings
         self._demo = demo
         self._checks: list[Check] = []
         self._asked = False
@@ -103,6 +102,16 @@ class CheckWindow:
         self.window.deiconify()
         look.dark_title_bar(self.window, self._ui.palette.name == "dark")
         self.window.focus_set()
+
+    def again(self, settings: Settings, chosen: Path) -> None:
+        """Check everything anew, because something may have changed since."""
+        if self.background.running:
+            return
+        self._checks, self._asked = [], False
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.configure(state="disabled")
+        self._start(_all_checks(settings, chosen, self._demo), "Checking\u2026")
 
     def close(self) -> None:
         """Close the window. Checks that still run are not waited for."""

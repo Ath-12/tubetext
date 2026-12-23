@@ -277,4 +277,6 @@ def _why_no_tracks(problems: str) -> ErrorKind:
     # yt-dlp also asks for a report about small things that don't matter here.
     if kind not in {ErrorKind.UNKNOWN, ErrorKind.OUTDATED}:
         return kind
+    if "sign in" in problems.lower():
+        return ErrorKind.UNKNOWN  # YouTube refused the video, so nobody knows about captions
     return ErrorKind.PO_TOKEN if "po token" in problems.lower() else ErrorKind.NO_CAPTIONS

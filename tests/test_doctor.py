@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from tubetext.core import doctor
+from tubetext.core import config, doctor
 from tubetext.core.doctor import Check, Place, State, ask_youtube, examine, plain, report
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, explain
 from tubetext.core.history import History
@@ -213,8 +213,8 @@ def test_a_new_folder_that_cannot_be_made(place: Place, monkeypatch: pytest.Monk
     assert look(new)["Your folder"].state is State.OK
     monkeypatch.setattr(doctor.shutil, "disk_usage", lambda _path: SimpleNamespace(free=5_000_000))
     assert "only 5 MB" in look(new)["Your folder"].text
-    monkeypatch.setattr(doctor, "_can_write", lambda _folder: False)
-    assert "No files can be saved" in look(new)["Your folder"].text
+    monkeypatch.setattr(doctor, "_cannot_write", lambda _folder: "No files.")
+    assert look(new)["Your folder"].text == "No files."
     assert not (place.folder / "a").exists()
 
 
@@ -238,6 +238,31 @@ def test_a_scanner_that_holds_the_test_file(place: Place, monkeypatch: pytest.Mo
     monkeypatch.setattr(Path, "unlink", held_once)
     assert look(place)["Your folder"].state is State.OK
     assert list(place.folder.iterdir()) == []
+
+
+def test_files_that_cannot_be_removed(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    def denied(_path: Path, missing_ok: bool = False) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(config, "PATIENT_PAUSE", 0)
+    monkeypatch.setattr(Path, "unlink", denied)
+    check = look(place)["Your folder"]
+    (left,) = place.folder.iterdir()
+    assert check.state is State.PROBLEM
+    assert "not renamed or deleted" in check.text
+    assert left.name in check.text
+
+
+@pytest.mark.parametrize("system", [True, False])
+def test_a_new_folder_directly_on_a_drive(
+    place: Place, monkeypatch: pytest.MonkeyPatch, system: bool
+) -> None:
+    root = Path(place.folder.anchor)
+    monkeypatch.setenv("SYSTEMDRIVE", root.drive if system else "Q:")
+    monkeypatch.setattr(doctor, "_cannot_write", lambda folder: "no" if folder == root else "")
+    monkeypatch.setattr(doctor.shutil, "disk_usage", lambda _path: SimpleNamespace(free=10**9))
+    check = look(replace(place, folder=root / "tubetext-is-not-there"))["Your folder"]
+    assert check.state is (State.OK if system else State.PROBLEM)
 
 
 def test_the_check_leaves_no_lock_file(place: Place) -> None:
