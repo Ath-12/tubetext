@@ -106,11 +106,16 @@ class Playlist:
 
 @dataclass(frozen=True)
 class VideoJob:
-    """One video to save. ``folder``, if given, must be inside the folder of the batch."""
+    """One video to save. ``folder``, if given, must be inside the folder of the batch.
+
+    ``saved`` has files of the video that were found elsewhere or under another name,
+    by language. Without it the folder is searched by file name.
+    """
 
     video_id: str
     folder: Path | None = None
     playlist: PlaylistPlace | None = None
+    saved: tuple[tuple[str, Path], ...] = ()
 
 
 @dataclass(frozen=True)

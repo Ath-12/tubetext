@@ -1,5 +1,7 @@
 """Short pieces of text that the window and the command line share."""
 
+from datetime import datetime
+
 
 def videos(count: int) -> str:
     """Return ``1 video`` or ``3 videos``."""
@@ -20,3 +22,13 @@ def left_over(
             "from the first video, so choose the others yourself next time."
         )
     return f"{videos(count)} left. {again} {'later ' if halted else ''}to go on."
+
+
+def when(stamp: str | None) -> str:
+    """Return a stored UTC time in local time, short."""
+    if stamp is None:
+        return "Never"
+    try:
+        return f"{datetime.fromisoformat(stamp).astimezone():%d %b %Y, %H:%M}"
+    except (ValueError, OSError):
+        return "Unknown"

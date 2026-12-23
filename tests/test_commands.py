@@ -1,0 +1,187 @@
+"""Tests for the commands that start with a word: sync and inbox."""
+
+import logging
+import subprocess
+import sys
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import NOW, FakeEngine, make_meta, make_track
+from tubetext import cli
+from tubetext.core.config import Settings, save_settings
+from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.inbox import Inbox
+from tubetext.core.models import ListedVideo, Playlist, Track
+from tubetext.core.pipeline import Services
+from tubetext.core.runner import fetch_lock
+
+LIST = "PLaaaaaaaaaaaaaaaa"
+LINK = f"https://www.youtube.com/playlist?list={LIST}"
+
+
+class Commands(FakeEngine):
+    """Runs commands against a made-up YouTube with one playlist."""
+
+    def __init__(self, folder: Path, state: Path) -> None:
+        super().__init__([make_track("en", "English")])
+        self.folder, self.state = folder, state
+        self.count = 3
+        self.failing: ErrorKind | None = None
+        self.no_list = False
+        self.closed = 0
+        save_settings(Settings(default_folder=str(folder)), state / "config.json")
+
+    def list_tracks(self, video_id: str) -> tuple[Track, ...]:
+        if self.failing:
+            raise FetchError(self.failing)
+        return super().list_tracks(video_id)
+
+    def playlist(self, playlist_id: str) -> Playlist:
+        if self.no_list:
+            raise FetchError(ErrorKind.NO_PLAYLIST)
+        videos = tuple(ListedVideo(f"video{n:06}", f"T{n}", n) for n in range(1, self.count + 1))
+        return Playlist(playlist_id, "My list", videos)
+
+    def close(self) -> None:
+        self.closed += 1
+
+    def services(self, _settings: Settings) -> Services:
+        return Services(
+            make_meta,
+            (self,),
+            lambda: NOW,
+            playlist=self.playlist,
+            close=self.close,
+            wait=lambda *_: None,
+        )
+
+    def __call__(self, *arguments: str) -> int:
+        return cli.main(list(arguments), self.services)
+
+
+@pytest.fixture
+def run(tmp_path: Path, own_state: Path) -> Iterator[Commands]:
+    yield Commands(tmp_path / "out", own_state)
+    logger = logging.getLogger("tubetext")
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    logger.propagate = True
+
+
+def test_sync_from_start_to_finish(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("sync") == 2
+    assert "Your inbox is empty" in capsys.readouterr().err
+    assert run("inbox", "add", LINK) == 0
+    assert capsys.readouterr().out == f"Added: {LIST}\n"
+    assert run("sync") == 0
+    output = capsys.readouterr().out
+    assert output.startswith("3 videos to get.\n[1/3] SAVED: ")
+    assert "Done: 3 saved.\nFolder: " in output
+    assert len(list((run.folder / "My list").iterdir())) == 3
+    assert run("sync") == 0
+    assert capsys.readouterr().out == "Nothing new.\n"
+    assert run.closed == 2
+    assert run("inbox") == 0
+    output = capsys.readouterr().out
+    assert output.startswith(f"My list\n  {LINK}\n  Last sync: 2")
+
+
+def test_failures_are_reported_and_retried_on_request(
+    run: Commands, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run("inbox", "add", LINK)
+    run.failing = ErrorKind.NO_CAPTIONS
+    assert run("sync") == 1
+    assert "[3/3] FAILED: video000003 - This video has no captions" in capsys.readouterr().out
+    run.failing = None
+    assert run("sync") == 0
+    assert "3 videos not complete yet, tried again later." in capsys.readouterr().out
+    assert run("sync", "--retry") == 0
+    assert "Done: 3 saved." in capsys.readouterr().out
+
+
+def test_playlist_that_is_gone(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    run("inbox", "add", LINK)
+    run.no_list = True
+    assert run("sync") == 1
+    captured = capsys.readouterr()
+    assert f"{LIST}: YouTube doesn't show this playlist" in captured.err
+    assert "Nothing new" not in captured.out
+
+
+def test_sync_while_another_one_runs(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    run("inbox", "add", LINK)
+    with fetch_lock(run.state):
+        assert run("sync") == 1
+    assert "already fetching" in capsys.readouterr().err
+    assert run.calls == []
+
+
+def test_inbox_add_and_remove(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("inbox") == 0
+    assert "Your inbox is empty" in capsys.readouterr().out
+    assert run("inbox", "add", "https://youtu.be/video000001", "https://evil.com", LINK) == 2
+    captured = capsys.readouterr()
+    assert captured.out == f"Added: {LIST}\n"
+    assert "Not a playlist: video000001" in captured.err and "evil.com" in captured.err
+    assert run("inbox", "add", LINK) == 2
+    assert "already" in capsys.readouterr().err
+    assert run("inbox", "remove", LINK) == 0
+    assert "Its files were kept." in capsys.readouterr().out
+    assert Inbox(run.state).playlists == ()
+
+
+def test_damaged_inbox_is_mentioned(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    (run.state / "inbox.json").write_text("{", "utf-8")
+    assert run("sync") == 2
+    assert "A copy was kept" in capsys.readouterr().err
+
+
+def test_sync_uses_the_saved_choices(run: Commands) -> None:
+    settings = Settings(default_folder=str(run.folder), format="txt", max_batch=2)
+    save_settings(replace(settings, timestamps=False), run.state / "config.json")
+    run("inbox", "add", LINK)
+    assert run("sync") == 0
+    files = list((run.folder / "My list").iterdir())
+    assert [path.suffix for path in files] == [".txt", ".txt"]
+
+
+def test_help_mentions_the_commands(capsys: pytest.CaptureFixture[str]) -> None:
+    for arguments in (["--help"], ["sync", "--help"], ["inbox", "--help"]):
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main(arguments)
+        assert exit_info.value.code == 0
+    output = capsys.readouterr().out
+    assert "tubetext sync" in output and "--retry" in output
+
+
+def test_window_program_runs_commands_too(run: Commands, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli.gui, "main", lambda: 7)
+    monkeypatch.setattr(sys, "argv", ["tubetext-gui"])
+    assert cli.window_main() == 7
+    monkeypatch.setattr(sys, "argv", ["tubetext-gui", "some file.txt"])
+    assert cli.window_main() == 7  # a file dropped on the shortcut still opens the window
+    monkeypatch.setattr(sys, "argv", ["tubetext-gui", "sync"])
+    assert cli.window_main() == 2
+
+
+def test_sync_without_a_console(tmp_path: Path) -> None:
+    """Windows Task Scheduler runs pythonw, where there is nothing to print to."""
+    script = (
+        "import sys; sys.stdout = sys.stderr = None\n"
+        "from pathlib import Path\n"
+        "from tubetext import cli\n"
+        "from tubetext.core import config\n"
+        f"folder = Path({str(tmp_path)!r})\n"
+        "config.config_path = lambda: folder / 'config.json'\n"
+        "config.log_path = lambda: folder / 'log' / 'tubetext.log'\n"
+        "sys.exit(cli.main(['sync']) + 40)\n"
+    )
+    result = subprocess.run(  # noqa: S603 - our own script
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert (result.returncode, result.stderr) == (42, "")

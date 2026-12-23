@@ -5,6 +5,7 @@ are not saved yet, so a long playlist goes on where the last run stopped.
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -16,7 +17,6 @@ from tubetext.core.models import ListedVideo, Playlist, PlaylistPlace, VideoJob
 from tubetext.core.pipeline import HEADER_CHARACTERS, BatchOptions, is_complete
 
 MAX_FOLDER_NAME = 60
-_FILES_TO_CHECK = 2000
 _READABLE = {".md", ".txt"}
 
 
@@ -52,10 +52,11 @@ def plan_run(
     positions: Callable[[int], bool] = _any_position,
 ) -> tuple[Links, tuple[Plan, ...]]:
     """Plan the playlists and the single videos of one run together."""
-    plans: list[Plan] = []
-    for playlist in playlists:
-        taken = [plan.folder for plan in plans]
-        plans.append(plan_playlist(playlist, options, history, positions=positions, taken=taken))
+    folders = PlaylistFolders(options.folder)
+    plans = [
+        plan_playlist(playlist, folders.folder(playlist), options, history, positions)
+        for playlist in playlists
+    ]
     if options.force:
         return Links(tuple(map(VideoJob, video_ids))), tuple(plans)
     saved = find_all_saved(options.folder, options.file_format)
@@ -83,19 +84,17 @@ def _tried(video_ids: Iterable[str], saved: Collection[str], history: History) -
 
 def plan_playlist(
     playlist: Playlist,
+    folder: Path,
     options: BatchOptions,
     history: History,
-    *,
     positions: Callable[[int], bool] = _any_position,
-    taken: Collection[Path] = (),
 ) -> Plan:
     """Choose what to fetch: first what was never tried, then earlier failures, oldest first.
 
     Failures come last so that videos without captions can't keep a long playlist
-    from going on. ``taken`` has the folders of other playlists in the same run.
+    from going on.
     """
     force = options.force
-    folder = playlist_folder(options.folder, playlist, taken)
     saved = find_all_saved(folder, options.file_format)
     complete = _complete(saved, options) & {video.video_id for video in playlist.videos}
     wanted = [
@@ -145,56 +144,74 @@ def first_jobs(links: Links, plans: Iterable[Plan], limit: int) -> tuple[tuple[V
     return tuple(jobs[:limit]), max(0, len(jobs) - limit)
 
 
-def playlist_folder(root: Path, playlist: Playlist, taken: Collection[Path] = ()) -> Path:
-    """Return the folder of a playlist inside ``root``.
+class PlaylistFolders:
+    """Finds the folder of every playlist inside ``root``. The files are read only once.
 
     The folder is found again after the playlist is renamed on YouTube, because the
     saved files say which playlist they came from. Another playlist with the same
     name gets a numbered folder.
     """
-    name = sanitize_title(playlist.title, playlist.playlist_id, MAX_FOLDER_NAME)
-    named = root / name
-    try:
-        others = sorted(path for path in root.iterdir() if path.is_dir() and path not in taken)
-    except OSError:
-        others = []
-    # Someone may have copied a file to another folder, so take the one with the most.
-    counts = {folder: _count(folder, playlist)[0] for folder in others}
-    if counts and max(counts.values()):
-        return max(others, key=lambda folder: (counts[folder], folder == named))
-    for number in range(1, 100):
-        folder = named if number == 1 else root / f"{name} ({number})"
-        if folder not in taken and not folder.is_file() and not _count(folder, playlist)[1]:
-            return folder
-    raise FileSafetyError("There are too many folders with the name of this playlist already.")
+
+    def __init__(self, root: Path) -> None:
+        """Look at the folders directly inside ``root``."""
+        self._root = root
+        self._taken: list[Path] = []
+        try:
+            folders = sorted(path for path in root.iterdir() if path.is_dir())
+        except OSError:
+            folders = []
+        self._found = {folder: _playlists_in(folder) for folder in folders}
+
+    def folder(self, playlist: Playlist) -> Path:
+        """Return the folder for a playlist, different for every playlist asked about."""
+        folder = self._choose(playlist)
+        self._taken.append(folder)
+        return folder
+
+    def _choose(self, playlist: Playlist) -> Path:
+        name = sanitize_title(playlist.title, playlist.playlist_id, MAX_FOLDER_NAME)
+        named = self._root / name
+        # Someone may have copied a file to another folder, so take the one with the most.
+        counts = {
+            folder: (found[playlist.playlist_id], folder == named)
+            for folder, found in self._found.items()
+            if playlist.playlist_id in found and folder not in self._taken
+        }
+        if counts:
+            return max(counts, key=lambda folder: counts[folder])
+        for number in range(1, 100):
+            folder = named if number == 1 else self._root / f"{name} ({number})"
+            if folder not in self._taken and not folder.is_file() and not self._in_use(folder):
+                return folder
+        raise FileSafetyError("There are too many folders with the name of this playlist already.")
+
+    def _in_use(self, folder: Path) -> bool:
+        """Whether a folder has files of any playlist."""
+        return any(found for path, found in self._found.items() if path == folder)
 
 
-def _count(folder: Path, playlist: Playlist) -> tuple[int, int]:
-    """Count the files of this playlist and of other playlists in a folder.
+def _playlists_in(folder: Path) -> Counter[str]:
+    """Count the files of every playlist in a folder.
 
     Only files with a name that TubeText gave them are opened, so a big folder of notes
     doesn't take long.
     """
-    mine = others = 0
-    ids = {video.video_id for video in playlist.videos}
+    found: Counter[str] = Counter()
     try:
-        names = [(path, parse_name(path.name)) for path in folder.iterdir()]
+        paths = [path for path in folder.iterdir() if path.suffix in _READABLE]
     except OSError:
-        return 0, 0
-    ours = [(name.video_id not in ids, path) for path, name in names if name is not None]
-    for _unlikely, path in sorted(ours)[:_FILES_TO_CHECK]:
-        if path.suffix not in _READABLE:
+        return found
+    for path in paths:
+        if parse_name(path.name) is None:
             continue
         try:
             with path.open(encoding="utf-8-sig") as stream:
-                found = playlist_of(stream.read(HEADER_CHARACTERS))
+                playlist_id = playlist_of(stream.read(HEADER_CHARACTERS))
         except (OSError, UnicodeError):
             continue
-        if found == playlist.playlist_id:
-            mine += 1
-        elif found is not None:
-            others += 1
-    return mine, others
+        if playlist_id is not None:
+            found[playlist_id] += 1
+    return found
 
 
 def parse_positions(text: str) -> Callable[[int], bool]:

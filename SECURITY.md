@@ -46,6 +46,7 @@ Enforce it this way:
 
 ### S6. Abuse and rate limits
 - One fetch at a time per computer (lock file), also across the window and the command line.
+- The inbox holds at most 20 playlists. Videos that fail are tried again after growing pauses and then given up, so a scheduled sync can't hammer YouTube with videos that will never work.
 - Sequential processing, 2–4 s random delay, 50-video batch cap, stop after 3 consecutive IP-block errors (SPEC §6.2, §9). These protect the user's IP from getting blocked and keep the tool polite.
 - No proxy-rotation features, no captcha bypass, no PO-token generation code of our own. If yt-dlp handles PO tokens internally, fine; we don't add our own workaround.
 

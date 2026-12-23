@@ -232,7 +232,9 @@ def process_video(video: str | VideoJob, options: BatchOptions, services: Servic
 def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result:
     video_id = job.video_id
     folder, file_format = options.folder, options.file_format
-    saved = {} if options.force else find_saved(folder, video_id, file_format)
+    saved = dict(job.saved) or find_saved(folder, video_id, file_format)
+    if options.force:
+        saved = {}
     if is_complete(saved, options.save_english):
         files = tuple(saved.values())
         return Result(video_id, Status.SKIPPED, files, used_network=False)

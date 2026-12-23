@@ -51,7 +51,7 @@ dev = [
 tubetext = "tubetext.cli:main"
 
 [project.gui-scripts]
-tubetext-gui = "tubetext.gui:main"
+tubetext-gui = "tubetext.cli:window_main"
 
 [project.urls]
 Homepage = "https://github.com/Ath-12/tubetext"
@@ -80,6 +80,8 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN", "D1", "S", "T20"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D1", "ANN401"]
 "src/tubetext/cli.py" = ["T20"]
+"src/tubetext/commands.py" = ["T20"]
+"src/tubetext/console.py" = ["T20"]
 
 [tool.mypy]
 python_version = "3.11"

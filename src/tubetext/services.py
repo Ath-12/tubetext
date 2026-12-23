@@ -14,7 +14,7 @@ from tubetext.core import config
 from tubetext.core.config import Settings
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.models import ListedVideo, Playlist, Segment, Track, VideoMeta
-from tubetext.core.pipeline import Services, default_services
+from tubetext.core.pipeline import BatchOptions, Services, default_services
 
 FAKE_ENGINE_VARIABLE = "TUBETEXT_FAKE_ENGINE"
 DEMO_SECONDS = 1.0
@@ -34,6 +34,18 @@ def output_folder(folder: Path, demo: bool) -> Path:
 def state_folder(demo: bool) -> Path:
     """Return where TubeText remembers things. The demo keeps its own memory."""
     return config.state_folder() / DEMO_FOLDER if demo else config.state_folder()
+
+
+def saved_options(settings: Settings, demo: bool) -> BatchOptions:
+    """Return how to save, from the settings alone."""
+    return BatchOptions(
+        folder=output_folder(Path(settings.default_folder), demo),
+        file_format=settings.format,
+        timestamps=settings.timestamps,
+        save_english=settings.save_english,
+        paragraph_seconds=settings.paragraph_seconds,
+        delay_seconds=settings.delay_seconds,
+    )
 
 
 def make_services(settings: Settings) -> Services:

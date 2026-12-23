@@ -23,7 +23,8 @@ from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, Result, Status, Track
 from tubetext.core.pipeline import Services
 from tubetext.core.runner import fetch_lock
-from tubetext.gui import HINT, App, describe
+from tubetext.gui import HINT, App
+from tubetext.panel import describe
 from tubetext.picker import PlaylistPicker
 
 VIDEO_IDS = [f"video{number:06}" for number in range(3)]
@@ -80,9 +81,9 @@ def make_app(root: tk.Tk, tmp_path: Path) -> Iterator[Callable[..., App]]:
 
     yield build
     for app in apps:
-        app._stop.set()
-        if app._worker is not None:
-            app._worker.join(5)
+        app.background.stop.set()
+        if app.background.worker is not None:
+            app.background.worker.join(5)
     apps.clear()
     gc.collect()  # free tkinter objects here, in the window's thread
 
@@ -312,7 +313,7 @@ def test_window_title_and_icons(make_app: Callable[..., App], root: tk.Toplevel)
     assert root.title() == "TubeText"
     assert not hasattr(app, "banner")
     size = round(16 * look.ui_scale(root))
-    assert {icon.width() for icon in app.icons.values()} == {size}
+    assert {icon.width() for icon in app.ui.icons.values()} == {size}
     assert [icon.width() for icon in app.app_icons] == [64, 32, 16]
     assert str(app.run_button.cget("style")) == "Accent.TButton"
 
@@ -327,7 +328,7 @@ def test_demo_mode_has_a_banner_and_its_own_folder(
     wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
     assert [path.name for path in (tmp_path / "out").iterdir()] == ["_demo"]
     assert len(list((tmp_path / "out" / "_demo").iterdir())) == 1
-    assert app._last_folder == tmp_path / "out" / "_demo"
+    assert app.panel.folder == tmp_path / "out" / "_demo"
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -525,7 +526,7 @@ def test_playlist_is_shown_before_anything_is_saved(playlist_app: App, tmp_path:
     assert [name for name, _text in rows(app)] == ["Title 1", "Title 3"]
     folder = tmp_path / "out" / "My list"
     assert len(list(folder.iterdir())) == 2
-    assert app._last_folder == folder
+    assert app.panel.folder == folder
 
 
 def test_long_playlist_goes_on_in_the_window(playlist_app: App, tmp_path: Path) -> None:
@@ -593,7 +594,7 @@ def test_choices_changed_during_the_lookup_count_for_the_next_run(
 def test_a_link_that_must_wait_is_not_announced(playlist_app: App, own_state: Path) -> None:
     app = playlist_app
     failed = Result(VIDEO_IDS[0], Status.FAILED, error=ErrorKind.NO_CAPTIONS)
-    History(app._state_folder).record(failed)
+    History(app.state_folder).record(failed)
     picker = open_picker(app, f"{LIST_LINK}\n{VIDEO_IDS[0]}")
     assert "50 videos will be saved now, 10 left" in picker.summary.get()
     assert "single links" not in picker.summary.get()
@@ -659,3 +660,151 @@ def test_playlist_that_cannot_be_listed(playlist_app: App) -> None:
     assert app.picker is None
     assert "doesn't show this playlist" in rows(app)[0][1]
     assert app.message.get() == ""
+
+
+# ---- the inbox page
+
+
+@pytest.fixture
+def inbox_app(playlist_app: App) -> App:
+    playlist_app.settings = replace(playlist_app.settings, max_batch=3)
+    playlist_app.tabs.select(1)
+    playlist_app.root.update()
+    return playlist_app
+
+
+def add_to_inbox(app: App, text: str = LIST_LINK) -> str:
+    app.inbox.link.set(text)
+    app.inbox.add()
+    return app.inbox.panel.message.get()
+
+
+def inbox_lines(app: App) -> list[tuple[str, str]]:
+    lines = app.inbox.panel.results
+    return [tuple(lines.item(row, "values")) for row in lines.get_children()]  # type: ignore[misc]
+
+
+def sync_done(app: App) -> Callable[[], bool]:
+    return lambda: not app.running and app.inbox.panel.button.cget("text") == "Sync now"
+
+
+def test_empty_inbox_explains_itself(inbox_app: App) -> None:
+    assert "No playlist yet" in inbox_app.inbox.panel.message.get()
+    assert "disabled" in inbox_app.inbox.panel.button.state()
+    assert "disabled" in inbox_app.inbox.remove_button.state()
+
+
+def test_sync_in_the_window(inbox_app: App, tmp_path: Path) -> None:
+    app = inbox_app
+    assert add_to_inbox(app) == "Added. Click Sync now to fetch its videos."
+    assert app.inbox.link.get() == ""
+    app.folder.set(str(tmp_path / "just this once"))  # the Save page has its own folder
+    app.inbox.start()
+    assert "disabled" in app.run_button.state()  # one run at a time
+    wait_until(app, sync_done(app))
+    assert "disabled" not in app.run_button.state()
+    names = [path.name for path in (tmp_path / "out" / "My list").iterdir()]
+    assert len(names) == 3
+    assert [name for name, _text in inbox_lines(app)] == ["Title 1", "Title 3", "Title 4"]
+    assert app.inbox.panel.message.get() == "56 videos left. Sync again to go on."
+    assert app.inbox.list.item(LIST, "values")[0] == "My list"
+    assert app.inbox.panel.counter.get() == "3 of 3"
+
+
+def test_nothing_new(inbox_app: App) -> None:
+    app = inbox_app
+    app.settings = replace(app.settings, max_batch=50)
+    add_to_inbox(app)
+    for text in ("9 videos left. Sync again to go on.", "", "Nothing new."):
+        app.inbox.start()
+        wait_until(app, sync_done(app), 20)
+        assert app.inbox.panel.message.get() == text
+
+
+def test_stop_a_sync(make_app: Callable[..., App], tmp_path: Path) -> None:
+    engine = SlowEngine()
+    app = make_app(engine)
+    factory = app._make_services
+    listed = tuple(ListedVideo(name, name, n) for n, name in enumerate(VIDEO_IDS, 1))
+    app._make_services = lambda settings: replace(
+        factory(settings), playlist=lambda _id: Playlist(LIST, "My list", listed)
+    )
+    app.tabs.select(1)
+    add_to_inbox(app)
+    app.inbox.start()
+    wait_until(app, lambda: len(inbox_lines(app)) == 3)
+    app.inbox.start()
+    assert app.inbox.panel.button.cget("text") == "Stopping…"
+    engine.go.set()
+    wait_until(app, sync_done(app))
+    assert app.inbox.panel.message.get() == "Stopped."
+    assert [text for _name, text in inbox_lines(app)][1:] == ["Not processed"] * 2
+    assert len(list((tmp_path / "out" / "My list").iterdir())) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "Paste a playlist link first."),
+        ("https://youtu.be/video000001", "This is a link to a video"),
+        ("https://www.youtube.com/playlist?list=WL", "never signs in"),
+        ("https://evil.com", "Not a YouTube video link"),
+    ],
+)
+def test_links_that_cannot_be_remembered(inbox_app: App, text: str, message: str) -> None:
+    assert message in add_to_inbox(inbox_app, text)
+    assert inbox_app.inbox.list.get_children() == ()
+
+
+def test_remove_from_the_inbox(inbox_app: App) -> None:
+    app = inbox_app
+    add_to_inbox(app)
+    assert "already" in add_to_inbox(app)
+    app.inbox.list.selection_set(LIST)
+    app.root.update()
+    assert "disabled" not in app.inbox.remove_button.state()
+    app.inbox.remove()
+    assert app.inbox.panel.message.get() == "Removed from the inbox. Its files were kept."
+    assert app.inbox.list.get_children() == ()
+
+
+def test_playlist_that_disappeared(inbox_app: App) -> None:
+    app = inbox_app
+    factory = app._make_services
+
+    def hidden(_playlist_id: str) -> Playlist:
+        raise FetchError(ErrorKind.NO_PLAYLIST)
+
+    app._make_services = lambda settings: replace(factory(settings), playlist=hidden)
+    add_to_inbox(app)
+    app.inbox.start()
+    wait_until(app, sync_done(app))
+    assert "doesn't show this playlist" in inbox_lines(app)[0][1]
+
+
+def test_closing_during_a_sync(make_app: Callable[..., App]) -> None:
+    engine = SlowEngine()
+    app = make_app(engine)
+    factory = app._make_services
+    listed = (ListedVideo(VIDEO_IDS[0], "One", 1),)
+    app._make_services = lambda settings: replace(
+        factory(settings), playlist=lambda _id: Playlist(LIST, "My list", listed)
+    )
+    add_to_inbox(app)
+    app.inbox.start()
+    app.close()
+    engine.go.set()
+    end = time.monotonic() + 5
+    while app.background.running and time.monotonic() < end:
+        app.root.master.update()
+        time.sleep(0.01)
+    assert not app.background.running
+    with pytest.raises(tk.TclError):
+        app.root.winfo_width()  # the window is gone
+
+
+def test_inbox_file_that_cannot_be_read(inbox_app: App) -> None:
+    inbox_app.state_folder.mkdir(exist_ok=True)
+    (inbox_app.state_folder / "inbox.json").mkdir()
+    inbox_app.inbox.refresh()
+    assert "can't be read" in inbox_app.inbox.panel.message.get()

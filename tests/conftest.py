@@ -34,6 +34,7 @@ def own_state(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.Monk
     """Keep every test away from the real settings folder. Returns the folder used instead."""
     folder = tmp_path_factory.mktemp("state")
     monkeypatch.setattr(config, "config_path", lambda: folder / "config.json")
+    monkeypatch.setattr(config, "log_path", lambda: folder / "log" / "tubetext.log")
     return folder
 
 

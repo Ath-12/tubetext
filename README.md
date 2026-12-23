@@ -73,7 +73,7 @@ py -m venv .venv
 | Feature | Details |
 |---|---|
 | Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
-| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`. |
 | Formats | Markdown or Text, with a front-matter header (title, channel, link, date, length, language, source). |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
 | English version | From human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (on by default, can be turned off). |
@@ -82,6 +82,7 @@ py -m venv .venv
 | Re-runs | Skips what is already saved and fetches only what is missing, such as an English version. |
 | Many links | Paste up to 50 links at once, or read them from a file (`#` lines are ignored). |
 | Playlists | Paste a playlist link. See the videos first, leave some out, and get them in a folder named after the playlist. 50 per run; the next run goes on with the rest. |
+| Inbox | Remember playlists and get only what is new: **Sync now** in the window, or `tubetext sync`. |
 | Demo mode | `TUBETEXT_FAKE_ENGINE=1` uses made-up videos, sends nothing, and writes to a `_demo` folder. |
 
 Exit codes: `0` every video of this run is saved (a long playlist can still have videos left, the last line says so), `1` some videos failed, `2` bad input.
@@ -131,6 +132,32 @@ tubetext "https://www.youtube.com/playlist?list=PLAYLIST_ID"
 `--preview` only shows the list. A run saves up to 50 videos that you don't have yet and tells you how many are left; run the same command again to go on. `--items 1-20,25` picks videos by position. If a link names a video *and* a playlist, TubeText takes the one video unless you add `--playlist` (in the window: tick **Get the whole playlist**).
 
 The playlist must be public or unlisted. TubeText looks at its first 1,000 videos.
+
+## Inbox: save on the phone, read on the laptop
+
+1. In YouTube, make a playlist and set it to **Unlisted**. (TubeText can't see private playlists or Watch Later.)
+2. In TubeText, open **Inbox**, paste the playlist's link and click **Add**.
+3. On your phone, save videos to that playlist. On the laptop, click **Sync now**.
+
+TubeText remembers what it has. You can rename, move or delete the files, and take videos out of the playlist: nothing is fetched twice and no file is deleted. Videos that fail are tried again after a while (captions of a new video can take a day), and given up after a few tries. Files go into your default folder.
+
+```powershell
+tubetext inbox add "https://www.youtube.com/playlist?list=PLAYLIST_ID"
+tubetext sync              # only what is new
+tubetext sync --retry      # also everything that failed before
+tubetext inbox             # show the remembered playlists
+```
+
+<details>
+<summary>Sync by itself every day (Windows Task Scheduler)</summary>
+
+1. Run `(Get-Command tubetext-gui).Source` and copy the path it prints.
+2. Open **Task Scheduler** → **Create Basic Task…**, name it `TubeText sync`, and choose **Daily**.
+3. Action: **Start a program**. Program: the path from step 1. Arguments: `sync`.
+4. In the task's properties, under **Settings**, tick **Run task as soon as possible after a scheduled start is missed**.
+
+No window opens. The result is in the log and in the Inbox page ("Last sync"). Once or twice a day is enough: every sync asks YouTube for each playlist. To stop it, delete the task.
+</details>
 
 ## Google Translate
 

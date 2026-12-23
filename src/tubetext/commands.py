@@ -1,0 +1,177 @@
+"""Commands that start with a word instead of a link, such as ``tubetext sync``."""
+
+import argparse
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from tubetext import services
+from tubetext.console import (
+    EXIT_BAD_INPUT,
+    EXIT_OK,
+    EXIT_SOME_FAILED,
+    allow_any_character,
+    complain,
+    print_event,
+    print_summary,
+)
+from tubetext.core import config
+from tubetext.core.config import Settings
+from tubetext.core.files import FileSafetyError
+from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
+from tubetext.core.models import BatchResult, Status
+from tubetext.core.pipeline import BatchOptions, Services
+from tubetext.core.runner import BusyError
+from tubetext.core.urls import parse_links
+from tubetext.words import videos, when
+
+ServicesFactory = Callable[[Settings], Services]
+
+
+@dataclass(frozen=True)
+class Session:
+    """What every command needs."""
+
+    settings: Settings
+    options: BatchOptions
+    state: Path
+    make_services: ServicesFactory
+
+
+def main(argv: Sequence[str], make_services: ServicesFactory) -> int:
+    """Run one command and return the exit code."""
+    describe, run = COMMANDS[argv[0]]
+    parser = argparse.ArgumentParser(prog=f"tubetext {argv[0]}")
+    describe(parser)
+    arguments = parser.parse_args(argv[1:])
+    allow_any_character()
+    config.start_logging(config.log_path())
+    settings, notice = config.load_settings(config.config_path())
+    if notice:
+        complain(notice)
+    demo = services.demo_enabled()
+    options = services.saved_options(settings, demo)
+    if demo:
+        complain(f"DEMO MODE: made-up videos, nothing is downloaded. Files go to {options.folder}")
+    session = Session(settings, options, services.state_folder(demo), make_services)
+    try:
+        return run(arguments, session)
+    except (BusyError, InboxError) as error:
+        complain(str(error))
+        return EXIT_SOME_FAILED
+    except FileSafetyError as error:
+        complain(str(error))
+        return EXIT_BAD_INPUT
+    except KeyboardInterrupt:
+        print("Stopped.")
+        return EXIT_SOME_FAILED
+
+
+# ---- sync
+
+
+def _describe_sync(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Get what is new in the playlists of your inbox. Uses the folder and the choices "
+        "you made in the window."
+    )
+    parser.add_argument(
+        "--retry",
+        action="store_true",
+        help="also try all videos again now that failed before",
+    )
+
+
+def _sync(arguments: argparse.Namespace, session: Session) -> int:
+    inbox = _open_inbox(session)
+    if not inbox.playlists:
+        complain("Your inbox is empty. Add a playlist first: tubetext inbox add URL")
+        return EXIT_BAD_INPUT
+    batch_services = session.make_services(session.settings)
+    try:
+        report = sync(
+            inbox,
+            session.options,
+            batch_services,
+            print_event,
+            session.state,
+            session.settings.max_batch,
+            on_plan=_print_plan,
+            retry=arguments.retry,
+        )
+    finally:
+        batch_services.close()
+    for error in report.errors:
+        complain(error)
+    if report.batch != BatchResult():
+        print_summary(report.batch, 0, session.options.folder)
+    if text := summary(report):
+        print(text)
+    failed = any(result.status is Status.FAILED for result in report.batch.results)
+    complete = not failed and not report.errors and not report.batch.not_processed
+    return EXIT_OK if complete else EXIT_SOME_FAILED
+
+
+def _print_plan(plan: SyncPlan) -> None:
+    if plan.jobs:
+        print(f"{videos(len(plan.jobs))} to get.")
+
+
+# ---- inbox
+
+
+def _describe_inbox(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Show, add or remove the playlists that 'tubetext sync' looks at. "
+        "Without an action, the inbox is shown."
+    )
+    actions = parser.add_subparsers(dest="action", metavar="ACTION")
+    for name, text in (
+        ("add", "remember playlists"),
+        ("remove", "forget playlists; their files are kept"),
+    ):
+        action = actions.add_parser(name, help=text, description=text)
+        action.add_argument("links", nargs="+", metavar="URL", help="link to a playlist")
+
+
+def _inbox(arguments: argparse.Namespace, session: Session) -> int:
+    inbox = _open_inbox(session)
+    if arguments.action is None:
+        for item in inbox.playlists:
+            print(f"{item.title or '(name not known yet)'}")
+            print(f"  https://www.youtube.com/playlist?list={item.playlist_id}")
+            print(f"  Last sync: {when(item.synced)}")
+        if not inbox.playlists:
+            print("Your inbox is empty. Add a playlist: tubetext inbox add URL")
+        return EXIT_OK
+    parsed = parse_links("\n".join(arguments.links), whole_playlists=True)
+    problems = list(parsed.errors)
+    problems += [f"Not a playlist: {video_id}" for video_id in parsed.video_ids]
+    for playlist_id in parsed.playlist_ids:
+        try:
+            if arguments.action == "add":
+                inbox.add(playlist_id)
+                print(f"Added: {playlist_id}")
+            else:
+                inbox.remove(playlist_id)
+                print(f"Removed: {playlist_id}. Its files were kept.")
+        except InboxError as error:
+            problems.append(f"{playlist_id}: {error}")
+    for problem in problems:
+        complain(problem)
+    return EXIT_BAD_INPUT if problems else EXIT_OK
+
+
+def _open_inbox(session: Session) -> Inbox:
+    inbox = Inbox(session.state)
+    if inbox.notice:
+        complain(inbox.notice)
+    return inbox
+
+
+Describe = Callable[[argparse.ArgumentParser], None]
+Run = Callable[[argparse.Namespace, Session], int]
+COMMANDS: dict[str, tuple[Describe, Run]] = {
+    "sync": (_describe_sync, _sync),
+    "inbox": (_describe_inbox, _inbox),
+}

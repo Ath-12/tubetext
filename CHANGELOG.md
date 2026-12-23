@@ -4,7 +4,9 @@
 
 ### Added
 - **Playlists.** Paste a playlist link in the window or on the command line. You see the name and the videos first and can leave some out. The videos go into a folder named after the playlist, and each file says which playlist it came from and at which position. A run takes 50 videos; the next run goes on with the rest.
-- Command line: `--playlist`, `--preview`, `--items 1-20,25`.
+- **Inbox.** Remember playlists and get only what is new, with **Sync now** or `tubetext sync`. Moved, renamed or deleted files are not fetched again. The README shows how to run it daily with Task Scheduler.
+- The window has pages now: Save and Inbox.
+- Command line: `tubetext sync`, `tubetext inbox`, `--playlist`, `--preview`, `--items 1-20,25`.
 - Only one TubeText fetches at a time, so two windows can't break the pauses.
 
 ### Fixed

@@ -91,6 +91,32 @@ GLYPHS: dict[str, tuple[tuple[Stroke, ...], tuple[Point, ...]]] = {
 }
 
 
+@dataclass(frozen=True)
+class Ui:
+    """What the pages of the window share: colours, screen scale and drawn icons."""
+
+    palette: Palette
+    scale: float
+    icons: dict[str, tk.PhotoImage]
+
+    def px(self, pixels: int) -> int:
+        """Return a size in pixels for this screen, from a size at 100 %."""
+        return round(pixels * self.scale)
+
+
+def make_ui(window: tk.Misc, palette: Palette) -> Ui:
+    """Draw the status icons for ``window``."""
+    kinds = {
+        "saved": palette.saved,
+        "warning": palette.warning,
+        "failed": palette.failed,
+        "working": ACCENT if palette.name == "light" else "#60cdff",
+        "waiting": palette.subtle,
+    }
+    icons = {kind: status_icon(window, kind, color, palette) for kind, color in kinds.items()}
+    return Ui(palette, ui_scale(window), icons)
+
+
 def system_theme() -> str:
     """Return "dark" if Windows apps are set to dark mode, else "light"."""
     if sys.platform != "win32":

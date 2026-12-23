@@ -56,11 +56,14 @@ Options:
   --playlist             a link names a video and a playlist: save the whole playlist
   --preview              only show the videos of a playlist, save nothing
   --items RANGE          only these videos of a playlist, e.g. 1-20,25
+
+tubetext sync [--retry]             get what is new in the remembered playlists (§5.3)
+tubetext inbox [add|remove URL ...]  show or change the remembered playlists
   --version
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
 
-Also install a console-less launcher `tubetext-gui` (pyproject `[project.gui-scripts]`) so the desktop shortcut opens no black console window.
+Also install a console-less launcher `tubetext-gui` (pyproject `[project.gui-scripts]`) so the desktop shortcut opens no black console window. `tubetext-gui sync` runs a command without a console, for Task Scheduler.
 
 ## 5. Input handling
 Accept these link forms and extract the 11-character video ID (`[A-Za-z0-9_-]{11}`):
@@ -92,6 +95,15 @@ Batch limit: 50 videos per run (setting `max_batch`). More than 50 pasted video 
 
 ### 5.2 One fetch at a time
 All front-ends share one lock file next to the settings. A second fetch on the same computer is refused with "TubeText is already fetching in another window or program." The operating system frees the lock if the program ends in any way. Failed videos are remembered in `history.json` (video ID, kind of error, number of tries, time; no titles, no text). Losing it only loses the order.
+
+### 5.3 Inbox
+- The user can remember up to 20 playlists. `tubetext sync` or **Sync now** lists each of them and saves only what is new, at most 50 videos per run. It uses the saved settings and the default folder.
+- `inbox.json`, next to the settings, holds the playlists and, for every video handled: done, or the kind of failure, number of tries and time. It is written after every video, so a sync can be interrupted at any point.
+- **Never fetched twice:** a video that is done stays done, also if its file is moved, renamed or deleted. If `inbox.json` is lost, files anywhere below the default folder are recognised by their name or front matter.
+- **Failures:** no internet and blocks are tried again at the next sync and not counted. Otherwise TubeText waits longer after each try and gives up after 2 to 10 tries, depending on the reason: no captions after 1, 3, 7 and 14 days, then given up; private or removed: one more try after a week. `--retry` tries all of them now.
+- A missing English version is added next to the original, wherever that is now.
+- Taking a video out of the playlist changes nothing on disk. An empty playlist is not an error.
+- Exit codes of `sync`: 0 fine (also: nothing new), 1 something failed or was stopped, 2 the inbox is empty.
 
 ## 6. Fetching
 

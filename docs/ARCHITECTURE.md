@@ -6,10 +6,12 @@ How TubeText is built, and where the 0.2 features go. SPEC.md says what it does;
 
 ```
 cli.py   gui.py                 front-ends: read input, show results
+commands.py  inbox_page.py      sync and inbox; panel.py and background.py are shared by all pages
      \   /
    services.py                  real YouTube services, or the offline demo
        |
 core/runner.py                  one fetch at a time on this computer; remembers failures
+core/inbox.py                   remembered playlists: what is new, what to try again and when
 core/playlists.py               playlist -> folder and jobs, never-tried videos first
        |
 core/pipeline.py                process_batch(): one video after another, with pauses
@@ -21,7 +23,7 @@ core/pipeline.py                process_batch(): one video after another, with p
    `-- files.py                 safe names, writes that never overwrite
 ```
 
-Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when).
+Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them).
 
 Rules that keep it simple:
 
@@ -39,7 +41,6 @@ Each step builds on the one before it. This section shrinks as the steps land.
 
 | Step | Where it goes |
 |---|---|
-| Inbox | Remembered playlists and what happened to each video, in a small file next to the settings. |
 | Clean text | A second way to turn segments into paragraphs, and a reader for files saved earlier. |
 | Side by side, SRT, VTT, JSON | More output formats behind `formatters.render`. |
 | AI pack | Joins saved files. Uses the reader, never the network. |

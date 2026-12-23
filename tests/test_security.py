@@ -316,9 +316,9 @@ def test_no_dangerous_code(path: Path) -> None:
 
 def test_the_only_program_started_is_explorer() -> None:
     users = [path.name for path in _sources() if "startfile" in path.read_text("utf-8")]
-    assert users == ["gui.py"]
-    gui_text = (SOURCE / "gui.py").read_text("utf-8")
-    assert "folder.is_dir()" in gui_text
+    assert users == ["panel.py"]
+    text = (SOURCE / "panel.py").read_text("utf-8")
+    assert "not folder.is_dir()" in text
 
 
 def test_ytdlp_never_reads_cookies_or_runs_programs() -> None:

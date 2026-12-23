@@ -6,14 +6,14 @@ time and together break the pauses that keep YouTube from blocking the user.
 
 import contextlib
 import logging
-import os
-import sys
 import threading
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.history import History
+from tubetext.core.locks import file_lock
 from tubetext.core.models import (
     BatchResult,
     BatchStopped,
@@ -50,26 +50,24 @@ class BusyError(Exception):
 
 @contextlib.contextmanager
 def fetch_lock(folder: Path) -> Iterator[None]:
-    """Hold the only right to fetch on this computer, or raise BusyError.
-
-    The operating system frees the lock when the program ends, however it ends,
-    so a crash can't leave it behind.
-    """
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        stream = (folder / LOCK_NAME).open("ab")
-    except OSError:
-        # Without a usable folder nothing can be shared, so there is nobody to wait for.
-        _log.warning("the lock file can't be used", exc_info=True)
-        yield
-        return
-    with stream:
-        if not _try_lock(stream.fileno()):
+    """Hold the only right to fetch on this computer, or raise BusyError."""
+    with file_lock(folder / LOCK_NAME) as free:
+        if not free:
             raise BusyError
-        try:
-            yield
-        finally:
-            _unlock(stream.fileno())
+        yield
+
+
+@dataclass(frozen=True)
+class ListingError:
+    """A playlist that could not be listed, or links that were left out."""
+
+    playlist_id: str
+    kind: ErrorKind
+    message: str
+
+    def __str__(self) -> str:
+        """Return the sentence for the user."""
+        return f"Playlist {self.playlist_id}: {self.message}" if self.playlist_id else self.message
 
 
 def list_playlists(
@@ -78,19 +76,20 @@ def list_playlists(
     delay_seconds: tuple[float, float],
     state: Path,
     stop: threading.Event | None = None,
-) -> tuple[list[Playlist], list[str]]:
-    """List playlists one after the other. Returns them and a message for every failure.
+) -> tuple[list[Playlist], list[ListingError]]:
+    """List playlists one after the other. Returns them and every failure.
 
     At most MAX_PLAYLISTS are asked for, however many links there are (SECURITY S6).
     """
     stop = stop or threading.Event()
     playlists: list[Playlist] = []
-    errors: list[str] = []
+    errors: list[ListingError] = []
     if len(playlist_ids) > MAX_PLAYLISTS:
-        errors.append(
+        message = (
             f"That's {len(playlist_ids)} playlists. Only the first {MAX_PLAYLISTS} are looked "
             "up in one run."
         )
+        errors.append(ListingError("", ErrorKind.UNKNOWN, message))
     with fetch_lock(state):
         for number, playlist_id in enumerate(playlist_ids[:MAX_PLAYLISTS]):
             if number:
@@ -101,7 +100,7 @@ def list_playlists(
                 playlists.append(services.playlist(playlist_id))
             except FetchError as error:
                 _log.warning("%s: %s", playlist_id, error, exc_info=True)
-                errors.append(f"Playlist {playlist_id}: {error.message}")
+                errors.append(ListingError(playlist_id, error.kind, error.message))
                 if error.kind is ErrorKind.BLOCKED:
                     break
     return playlists, errors
@@ -137,34 +136,3 @@ def run_batch(
                 on_event(BatchStopped(STOPPED_MESSAGE, left))
                 return BatchResult((), left)
         return process_batch(videos, options, services, record, stop)
-
-
-if sys.platform == "win32":
-    import msvcrt
-
-    def _try_lock(handle: int) -> bool:
-        try:
-            os.lseek(handle, 0, os.SEEK_SET)
-            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
-        except OSError:
-            return False
-        return True
-
-    def _unlock(handle: int) -> None:
-        with contextlib.suppress(OSError):
-            os.lseek(handle, 0, os.SEEK_SET)
-            msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
-
-else:
-    import fcntl
-
-    def _try_lock(handle: int) -> bool:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return False
-        return True
-
-    def _unlock(handle: int) -> None:
-        with contextlib.suppress(OSError):
-            fcntl.flock(handle, fcntl.LOCK_UN)

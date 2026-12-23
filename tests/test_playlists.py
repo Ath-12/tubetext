@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,12 +36,13 @@ from tubetext.core.models import (
 from tubetext.core.pipeline import BatchOptions, Services, process_video
 from tubetext.core.playlists import (
     Links,
+    Plan,
+    PlaylistFolders,
     first_jobs,
     only,
     parse_positions,
     plan_playlist,
     plan_run,
-    playlist_folder,
 )
 from tubetext.core.runner import BusyError, fetch_lock, list_playlists, run_batch
 from tubetext.core.urls import (
@@ -365,6 +366,20 @@ def test_the_real_ytdlp_accepts_the_options() -> None:
     assert "generic" not in names and "youtube" not in names
 
 
+def playlist_folder(root: Path, playlist: Playlist) -> Path:
+    return PlaylistFolders(root).folder(playlist)
+
+
+def make_plan(
+    playlist: Playlist,
+    options: BatchOptions,
+    history: History,
+    positions: Callable[[int], bool] = lambda _position: True,
+) -> Plan:
+    folder = playlist_folder(options.folder, playlist)
+    return plan_playlist(playlist, folder, options, history, positions)
+
+
 # ---- folders
 
 
@@ -382,7 +397,7 @@ def test_folder_is_inside_the_chosen_one(tmp_path: Path, title: str) -> None:
 @pytest.mark.parametrize("file_format", ["md", "txt"])
 def test_renamed_playlist_keeps_its_folder(tmp_path: Path, file_format: str) -> None:
     old = make_playlist(title="Old name")
-    plan = plan_playlist(old, BatchOptions(tmp_path, file_format), History(tmp_path / "state"))
+    plan = make_plan(old, BatchOptions(tmp_path, file_format), History(tmp_path / "state"))
     options = BatchOptions(tmp_path, file_format)
     process_video(plan.jobs[0], options, services())
     renamed = replace(old, title="New name (https://www.youtube.com/playlist?list=PLx), video 1")
@@ -437,23 +452,21 @@ def test_plan_puts_failures_last_and_skips_what_is_saved(tmp_path: Path) -> None
     process_video(VideoJob(video_id(3), tmp_path / "My list"), BatchOptions(tmp_path), services())
     bad = replace(playlist.videos[4], problem=ErrorKind.PRIVATE)
     playlist = replace(playlist, videos=(*playlist.videos[:4], bad, playlist.videos[5]))
-    plan = plan_playlist(playlist, BatchOptions(tmp_path), history)
+    plan = make_plan(playlist, BatchOptions(tmp_path), history)
     assert plan.complete == {video_id(3)}
     assert [job.video_id for job in plan.jobs] == [video_id(n) for n in (4, 6, 2, 1)]
     assert plan.jobs[0].playlist == PlaylistPlace(LIST, "My list", 4)
-    forced = plan_playlist(playlist, BatchOptions(tmp_path, force=True), history)
+    forced = make_plan(playlist, BatchOptions(tmp_path, force=True), history)
     assert [job.video_id for job in forced.jobs] == [video_id(n) for n in (1, 2, 3, 4, 6)]
-    chosen = plan_playlist(
-        playlist, BatchOptions(tmp_path), history, positions=parse_positions("1-4")
-    )
+    chosen = make_plan(playlist, BatchOptions(tmp_path), history, positions=parse_positions("1-4"))
     assert [job.video_id for job in chosen.jobs] == [video_id(n) for n in (4, 2, 1)]
 
 
 def test_first_jobs_keeps_every_video_once(tmp_path: Path) -> None:
     history = History(tmp_path / "state")
     plans = [
-        plan_playlist(make_playlist(4), BatchOptions(tmp_path), history),
-        plan_playlist(make_playlist(6, "Other", OTHER), BatchOptions(tmp_path), history),
+        make_plan(make_playlist(4), BatchOptions(tmp_path), history),
+        make_plan(make_playlist(6, "Other", OTHER), BatchOptions(tmp_path), history),
     ]
     jobs, left = first_jobs(Links((VideoJob(video_id(2)), VideoJob(ID))), plans, 5)
     assert [job.video_id for job in jobs] == [video_id(2), ID, *map(video_id, (1, 3, 4))]
@@ -562,7 +575,7 @@ def test_a_long_playlist_goes_on_even_if_many_videos_never_work(tmp_path: Path) 
     engine = Picky({video_id(n) for n in range(1, 61)})
     state = tmp_path / "state"
     for _run in range(2):
-        plan = plan_playlist(playlist, BatchOptions(tmp_path), History(state))
+        plan = make_plan(playlist, BatchOptions(tmp_path), History(state))
         jobs, _left = first_jobs(Links(), [plan], 50)
         run_batch(jobs, BatchOptions(tmp_path), services(engine), lambda _event: None, state)
     assert len(engine.calls) == 100
@@ -575,7 +588,7 @@ def test_a_playlist_that_changed_only_fetches_what_is_new(tmp_path: Path) -> Non
 
     def run(playlist: Playlist) -> list[str]:
         engine.calls.clear()
-        plan = plan_playlist(playlist, BatchOptions(tmp_path), History(state))
+        plan = make_plan(playlist, BatchOptions(tmp_path), History(state))
         run_batch(plan.jobs, BatchOptions(tmp_path), services(engine), lambda _e: None, state)
         return list(engine.calls)
 
@@ -696,8 +709,8 @@ def test_listing_pauses_and_stops_at_a_block(tmp_path: Path) -> None:
     playlists, errors = list_playlists(ids, fake, (2, 4), tmp_path)
     assert (len(playlists), asked) == (1, ids[:3])
     assert len(waits) == 2 and all(2 <= seconds <= 4 for seconds in waits)
-    assert errors[0].startswith(f"Playlist {ids[1]}: YouTube doesn't show this playlist")
-    assert "temporarily blocking" in errors[1]
+    assert str(errors[0]).startswith(f"Playlist {ids[1]}: YouTube doesn't show this playlist")
+    assert "temporarily blocking" in str(errors[1])
 
 
 def test_stop_during_the_first_pause(tmp_path: Path) -> None:
@@ -734,13 +747,15 @@ def test_only_a_few_playlists_are_looked_up_in_one_run(tmp_path: Path) -> None:
     ids = [f"PL{number:016}" for number in range(500)]
     playlists, errors = list_playlists(ids, fake, (2, 4), tmp_path)
     assert (len(playlists), len(asked)) == (runner.MAX_PLAYLISTS, runner.MAX_PLAYLISTS)
-    assert errors == ["That's 500 playlists. Only the first 20 are looked up in one run."]
+    assert [str(error) for error in errors] == [
+        "That's 500 playlists. Only the first 20 are looked up in one run."
+    ]
 
 
 def test_playlists_must_be_set_up(tmp_path: Path) -> None:
     playlists, errors = list_playlists([LIST], services(), (2, 4), tmp_path)
     assert playlists == []
-    assert re.match(f"Playlist {LIST}: Something unexpected", errors[0])
+    assert re.match(f"Playlist {LIST}: Something unexpected", str(errors[0]))
 
 
 def test_lock_file_name_is_fixed(tmp_path: Path) -> None:
