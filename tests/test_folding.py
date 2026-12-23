@@ -1,12 +1,13 @@
 """Tests for comparing words in all scripts."""
 
 import random
+import re
 import time
 import unicodedata
 
 import pytest
 
-from tubetext.core.folding import find_words, fold
+from tubetext.core.folding import _letters, find_words, fold, pattern
 
 
 @pytest.mark.parametrize(
@@ -60,6 +61,11 @@ def test_scripts_without_spaces() -> None:
         ("ใช้Googleค้นหา", "google"),
         ("第3章", "3章"),
         ("二〇二四年", "〇二"),
+        ("เราดื่มน้ำทุกวัน", "น้ำ"),
+        ("เขาทำงาน", "ทำ"),
+        ("ຄຳລາວ", "ຄຳ"),
+        ("２０２４年に発売", "2024"),
+        ("最新のＡＩ技術", "AI"),
         ("בית־ספר", "ספר"),
         ("בית־ספר", "בית ספר"),
         ("나라를 사랑", "나라"),
@@ -80,10 +86,13 @@ def test_words_between_other_letters(text: str, word: str) -> None:
         ("バズ", "バス"),
         ("한국", "하"),
         ("나란히", "나라"),
+        ("สี่", "สี"),
+        ("ไม่", "ไม"),
+        ("３Ａの話", "A"),
     ],
 )
 def test_a_part_of_a_letter_is_not_a_letter(text: str, word: str) -> None:
-    assert f" {fold(word)}" not in f" {fold(text)}"
+    assert pattern(fold(word)) not in f" {fold(text)} "
     assert find_words(text, [fold(word)]) == []
 
 
@@ -95,10 +104,16 @@ def test_finding_phrases() -> None:
 
 def test_places_and_words_agree() -> None:
     chance = random.Random(7)  # noqa: S311
-    letters = "ab 雨水ไทน้はし\u3099ﾊﾞ한हिं9,\u200d\u05be"
+    letters = "ab 雨水ไทน้ำຳ２Ａ㍿はし\u3099ﾊﾞ한हिं9,\u200d\u05be"
     for _ in range(500):
         text = "".join(chance.choice(letters) for _ in range(25))
         words = fold(text).split()
+        pieces = [
+            fold(part)
+            for match in re.finditer(r"\S+", text)
+            for _first, _last, part in _letters(match.start(), match[0])
+        ]
+        assert " ".join(filter(None, pieces)) == " ".join(words)
         for word in words[:3]:
             assert find_words(text, [word]), (text, word)
 

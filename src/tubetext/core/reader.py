@@ -319,16 +319,18 @@ def _as_text(
     blocks: Iterable[Paragraph | Chapter | Kept], link: str | None
 ) -> Iterator[Paragraph | Chapter]:
     blocks = tuple(blocks)
+    below: float | None = None  # the time of notes between a heading and its first paragraph
     for position, block in enumerate(blocks):
         if not isinstance(block, Kept):
+            below = None
+            if isinstance(block, Chapter):
+                rest = (blocks[place] for place in range(position + 1, len(blocks)))
+                later = (other for other in rest if not isinstance(other, Kept))
+                first = next(later, None)
+                below = first.start if isinstance(first, Paragraph) else None
             yield block
             continue
-        is_text, start = link is None, block.start
-        if position and isinstance(blocks[position - 1], Chapter):
-            # A note right below a heading belongs to this chapter, not to the text before it.
-            later = (other for other in blocks[position + 1 :] if not isinstance(other, Kept))
-            if isinstance(first := next(later, None), Paragraph):
-                start = first.start
+        is_text, start = link is None, block.start if below is None else below
         for line in map(str.strip, block.lines):
             heading = None if is_text else _CHAPTER.fullmatch(line)
             stamp = None if is_text else _stamp(line, link)

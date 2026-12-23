@@ -64,38 +64,64 @@ def fold(text: str) -> str:
     return " ".join(_EDGE.sub(r"\1 ", text).split())
 
 
+def pattern(word: str) -> str:
+    """Return what to look for in ``f" {folded text} "`` to find a folded word or phrase.
+
+    A word also finds longer ones that begin with it. In a script without spaces every letter
+    is a word, so there it must be the whole letter, with the same signs on it.
+    """
+    return f" {word} " if is_whole(word) else f" {word}"
+
+
+def is_whole(word: str) -> bool:
+    """Tell whether a folded word or phrase ends with a letter of a script without spaces."""
+    return is_unspaced(word.rpartition(" ")[2])
+
+
 def find_words(text: str, wanted: Sequence[str]) -> list[tuple[int, int]]:
     """Return where the folded words or phrases of ``wanted`` stand in a text."""
-    pieces = [(match.start(), match[0]) for match in re.finditer(r"\S+", text)]
-    pieces = [part for at, piece in pieces for part in _letters(at, piece)]
     folded, starts, places = "", [], []
-    for at, piece in pieces:
-        if words := fold(piece):
-            starts.append(len(folded))
-            places.append((at, at + len(piece)))
-            folded += f" {words}"
+    for match in re.finditer(r"\S+", text):
+        for first, last, piece in _letters(match.start(), match[0]):
+            if words := fold(piece):
+                starts.append(len(folded))
+                places.append((first, last))
+                folded += f" {words}"
+    folded += " "
     found = set()
     for word in filter(None, wanted):
-        first = folded.find(f" {word}")
+        look_for = pattern(word)
+        first = folded.find(look_for)
         while first >= 0:
             last = first + len(word)
             one, other = (bisect_right(starts, position) - 1 for position in (first, last))
             found.add((places[one][0], places[other][1]))
-            first = folded.find(f" {word}", last)
+            first = folded.find(look_for, last)
     return sorted(found)
 
 
-def _letters(at: int, piece: str) -> Iterator[tuple[int, str]]:
-    """Cut a piece at every letter of a script without spaces, with the signs on it."""
-    if not is_unspaced(piece):
-        yield at, piece
+def _letters(at: int, piece: str) -> Iterator[tuple[int, int, str]]:
+    """Cut a piece at every letter of a script without spaces, with the signs on it.
+
+    Every part comes with its place in the text. One character of the text can become several
+    here, such as the Thai \u0e33, which is a sign on the letter before it and a letter.
+    """
+    chars = [
+        (char, place)
+        for place, source in enumerate(piece, start=at)
+        for char in unicodedata.normalize("NFKC", source)
+    ]
+    if not any(is_unspaced(char) for char, _place in chars):
+        yield at, at + len(piece), piece
         return
-    begin, alone = 0, False  # whether the part so far is such a letter
-    for position, char in enumerate(piece):
-        if unicodedata.category(char) in _SIGNS or char in "\uff9e\uff9f":
-            continue
-        if position and (alone or is_unspaced(char)):
-            yield at + begin, piece[begin:position]
-            begin = position
-        alone = is_unspaced(char)
-    yield at + begin, piece[begin:]
+    part: list[tuple[str, int]] = []
+    alone = False  # whether the part is such a letter
+    for char, place in chars:
+        is_sign = unicodedata.category(char) in _SIGNS
+        if part and not is_sign and (alone or is_unspaced(char)):
+            yield part[0][1], part[-1][1] + 1, "".join(one for one, _place in part)
+            part = []
+        if not is_sign:
+            alone = is_unspaced(char)
+        part.append((char, place))
+    yield part[0][1], part[-1][1] + 1, "".join(one for one, _place in part)

@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
-from tubetext.core.folding import find_words, fold
+from tubetext.core.folding import find_words, fold, is_whole, pattern
 from tubetext.core.models import Section
 from tubetext.core.reader import (
     SavedFile,
@@ -478,7 +478,9 @@ class Library:
 
     def _ask(self, words: list[str], between: str, limit: int, video_id: str | None) -> Found:
         # Folded words have only letters, digits and spaces, so nothing can end the quotes.
-        query = between.join(f'("{word}" OR "{word}" *)' for word in words)
+        query = between.join(
+            f'"{word}"' if is_whole(word) else f'("{word}" OR "{word}" *)' for word in words
+        )
         source = (
             "FROM words JOIN passage ON passage.id = words.rowid "
             "JOIN file ON file.id = passage.file "
@@ -515,7 +517,7 @@ class Library:
 
         ``about`` are words from the title, the channel or the playlist.
         """
-        wanted = [f" {word}" for word in question_words(about)]
+        wanted = [pattern(word) for word in question_words(about)]
         groups: dict[str, list[Entry]] = {}
         with self._reading():
             for facts in self._base.execute(
@@ -525,14 +527,11 @@ class Library:
             ):
                 entry = self._entry(facts)
                 groups.setdefault(entry.video_id, []).append(entry)
-        found = [
-            Video(tuple(sorted(entries, key=lambda entry: entry.language == "en")))
-            for entries in groups.values()
-            if all(
-                any(word in f" {fold(' '.join((e.title, e.channel, e.playlist)))}" for e in entries)
-                for word in wanted
-            )
-        ]
+        found = []
+        for entries in groups.values():
+            names = [f" {fold(' '.join((e.title, e.channel, e.playlist)))} " for e in entries]
+            if all(any(word in name for name in names) for word in wanted):
+                found.append(Video(tuple(sorted(entries, key=lambda e: e.language == "en"))))
         return found[offset : offset + limit], len(found)
 
     def files(self, video_id: str) -> list[Entry]:

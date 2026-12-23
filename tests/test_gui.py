@@ -1029,6 +1029,12 @@ def test_the_result_of_a_tool_stays_when_the_page_is_shown_again(
     library_done(app)
     result = "The disk is full." if fails else "Made 1 clean copy."
     assert app.library.message.get() == f"{result}\n3 videos saved."
+    app.library.make(tool)
+    app.library.refresh()
+    wait_until(app, lambda: not app.library._tool_runs)
+    app.library.refresh()  # once more, while the search after it runs
+    library_done(app)
+    assert app.library.message.get() == f"{result}\n3 videos saved."
     assert ask(app, "") == "3 videos saved."
 
 

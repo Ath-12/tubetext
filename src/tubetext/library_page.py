@@ -206,6 +206,7 @@ class LibraryPage:
         if not folder.is_dir():
             self._fill([])
             self._say(NO_FOLDER.format(folder))
+            self._kept = ""
             return
         self._made_in = None
         if not self._shown:
@@ -242,8 +243,7 @@ class LibraryPage:
             self._host.idle()
 
     def _say(self, text: str) -> None:
-        kept, self._kept = self._kept, ""
-        self.message.set(f"{kept}\n{text}" if kept else text)
+        self.message.set(f"{self._kept}\n{text}" if self._kept else text)
 
     def _show(self, answered: _Answer) -> None:
         changes, found = answered.changes, answered.found

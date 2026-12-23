@@ -255,9 +255,9 @@ def test_a_note_below_a_heading_belongs_to_the_chapter(shelf: Shelf) -> None:
     text = file.read_text("utf-8")
     heading = "## Second\n"
     assert heading in text
-    file.write_text(text.replace(heading, f"{heading}\nmy remark\n"), "utf-8")
+    file.write_text(text.replace(heading, f"{heading}\nmy remark\n\nanother remark\n"), "utf-8")
     assert [hit.start for hit in shelf.ask("second").hits] == [40]
-    assert [hit.start for hit in shelf.ask("remark").hits] == [40]
+    assert [hit.start for hit in shelf.ask("remark").hits] == [40, 40]
 
 
 def test_the_newest_videos(shelf: Shelf) -> None:
