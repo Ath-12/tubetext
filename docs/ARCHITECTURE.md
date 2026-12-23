@@ -21,6 +21,8 @@ core/pipeline.py                process_batch(): one video after another, with p
    |-- google.py                Google Translate, the last source for English
    |-- text.py, clean.py        caption lines -> paragraphs: standard, or clean with chapters
    |-- formatters.py            Markdown and text; escapes untrusted text
+   |-- subtitles.py             SRT, WebVTT and JSON, written and read back
+   |-- pairs.py, bilingual.py   the side-by-side file, matched by time
    `-- files.py                 safe names, writes that never overwrite
 ```
 
@@ -29,7 +31,7 @@ Shared by all of them: `models.py` (data classes), `errors.py` (one error type, 
 Rules that keep it simple:
 
 - **`core/` knows no front-end.** It returns results and calls `on_event`; the window and the command line decide how to show them.
-- **One way to save.** Every transcript goes through `files.write_files`, which refuses to leave the chosen folder or to replace a file.
+- **One way to save.** Every transcript goes through `files.write_files`, and everything made from saved files through `files.write_beside`. Both refuse to leave the chosen folder or to replace a file.
 - **One way to fetch.** `pipeline.process_batch` holds the pauses, the 50-video cap and the stop after 3 blocks. Nothing else may loop over videos. Front-ends call it through `runner.run_batch`, which holds the lock.
 - **The outside world is passed in** as `Services`, so tests and the demo can replace it.
 - **Files are the truth.** Anything TubeText keeps for itself can be lost without losing a transcript.
@@ -42,7 +44,6 @@ Each step builds on the one before it. This section shrinks as the steps land.
 
 | Step | Where it goes |
 |---|---|
-| Side by side, SRT, VTT, JSON | More output formats behind `formatters.render`. |
 | AI pack | Joins saved files. Uses the reader, never the network. |
 | Library search | An SQLite index of the saved files, next to the settings. |
 | Doctor | Reads versions, folders and the last recorded errors. |

@@ -870,3 +870,24 @@ def test_add_while_the_save_page_works(inbox_app: App) -> None:
         assert "Added." in add_to_inbox(inbox_app)
     finally:
         inbox_app.background.worker = None
+
+
+def test_format_list(make_app: Callable[..., App], tmp_path: Path) -> None:
+    app = make_app()
+    (choice,) = [w for w in _widgets(app.root) if isinstance(w, ttk.Combobox)]
+    assert choice.get() == "Markdown (.md)"
+    assert "disabled" not in app.timestamps_button.state()
+    choice.current(2)
+    choice.event_generate("<<ComboboxSelected>>")
+    app.root.update()
+    assert app.file_format.get() == "srt"
+    assert "disabled" in app.timestamps_button.state()  # subtitles always have times
+    app.side_by_side.set(True)
+    app.options()
+    saved, _notice = load_settings(tmp_path / "config.json")
+    assert (saved.format, saved.side_by_side) == ("srt", True)
+
+
+def _widgets(widget: tk.Misc) -> list[tk.Misc]:
+    children = widget.winfo_children()
+    return [*children, *(found for child in children for found in _widgets(child))]

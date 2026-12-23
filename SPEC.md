@@ -24,9 +24,9 @@ Launched with `tubetext` (no arguments) or from a desktop shortcut. A single sma
 
 1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). Lines starting with `#` are ignored, as in `--file`. A **Paste** button next to it pastes from the clipboard.
 2. **Save to** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
-3. **Format** — two radio buttons: **Markdown (.md)** (default) and **Text (.txt)**.
+3. **Format** — a list: **Markdown (.md)** (default), **Text (.txt)**, **Subtitles (.srt)**, **Web subtitles (.vtt)**, **Data for programs (.json)**.
 4. **Options** (checkboxes, remembered between runs):
-   - Include timestamps — default ON
+   - Include timestamps — default ON; only a choice for Markdown and text
    - Also save an English version when the video is not in English — default ON
    - Use Google Translate if YouTube refuses (sends the captions to Google) — default ON
    - Save again even if it exists — default OFF, not remembered between runs
@@ -48,8 +48,9 @@ tubetext --file links.txt [options]       # one link per line; lines starting wi
 
 Options:
   -o, --out DIR          output folder (default: saved default folder)
-  -f, --format md|txt    default: md
-  --no-timestamps
+  -f, --format FORMAT    md (default), txt, srt, vtt or json
+  --side-by-side         also save original and English side by side (§7.6)
+  --no-timestamps        Markdown and text only
   --no-english           do not create the English version
   --no-google            don't send captions to Google Translate
   --force                save again even if the file already exists
@@ -60,6 +61,7 @@ Options:
 tubetext sync [--retry]             get what is new in the remembered playlists (§5.3)
 tubetext inbox [add|remove URL ...]  show or change the remembered playlists
 tubetext clean PATH ... [--force]    make clean copies of saved files (§7.4)
+tubetext pair FOLDER ... [-f md|txt] [--force]    make side-by-side files from saved files (§7.6)
   --version
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
@@ -227,7 +229,24 @@ Chosen with the window's checkbox or `--style clean`, remembered as `text_style`
 - Exit codes of `clean`: 0 fine, 1 some files couldn't be converted, 2 no transcripts found.
 
 ### 7.5 Encoding
-UTF-8 **with** BOM for `.txt` (so old Notepad shows Hindi correctly), UTF-8 **without** BOM for `.md`. Windows line endings are not required; use `\n`.
+UTF-8 **with** BOM for `.txt` (so old Notepad shows Hindi correctly), UTF-8 **without** BOM for all others. Windows line endings are not required; use `\n`.
+
+### 7.6 Side by side
+Off by default: window checkbox **Also save original and English side by side**, `--side-by-side`, remembered as `side_by_side`.
+- One extra file next to the two: `<name of the original>+en.md`, for example `… [id].hi+en.md`. It is a table with time, original and English. If text files are chosen, it is a `.txt` with the two languages below each other. With the other formats it is Markdown.
+- **Matching is by time.** A row takes 8 to 25 seconds and ends where neither language is in the middle of a line, and preferably at the end of a sentence. A line belongs to the row in which its middle is spoken. If one language has nothing in a row, its cell is empty. Every line is in exactly one row.
+- Where a line is longer than 12 seconds, as in translations, the times of its sentences are estimated, so a sentence can be one row off. The file says so, and how the English was made.
+- The file is made from the two files on disk, also later and without network: by a normal run with the option on, or by `tubetext pair FOLDER …`. Files without timestamps can't be matched.
+- It never replaces a file, and doesn't count as a transcript when TubeText looks for saved videos.
+- Exit codes of `pair`: 0 fine, 1 some files couldn't be made, 2 nothing to pair was found.
+
+### 7.7 SRT, WebVTT and JSON
+- Always with times. The names are the same as in 7.1, with the other ending. "Already saved" is decided per format.
+- **SRT and WebVTT:** cues don't overlap and have at most 84 characters (42 in scripts written without spaces). A longer line is split between words and its time is shared out. Without a length from YouTube, 8 characters per second are assumed.
+- **WebVTT** starts with `Kind`, `Language` and a comment with the same lines as the top of a text file. `&`, `<` and `>` are escaped.
+- **SRT** has no place for comments. A last cue of 2 seconds after the end of the speech has the link and how the captions were made. SRT has no escaping either: `<` before a letter becomes `‹` and `-->` becomes `->`.
+- **JSON:** `kind` is `"tubetext-transcript"`, `version` is `1`, then the keys of the front matter (7.2), then `chapters` (`start`, `title`) and `segments` (`start`, `duration` or null, `text`), one per caption line. Times are in seconds.
+- With clean style, only repeats of rolling captions are removed; these formats have no paragraphs.
 
 ## 8. Settings (remembered)
 Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/config.json` (on Windows: `%LOCALAPPDATA%\tubetext\config.json`).
@@ -241,7 +260,8 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/con
   "delay_seconds": [2, 4],
   "max_batch": 50,
   "use_google_translate": true,
-  "text_style": "standard"
+  "text_style": "standard",
+  "side_by_side": false
 }
 ```
 - First run: default folder = `Documents\YouTube Transcripts` (create it).

@@ -46,6 +46,7 @@ def saved_options(settings: Settings, demo: bool) -> BatchOptions:
         paragraph_seconds=settings.paragraph_seconds,
         delay_seconds=settings.delay_seconds,
         style=settings.text_style,
+        side_by_side=settings.side_by_side,
     )
 
 

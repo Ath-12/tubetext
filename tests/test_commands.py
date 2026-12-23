@@ -242,3 +242,22 @@ def test_clean_copies_from_the_command_line(
     assert run("clean", str(run.folder / "empty")) == 2
     assert "No transcripts saved by TubeText were found" in capsys.readouterr().err
     assert run.calls == []  # YouTube was not asked for anything
+
+
+def test_side_by_side_from_the_command_line(
+    run: Commands, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run.tracks = (make_track("hi", "Hindi", generated=True, english="Hello"),)
+    run("inbox", "add", LINK)
+    run("sync")
+    run.calls.clear()
+    capsys.readouterr()
+    assert run("pair", str(run.folder)) == 0
+    assert "3 side-by-side files made." in capsys.readouterr().out
+    assert run("pair", str(run.folder)) == 0
+    assert "0 side-by-side files made.\n3 there already." in capsys.readouterr().out
+    assert run("clean", str(run.folder)) == 0  # these files are passed over
+    assert "6 clean copies made." in capsys.readouterr().out
+    assert run("pair", str(run.state)) == 2
+    assert "No video with an original and an English" in capsys.readouterr().err
+    assert run.calls == []

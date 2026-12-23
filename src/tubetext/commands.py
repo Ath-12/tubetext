@@ -18,10 +18,11 @@ from tubetext.console import (
 )
 from tubetext.core import config
 from tubetext.core.config import Settings, SettingsError
-from tubetext.core.convert import NOT_OURS, clean_copies
+from tubetext.core.convert import NOT_OURS, ONLY_TEXT, clean_copies
 from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
 from tubetext.core.models import BatchResult, Status
+from tubetext.core.pairs import make_pairs
 from tubetext.core.pipeline import BatchOptions, Services
 from tubetext.core.runner import BusyError
 from tubetext.core.urls import parse_links
@@ -205,7 +206,7 @@ def _clean(arguments: argparse.Namespace, _session: Session) -> int:
         if result.copy is not None:
             made += 1
             print(f"Saved: {result.copy}")
-        elif result.failed or result.reason == NOT_OURS:
+        elif result.failed or result.reason in {NOT_OURS, ONLY_TEXT}:
             failed += 1
             complain(f"{result.source}: {result.reason}")
         else:
@@ -219,10 +220,48 @@ def _clean(arguments: argparse.Namespace, _session: Session) -> int:
     return EXIT_SOME_FAILED if failed else EXIT_OK
 
 
+# ---- pair
+
+
+def _describe_pair(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Put the original and its English version side by side in a new file, for every video "
+        "in a folder that has both. The files stay as they are. Nothing is downloaded."
+    )
+    parser.add_argument(
+        "folders", nargs="+", type=Path, metavar="FOLDER", help="a folder with saved files"
+    )
+    parser.add_argument("-f", "--format", choices=("md", "txt"), default="md", help="default: md")
+    parser.add_argument(
+        "--force", action="store_true", help="make another file where there is one already"
+    )
+
+
+def _pair(arguments: argparse.Namespace, _session: Session) -> int:
+    made = passed = failed = 0
+    for result in make_pairs(arguments.folders, arguments.format, another=arguments.force):
+        if result.file is not None:
+            made += 1
+            print(f"Saved: {result.file}")
+        elif result.failed:
+            failed += 1
+            complain(f"{result.original}: {result.reason}")
+        else:
+            passed += 1
+    if not made + passed + failed:
+        complain("No video with an original and an English version was found there.")
+        return EXIT_BAD_INPUT
+    print(f"{made} side-by-side {'file' if made == 1 else 'files'} made.")
+    if passed:
+        print(f"{passed} there already.")
+    return EXIT_SOME_FAILED if failed else EXIT_OK
+
+
 Describe = Callable[[argparse.ArgumentParser], None]
 Run = Callable[[argparse.Namespace, Session], int]
 COMMANDS: dict[str, tuple[Describe, Run]] = {
     "sync": (_describe_sync, _sync),
     "inbox": (_describe_inbox, _inbox),
     "clean": (_describe_clean, _clean),
+    "pair": (_describe_pair, _pair),
 }

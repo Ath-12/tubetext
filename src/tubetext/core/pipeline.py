@@ -57,6 +57,7 @@ from tubetext.core.models import (
     VideoStarted,
 )
 from tubetext.core.network import YouTubeSession
+from tubetext.core.pairs import make_pair, pair_file
 from tubetext.core.ytdlp import YtDlpClient, list_playlist
 
 _log = logging.getLogger("tubetext.pipeline")
@@ -83,6 +84,7 @@ class BatchOptions:
     use_youtube_translation: bool = True
     use_google_translation: bool = True
     style: str = formatters.STANDARD
+    side_by_side: bool = False
 
 
 @dataclass(frozen=True)
@@ -240,8 +242,10 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
     if options.force:
         saved = {}
     if is_complete(saved, options.save_english):
-        files = tuple(saved.values())
-        return Result(video_id, Status.SKIPPED, files, used_network=False)
+        pair, message = _side_by_side(saved, options)
+        status = Status.SAVED if pair else Status.SKIPPED
+        files = pair or tuple(saved.values())
+        return Result(video_id, status, files, message, used_network=False)
     if job.only_translation and saved and _translation_paused(options, services):
         return Result(
             video_id,
@@ -266,10 +270,15 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
         english = _fetch_english(video_id, original, options, services)
         if english.transcript is not None:
             new.append(english.transcript)
-    files = tuple(saved.values())
+    files, message = tuple(saved.values()), ""
     if new:
         companion = existing if existing is not None else saved.get(ENGLISH_FILE)
         files = _save(meta, new, options, services.now(), companion, job.playlist)
+        languages = [file_language(transcript.language) for transcript in new]
+        now_saved = saved | dict(zip(languages, files, strict=True))
+        lines = (new[0].segments, new[1].segments) if len(new) == 2 else None
+        pair, message = _side_by_side(now_saved, options, lines)
+        files += pair
     status = Status.SAVED if new else Status.SKIPPED
     if english.message:
         status = Status.PARTIAL
@@ -277,12 +286,36 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
         video_id,
         status,
         files,
-        english.message,
+        english.message or message,
         blocked=english.blocked,
         english_refused=english.refused,
         google_refused=english.google_refused,
         english_postponed=english.postponed,
     )
+
+
+def _side_by_side(
+    saved: Mapping[str, Path],
+    options: BatchOptions,
+    lines: tuple[tuple[Segment, ...], tuple[Segment, ...]] | None = None,
+) -> tuple[tuple[Path, ...], str]:
+    """Make the side-by-side file if it is wanted and missing. Returns it and any problem."""
+    original = next((path for language, path in saved.items() if language != ENGLISH_FILE), None)
+    english = saved.get(ENGLISH_FILE)
+    if not options.side_by_side or original is None or english is None:
+        return (), ""
+    if not options.force and pair_file(original, options.file_format).exists():
+        return (), ""
+    result = make_pair(
+        original,
+        english,
+        options.file_format,
+        lines,
+        timestamps=options.timestamps,
+        another=options.force,
+    )
+    problem = f"No side-by-side file: {result.reason}" if result.failed else ""
+    return (result.file,) if result.file else (), problem
 
 
 def _translation_paused(options: BatchOptions, services: Services) -> bool:

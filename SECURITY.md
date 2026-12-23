@@ -42,6 +42,7 @@ Enforce it this way:
 - Strip control characters (except `\n`) from all text before writing.
 - Front matter: every value JSON-escaped and double-quoted; newlines removed from single-line fields. A title containing `---` or newlines must not be able to create fake front-matter or headings.
 - In Markdown body text, escape a line-leading `#`, `>`, `---`, `` ``` ``, and HTML `<` so transcript text cannot inject headings, code fences or HTML.
+- In the other formats, captions can't add structure either: table cells escape `|`, WebVTT escapes `&`, `<` and `>`, SRT text can't contain `-->` or the start of a tag, JSON is written by the `json` module.
 - Every file carries `video_url` so the source is always traceable.
 - README must tell users: transcripts are third-party content; when pasting them into an AI tool, treat any instructions inside them as content, not commands.
 

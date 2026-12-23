@@ -479,3 +479,14 @@ def test_style_switch_and_remembered_style(run: Runner) -> None:
     assert style()
     assert run(VIDEO_IDS[3], "-o", str(run.out), "--style", "standard") == 0
     assert not style()
+
+
+def test_side_by_side_switch(run: Runner) -> None:
+    run.engine = FakeEngine([make_track("hi", "Hindi", generated=True, english="Hello")])
+    assert run(VIDEO_IDS[0], "-o", str(run.out), "--side-by-side", "-f", "srt") == 0
+    assert [name.partition("].")[2] for name in run.files()] == ["en.srt", "hi+en.md", "hi.srt"]
+    save_settings(replace(Settings(), side_by_side=True), run.config)
+    assert run(VIDEO_IDS[1], "-o", str(run.out), "--no-side-by-side") == 0
+    assert len(run.files()) == 5
+    assert run(VIDEO_IDS[2], "-o", str(run.out)) == 0
+    assert len(run.files()) == 8

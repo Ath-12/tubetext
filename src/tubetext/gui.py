@@ -55,6 +55,13 @@ DEMO_BANNER = (
     "DEMO MODE  ·  Made-up videos, nothing is downloaded. "
     f'Files go to a "{services.DEMO_FOLDER}" folder inside the folder below.'
 )
+FORMAT_NAMES = {
+    "md": "Markdown (.md)",
+    "txt": "Text (.txt)",
+    "srt": "Subtitles (.srt)",
+    "vtt": "Web subtitles (.vtt)",
+    "json": "Data for programs (.json)",
+}
 GOOGLE_OPTION = "Use Google Translate if YouTube refuses (sends the captions to Google)"
 GAP = 16  # space between sections, in pixels at 100 %
 
@@ -114,6 +121,7 @@ class App:
         self.file_format = tk.StringVar(value=settings.format)
         self.timestamps = tk.BooleanVar(value=settings.timestamps)
         self.clean = tk.BooleanVar(value=settings.text_style == CLEAN)
+        self.side_by_side = tk.BooleanVar(value=settings.side_by_side)
         self.save_english = tk.BooleanVar(value=settings.save_english)
         self.force = tk.BooleanVar(value=False)
         self.whole_playlist = tk.BooleanVar(value=False)
@@ -276,24 +284,43 @@ class App:
         body = self._section(page, row, 3, "Choose a format")
         formats = ttk.Frame(body)
         formats.grid(row=0, column=0, sticky="w")
-        ttk.Radiobutton(formats, text="Markdown (.md)", value="md", variable=self.file_format).grid(
-            row=0, column=0, sticky="w"
+        self.format_name = tk.StringVar(value=FORMAT_NAMES[self.file_format.get()])
+        choice = ttk.Combobox(
+            formats,
+            textvariable=self.format_name,
+            values=list(FORMAT_NAMES.values()),
+            state="readonly",
+            width=30,
         )
-        ttk.Radiobutton(formats, text="Text (.txt)", value="txt", variable=self.file_format).grid(
-            row=0, column=1, sticky="w", padx=(self._px(24), 0)
-        )
+        choice.grid(row=0, column=0, sticky="w")
+        choice.bind("<<ComboboxSelected>>", lambda _event: self._format_chosen(choice))
         options = [
             ("Include timestamps", self.timestamps),
             ("Clean text: chapters as headings, longer paragraphs", self.clean),
             ("Also save an English version when the video is not in English", self.save_english),
             (GOOGLE_OPTION, self.use_google),
+            ("Also save original and English side by side", self.side_by_side),
             ("Save again even if it exists", self.force),
         ]
         for number, (text, variable) in enumerate(options, start=1):
-            ttk.Checkbutton(body, text=text, variable=variable).grid(
+            button = ttk.Checkbutton(body, text=text, variable=variable)
+            button.grid(
                 row=number, column=0, sticky="w", pady=(self._px(8 if number == 1 else 2), 0)
             )
+            if variable is self.timestamps:
+                self.timestamps_button = button
+        self._format_changed()
         return row + 2
+
+    def _format_chosen(self, choice: ttk.Combobox) -> None:
+        self.file_format.set(list(FORMAT_NAMES)[choice.current()])
+        choice.selection_clear()
+        self._format_changed()
+
+    def _format_changed(self) -> None:
+        """Subtitles and data always have times."""
+        optional = self.file_format.get() in {"md", "txt"}
+        self.timestamps_button.state(["!disabled" if optional else "disabled"])
 
     # ---- links box
 
@@ -477,6 +504,7 @@ class App:
         changes: dict[str, object] = {
             "format": self.file_format.get(),
             "timestamps": self.timestamps.get(),
+            "side_by_side": self.side_by_side.get(),
             "text_style": CLEAN if self.clean.get() else STANDARD,
             "save_english": self.save_english.get(),
             "use_google_translate": self.use_google.get(),

@@ -63,7 +63,7 @@ class _Piece:
 def sections(segments: Sequence[Segment], chapters: Sequence[Chapter] = ()) -> list[Section]:
     """Return cleaned lines in paragraphs, in one section per chapter."""
     chapters = sorted(chapters, key=lambda chapter: chapter.start)
-    pieces = list(_pieces(list(_short_lines(segments)), chapters))
+    pieces = list(_pieces(list(short_lines(segments)), chapters))
     result = []
     for number in range(-1, len(chapters)):
         own = [piece for piece in pieces if piece.chapter == number]
@@ -143,7 +143,7 @@ def join(before: str, after: str) -> str:
     return f"{before} {after}"
 
 
-def _short_lines(segments: Sequence[Segment]) -> Iterator[Segment]:
+def short_lines(segments: Sequence[Segment]) -> Iterator[Segment]:
     """Split long lines into sentences.
 
     Translated text and saved files come in blocks of half a minute. The time of a sentence
@@ -172,7 +172,7 @@ def _sentences(text: str) -> list[str]:
     words: list[str] = []
     for word in _AFTER_FULL_STOP.sub(" ", text).split():
         words.append(word)
-        if _ends_sentence(word):
+        if ends_sentence(word):
             sentences.append(" ".join(words))
             words = []
     return [*sentences, " ".join(words)] if words else sentences
@@ -223,7 +223,7 @@ def _pieces(segments: Sequence[Segment], chapters: Sequence[Chapter]) -> Iterato
 
 def _paragraphs(pieces: Sequence[_Piece]) -> Iterator[Paragraph]:
     # A pause only counts in text without full stops; else it could split a sentence.
-    stops = sum(_ends_sentence(piece.text) for piece in pieces)
+    stops = sum(ends_sentence(piece.text) for piece in pieces)
     has_stops = stops * TOO_MUCH >= sum(_width(piece.text) + 1 for piece in pieces)
     words: list[str] = []  # with the space before each; joined once, as this can be long
     start, size = 0.0, 0
@@ -236,7 +236,7 @@ def _paragraphs(pieces: Sequence[_Piece]) -> Iterator[Paragraph]:
         else:
             words.append(f" {piece.text}")
         size += _width(piece.text) + 1
-        good_place = _ends_sentence(piece.text) if has_stops else piece.pause_after
+        good_place = ends_sentence(piece.text) if has_stops else piece.pause_after
         enough = size >= ENOUGH and good_place
         if enough or (size >= TOO_MUCH and piece.line_ends):
             yield Paragraph(start, "".join(words))
@@ -245,7 +245,13 @@ def _paragraphs(pieces: Sequence[_Piece]) -> Iterator[Paragraph]:
         yield Paragraph(start, "".join(words))
 
 
-def _ends_sentence(word: str) -> bool:
+def is_unspaced(text: str) -> bool:
+    """Tell whether a text has letters of a script written without spaces."""
+    return bool(_UNSPACED.search(text))
+
+
+def ends_sentence(word: str) -> bool:
+    """Tell whether a word ends a sentence, in any of the usual scripts."""
     return bool(_SENTENCE_END.search(word)) and not _NOT_AN_END.fullmatch(word)
 
 

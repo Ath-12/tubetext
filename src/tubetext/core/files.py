@@ -31,7 +31,7 @@ _SAVED_NAME = re.compile(
     r".+ \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9-]{1,35})(?: \(([0-9]{1,3})\))?"
     r"(\.clean(?: \([0-9]{1,3}\))?)?\.([a-z]{1,8})"
 )
-_EXTENSIONS = {"md", "txt"}
+_EXTENSIONS = {"md", "txt", "srt", "vtt", "json"}
 
 
 class FileSafetyError(Exception):
@@ -174,14 +174,14 @@ def write_files(
     raise FileSafetyError("There are too many copies of this transcript in the folder already.")
 
 
-def write_beside(source: Path, tag: str, content: bytes, *, another: bool = False) -> Path | None:
-    """Write a new file next to ``source``, named like it plus ``tag``.
+def write_beside(target: Path, content: bytes, *, another: bool = False) -> Path | None:
+    """Write a new file next to one that is there already, whose name it is made from.
 
-    Returns None if that name is taken; with ``another`` a number is added instead.
+    Returns None if the name is taken; with ``another`` a number is added instead.
     """
     for copy in range(1, MAX_COPIES + 1):
         number = f" ({copy})" if copy > 1 else ""
-        path = source.with_name(f"{source.stem}.{tag}{number}{source.suffix}")
+        path = target.with_name(f"{target.stem}{number}{target.suffix}")
         if path.exists() or not _write_all([path], [content]):
             if another:
                 continue

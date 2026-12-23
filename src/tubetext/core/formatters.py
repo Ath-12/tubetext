@@ -7,20 +7,30 @@ escaped here so it can't create front matter, headings, HTML or images (S5).
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from urllib.parse import quote, urlsplit
 
 from tubetext import __version__
 from tubetext.core.clean import clean_lines, sections
 from tubetext.core.languages import short_code
-from tubetext.core.models import UNKNOWN, PlaylistPlace, Section, Source, Transcript, VideoMeta
-from tubetext.core.text import paragraphs, single_line, strip_controls
+from tubetext.core.models import (
+    UNKNOWN,
+    PlaylistPlace,
+    Section,
+    Segment,
+    Source,
+    Transcript,
+    VideoMeta,
+)
+from tubetext.core.subtitles import render_json, render_srt, render_vtt
+from tubetext.core.text import clean_text, paragraphs, single_line, strip_controls
 from tubetext.core.urls import canonical_url, moment_url, playlist_url
 
-FORMATS = ("md", "txt")
+FORMATS = ("md", "txt", "srt", "vtt", "json")
 STANDARD, CLEAN = "standard", "clean"
 STYLES = (STANDARD, CLEAN)
+SIDE_BY_SIDE = "side-by-side"  # not a style to choose, but a file of its own
 TOOL = f"tubetext {__version__}"
 TEXT_RULE = "-" * 40
 HEADING = "## Transcript"
@@ -29,6 +39,8 @@ _LINE_START = re.compile(r"^([#>\-+*=~|_`\[])")
 _NUMBERED = re.compile(r"^(\d+)([.)])")
 _ESCAPED_START = re.compile(r"^\\([#>\-+*=~|_`\[])")
 _ESCAPED_NUMBER = re.compile(r"^(\d+)\\([.)])")
+JSON_LINE = re.compile(r'  "([a-z_]+)": (null|".*"),?')
+_SRT_START = re.compile(r"\d+\n\d{2}:\d{2}:\d{2},\d{3} --> ")
 _YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com"}
 
 
@@ -52,14 +64,33 @@ def render(document: Document, file_format: str) -> bytes:
         return render_markdown(document).encode("utf-8")
     if file_format == "txt":
         return render_text(document).encode("utf-8-sig")
+    segments, meta = lines_of(document), document.meta
+    if file_format == "srt":
+        label = _language_label(document.transcript)
+        return render_srt(segments, canonical_url(meta.video_id), label).encode("utf-8")
+    if file_format == "vtt":
+        language = single_line(document.transcript.language)
+        return render_vtt(segments, language, _text_header(document)).encode("utf-8")
+    if file_format == "json":
+        chapters = [(chapter.start, single_line(chapter.title)) for chapter in meta.chapters]
+        return render_json(header_values(document), chapters, segments).encode("utf-8")
     raise ValueError(f"unknown format: {file_format}")
+
+
+def lines_of(document: Document) -> list[Segment]:
+    """Return the caption lines without paragraphs, tidied. In clean style nothing is doubled."""
+    segments = document.transcript.segments
+    if document.style == CLEAN:
+        return clean_lines(segments)
+    tidy = (replace(segment, text=clean_text(segment.text)) for segment in segments)
+    return [segment for segment in tidy if segment.text]
 
 
 def render_markdown(document: Document) -> str:
     """Return the Markdown file as text."""
     meta, transcript = document.meta, document.transcript
     lines = [
-        _front_matter(document),
+        front_matter(header_values(document)),
         "",
         f"# {escape_markdown(_title(meta))}",
         "",
@@ -83,6 +114,12 @@ def render_markdown(document: Document) -> str:
 
 def render_text(document: Document) -> str:
     """Return the plain text file as text."""
+    lines = [*_text_header(document), TEXT_RULE, ""]
+    lines += text_body(document_sections(document), _body_style(document))
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _text_header(document: Document) -> list[str]:
     meta, transcript = document.meta, document.transcript
     channel = single_line(meta.channel or UNKNOWN)
     channel_url = safe_channel_url(meta.channel_url)
@@ -102,9 +139,7 @@ def render_text(document: Document) -> str:
         lines.append(f"Note: {_what_this_is(transcript)}{original} {trust}")
     elif document.companion:
         lines.append(f"Companion file: {document.companion}")
-    lines += [TEXT_RULE, ""]
-    lines += text_body(document_sections(document), _body_style(document))
-    return "\n".join(lines).rstrip("\n") + "\n"
+    return lines
 
 
 @dataclass(frozen=True)
@@ -159,31 +194,44 @@ def text_body(parts: Sequence[Section], style: BodyStyle) -> list[str]:
     return lines
 
 
-def names_companion(content: str) -> bool | None:
-    """Tell from a saved file whether it belongs to a pair; None if unclear."""
+def _header_lines(content: str) -> tuple[bool, list[str]] | None:
+    """Return the lines at the top of a saved file, and whether they are ``key: "value"``."""
     lines = content.split("\n")
     if lines[0] == "---" and "---" in lines[1:]:
-        header = lines[1 : lines.index("---", 1)]
-        if "companion_file: null" in header:
-            return False
-        return True if any(line.startswith("companion_file: ") for line in header) else None
+        return True, lines[1 : lines.index("---", 1)]
+    if lines[0] == "{":
+        found = (JSON_LINE.fullmatch(line) for line in lines[1:])
+        return True, [f"{match[1]}: {match[2]}" for match in found if match]
     if lines[0].startswith("Title: ") and TEXT_RULE in lines:
-        header = lines[: lines.index(TEXT_RULE)]
-        return any(line.startswith(("Companion file: ", "Note: ")) for line in header)
+        return False, lines[: lines.index(TEXT_RULE)]
+    if lines[0] == "WEBVTT" and "NOTE" in lines:
+        return False, content.partition("\nNOTE\n")[2].partition("\n\n")[0].split("\n")
     return None
+
+
+def names_companion(content: str) -> bool | None:
+    """Tell from the start of a saved file whether it belongs to a pair; None if unclear."""
+    header = _header_lines(content)
+    if header is None:
+        # SRT can't say it. An English file on its own then counts as complete.
+        return False if _SRT_START.match(content) else None
+    is_data, lines = header
+    if not is_data:
+        return any(line.startswith(("Companion file: ", "Note: ")) for line in lines)
+    if "companion_file: null" in lines:
+        return False
+    return True if any(line.startswith("companion_file: ") for line in lines) else None
 
 
 def playlist_of(content: str) -> str | None:
     """Return the ID of the playlist a saved file came from, or None."""
-    lines = content.split("\n")
-    if lines[0] == "---" and "---" in lines[1:]:
-        header, pattern = lines[1 : lines.index("---", 1)], r'playlist_id: "?([\w-]+)"?\s*'
-    elif lines[0].startswith("Title: ") and TEXT_RULE in lines:
-        header = lines[: lines.index(TEXT_RULE)]
-        pattern = r"Playlist: .*\(https://www\.youtube\.com/playlist\?list=([\w-]+)\), video \d+"
-    else:
+    header = _header_lines(content)
+    if header is None:
         return None
-    found = (re.fullmatch(pattern, line) for line in header)
+    pattern = r"Playlist: .*\(https://www\.youtube\.com/playlist\?list=([\w-]+)\), video \d+"
+    if header[0]:
+        pattern = r'playlist_id: "?([\w-]+)"?\s*'
+    found = (re.fullmatch(pattern, line) for line in header[1])
     return next((match[1] for match in found if match), None)
 
 
@@ -228,9 +276,16 @@ def _title(meta: VideoMeta) -> str:
     return single_line(meta.title) or meta.video_id
 
 
-def _front_matter(document: Document) -> str:
+def front_matter(values: Sequence[tuple[str, str | None]]) -> str:
+    """Return YAML front matter. JSON strings are valid YAML, so no value can break out."""
+    lines = [f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in values]
+    return "\n".join(["---", *lines, "---"])
+
+
+def header_values(document: Document) -> list[tuple[str, str | None]]:
+    """Return what is known about a file, in the order of the front matter."""
     meta, transcript = document.meta, document.transcript
-    values: list[tuple[str, str | None]] = [
+    return [
         ("title", _title(meta)),
         ("video_url", canonical_url(meta.video_id)),
         ("video_id", meta.video_id),
@@ -250,8 +305,6 @@ def _front_matter(document: Document) -> str:
         ("fetched_at", document.fetched_at.isoformat(timespec="seconds")),
         ("tool", TOOL),
     ]
-    lines = [f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in values]
-    return "\n".join(["---", *lines, "---"])
 
 
 def _playlist_values(place: PlaylistPlace | None) -> list[tuple[str, str | None]]:

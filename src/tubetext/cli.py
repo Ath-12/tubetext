@@ -63,7 +63,14 @@ def build_parser() -> argparse.ArgumentParser:
         choices=STYLES,
         help="clean: chapters as headings, longer paragraphs; default: as chosen in the window",
     )
-    parser.add_argument("--no-timestamps", action="store_true", help="leave out the timestamps")
+    parser.add_argument(
+        "--side-by-side",
+        action=argparse.BooleanOptionalAction,
+        help="also save a file with the original and the English version side by side",
+    )
+    parser.add_argument(
+        "--no-timestamps", action="store_true", help="leave out the timestamps (md, txt)"
+    )
     parser.add_argument("--no-english", action="store_true", help="don't create an English version")
     parser.add_argument(
         "--no-google",
@@ -277,6 +284,9 @@ def _options(arguments: argparse.Namespace, settings: Settings) -> BatchOptions:
         delay_seconds=settings.delay_seconds,
         force=arguments.force,
         style=arguments.style or settings.text_style,
+        side_by_side=(
+            settings.side_by_side if arguments.side_by_side is None else arguments.side_by_side
+        ),
     )
 
 

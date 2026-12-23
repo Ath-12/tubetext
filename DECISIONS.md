@@ -80,6 +80,10 @@
 | D76 | Rolling captions are only cleaned if most of the track rolls and at least 8 lines moved on | Taking out single repeats would change songs, language lessons, and people who repeat themselves. A repeat too many is better than a word too few. |
 | D77 | A clean copy is a new file, `<name>.clean.md`; the header is copied as it is | Never replace a file, and keep what the user added to it: only paragraphs that look exactly as TubeText wrote them are changed. |
 | D78 | No token saving is promised | Measured on made-up speech: 3 to 8 % fewer characters in Markdown, about 1 % in text files. The standard style already joins lines into half-minute paragraphs. |
+| D79 | The side-by-side file is one more file, `….hi+en.md`, made from the two files on disk | Works for files from earlier versions, and there is still one way to fetch. If it fails, the two transcripts are safe. |
+| D80 | Original and English are matched by time only | Matching by meaning needs a language model. Long blocks are split at sentences and their times estimated; the file says that a sentence can be one row off. |
+| D81 | SRT files end with a cue that names the source | Every file must say where it comes from (SECURITY S5), and SRT has no comments. It comes after the speech. |
+| D82 | JSON has a `version` and the same keys as the front matter | Programs can rely on it, and one reader understands all formats. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

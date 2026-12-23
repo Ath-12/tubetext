@@ -66,6 +66,7 @@ class Settings:
     max_batch: int = MAX_BATCH
     use_google_translate: bool = True
     text_style: str = STANDARD
+    side_by_side: bool = False
 
     def __post_init__(self) -> None:
         """Refuse values that make no sense or break a safety limit."""
@@ -79,6 +80,7 @@ class Settings:
             _is_int(self.max_batch) and 1 <= self.max_batch <= MAX_BATCH,
             isinstance(self.use_google_translate, bool),
             self.text_style in STYLES,
+            isinstance(self.side_by_side, bool),
         )
         if not all(checks):
             raise ValueError("invalid settings")

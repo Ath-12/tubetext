@@ -5,15 +5,32 @@ import os
 import re
 from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import takewhile
 from pathlib import Path
 
+from tubetext.core.clean import sections
 from tubetext.core.files import UNKNOWN_LANGUAGE, file_language, parse_name
-from tubetext.core.formatters import HEADING, TEXT_RULE, escape_markdown, unescape_markdown
+from tubetext.core.formatters import (
+    HEADING,
+    JSON_LINE,
+    TEXT_RULE,
+    escape_markdown,
+    unescape_markdown,
+)
 from tubetext.core.languages import ENGLISH_NAME
-from tubetext.core.models import Chapter, Paragraph, Section
-from tubetext.core.urls import LinkError, is_video_id, parse_video_id
+from tubetext.core.models import Chapter, Paragraph, Section, Segment
+from tubetext.core.subtitles import (
+    JSON_KIND,
+    json_chapters,
+    json_segments,
+    read_cues,
+    read_json,
+    source_of,
+)
+from tubetext.core.urls import LinkError, canonical_url, is_video_id, parse_video_id
 
-READABLE = frozenset({".md", ".txt"})
+READABLE = frozenset({".md", ".txt", ".srt", ".vtt", ".json"})
+MAX_FILE_BYTES = 50_000_000
 HEADER_CHARACTERS = 16_000
 DEMO_FOLDER = "_demo"
 _JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
@@ -116,6 +133,10 @@ def read_header(content: str) -> Header | None:
         header = _front_matter(lines[1:])
     elif lines and lines[0].startswith("Title: ") and TEXT_RULE in lines:
         header = _text_header(lines[: lines.index(TEXT_RULE)])
+    elif lines and lines[0] == "WEBVTT" and "NOTE" in lines:
+        header = _text_header(list(takewhile(str.strip, lines[lines.index("NOTE") + 1 :])))
+    elif lines and lines[0].rstrip() == "{":
+        header = _json_header(lines[1:])
     else:
         return None
     if header is None:
@@ -270,6 +291,13 @@ def _front_matter(lines: list[str]) -> Header | None:
     return None  # the front matter never ends
 
 
+def _json_header(lines: list[str]) -> Header | None:
+    """Read the values at the top of a JSON transcript, also if the end is cut off."""
+    found = (JSON_LINE.fullmatch(line.rstrip()) for line in lines)
+    header = {match[1]: _value(match[2]) for match in found if match}
+    return header if header.get("kind") == JSON_KIND else None
+
+
 def _value(text: str) -> str | None:
     """Read one YAML value, as TubeText or a notes program writes it."""
     text = text.strip()
@@ -293,7 +321,8 @@ def _text_header(lines: list[str]) -> Header:
         key = _TEXT_KEYS.get(name)
         if key is not None and key not in header:
             header[key] = value.strip() or None
-    name = (header.get("language_name") or "").split(" (")[0]
+    name, _bracket, note = (header.get("language_name") or "").partition(" (")
+    header["language_note"] = note.removesuffix(")") or None
     header["language_name"] = name or None
     header["language"] = "en" if name.startswith(ENGLISH_NAME) else None
     if made := _MADE_FROM.search(header.get("text_style") or ""):
@@ -344,7 +373,9 @@ def identify(path: Path) -> SavedFile | None:
 
 def _is_transcript(header: Header, start: str) -> bool:
     """Tell a renamed transcript from a note about a video with a similar header."""
-    if start.startswith("Title: "):  # read_header found the line under a text header
+    if header.get("kind") == JSON_KIND:
+        return True
+    if start.startswith(("Title: ", "WEBVTT")):  # read_header found the end of the header
         return any(
             line.startswith("Fetched: ") and " by tubetext" in line for line in start.splitlines()
         )
@@ -364,3 +395,56 @@ def find_videos(root: Path) -> dict[str, dict[str, Path]]:
     for found in sorted(files, key=lambda found: found.is_clean_copy):
         videos.setdefault(found.video_id, {}).setdefault(found.language, found.path)
     return videos
+
+
+@dataclass(frozen=True)
+class SavedText:
+    """A saved file, read whole: what is known about it, its lines and its paragraphs."""
+
+    header: Header
+    segments: tuple[Segment, ...]
+    sections: tuple[Section, ...]
+    timestamps: bool
+
+
+def read_saved(path: Path) -> SavedText | None:
+    """Read a transcript of any format, or return None if it isn't one of ours.
+
+    Raises OSError if the file can't be read.
+    """
+    if path.stat().st_size > MAX_FILE_BYTES:
+        return None
+    try:
+        content = path.read_text("utf-8-sig")
+    except UnicodeError:
+        return None
+    kind = path.suffix.lower()
+    header = _srt_header(content, path) if kind == ".srt" else read_header(content)
+    if header is None or not (kind == ".srt" or _is_transcript(header, content)):
+        return None
+    name = parse_name(path.name)
+    if name is not None and not header.get("language"):
+        header["language"] = name.language
+    if kind in {".md", ".txt"}:
+        body = read_body(content)
+        if body is None:
+            return None
+        lines = [Segment(p.start, p.text) for part in body.sections for p in part.paragraphs]
+        return SavedText(header, tuple(lines), body.sections, body.timestamps)
+    chapters: list[Chapter] = []
+    if kind == ".json":
+        data = read_json(content) or {}
+        lines, chapters = json_segments(data), json_chapters(data)
+    else:
+        lines = read_cues(content)
+    return SavedText(header, tuple(lines), tuple(sections(lines, chapters)), timestamps=True)
+
+
+def _srt_header(content: str, path: Path) -> Header | None:
+    """SRT has no header: the last cue has the link, the file name the rest."""
+    try:
+        video_id = parse_video_id(source_of(content) or "")
+    except LinkError:
+        return None
+    title = path.stem.partition(f" [{video_id}]")[0]
+    return {"title": title, "video_id": video_id, "video_url": canonical_url(video_id)}

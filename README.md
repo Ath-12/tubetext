@@ -73,8 +73,9 @@ py -m venv .venv
 | Feature | Details |
 |---|---|
 | Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
-| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt`, `--style clean`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`. |
-| Formats | Markdown or Text, with a front-matter header (title, channel, link, date, length, language, source). |
+| Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`. |
+| Formats | Markdown or text, with a header (title, channel, link, date, length, language, source). Also subtitles (SRT, WebVTT) and JSON for programs. |
+| Side by side | Optional: one more file with the original and the English version next to each other, matched by time. |
 | Clean text | Optional: YouTube's chapters become headings, paragraphs end at the end of a sentence, repeated rolling captions are removed. Files you already have can be converted with `tubetext clean`. |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
 | English version | From human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (on by default, can be turned off). |
@@ -171,6 +172,16 @@ tubetext clean "C:\path\to\your\transcripts"
 This writes a `….clean.md` next to each file and downloads nothing; your files stay as they are. Such copies have no chapters, because the older files don't contain them, and times inside a paragraph are estimated.
 
 The words and their order don't change, apart from the repeats of rolling captions. Remarks, lists and links you added to a file stay as they are. Expect better reading, not much smaller files: in our test with made-up speech, Markdown files got 3 to 8 % shorter and text files about 1 %. Only captions that repeat every line shrink a lot (about half).
+
+## Original and English side by side
+
+Tick **Also save original and English side by side**, or add `--side-by-side`. Next to the two files you get a third, `….hi+en.md`: a table with the time, the original and the English. It helps to check a translation or to learn a language. For videos you saved earlier:
+
+```powershell
+tubetext pair "C:\path\to\your\transcripts"
+```
+
+The two are matched by time. Translations come in long blocks, so a sentence can be one row too early or too late; nothing is left out. Files saved without timestamps can't be matched.
 
 ## Google Translate
 

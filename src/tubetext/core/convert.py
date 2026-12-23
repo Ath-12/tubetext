@@ -11,18 +11,27 @@ from tubetext.core.clean import sections
 from tubetext.core.files import FileSafetyError, parse_name, write_beside
 from tubetext.core.formatters import (
     CLEAN,
+    SIDE_BY_SIDE,
     BodyStyle,
     markdown_body,
     text_body,
 )
 from tubetext.core.models import Paragraph, Segment
-from tubetext.core.reader import FRONT_MATTER_END, Body, Kept, read_body, read_header, saved_files
+from tubetext.core.reader import (
+    FRONT_MATTER_END,
+    MAX_FILE_BYTES,
+    Body,
+    Kept,
+    read_body,
+    read_header,
+    saved_files,
+)
 from tubetext.core.text import single_line
 
 _log = logging.getLogger("tubetext.convert")
 TAG = "clean"
-MAX_FILE_BYTES = 50_000_000
 NOT_OURS = "Not a transcript saved by TubeText."
+ONLY_TEXT = "Only Markdown and text files have a clean style."
 NO_TEXT = "The transcript text can't be found in this file."
 CLEAN_ALREADY = "Is in clean style already."
 HAS_COPY = "Has a clean copy already."
@@ -54,12 +63,13 @@ def clean_copies(paths: Iterable[Path], *, another: bool = False) -> Iterator[Co
             except Exception:  # one odd file never stops the others
                 _log.exception("a file can't be converted")
                 result = Converted(file, reason=NO_TEXT, failed=True)
-            if result.reason != NOT_OURS:
+            if result.reason not in {NOT_OURS, ONLY_TEXT}:
                 yield result
 
 
 def clean_copy(path: Path, *, another: bool = False) -> Converted:
     """Write a clean copy of one saved file next to it."""
+    kind = path.suffix.lower()
     try:
         if path.stat().st_size > MAX_FILE_BYTES:
             return Converted(path, reason=NOT_OURS)
@@ -70,8 +80,10 @@ def clean_copy(path: Path, *, another: bool = False) -> Converted:
         _log.warning("a file can't be read", exc_info=True)
         return Converted(path, reason="The file can't be read.", failed=True)
     header = read_header(content)
-    if header is None:
-        return Converted(path, reason=NOT_OURS)
+    if header is None or header.get("text_style") == SIDE_BY_SIDE:
+        return Converted(path, reason=ONLY_TEXT if kind == ".srt" else NOT_OURS)
+    if kind in {".vtt", ".json"}:
+        return Converted(path, reason=ONLY_TEXT)
     name = parse_name(path.name)
     if (header.get("text_style") or "").startswith(CLEAN) or (
         name is not None and name.is_clean_copy
@@ -82,9 +94,9 @@ def clean_copy(path: Path, *, another: bool = False) -> Converted:
         return Converted(path, reason=NO_TEXT, failed=True)
     text = _rebuild(body, header["video_id"] or "", path.name)
     try:
-        copy = write_beside(
-            path, TAG, text.encode("utf-8-sig" if body.is_text else "utf-8"), another=another
-        )
+        data = text.encode("utf-8-sig" if body.is_text else "utf-8")
+        target = path.with_name(f"{path.stem}.{TAG}{path.suffix}")
+        copy = write_beside(target, data, another=another)
     except FileSafetyError as error:
         return Converted(path, reason=str(error), failed=True)
     return Converted(path, copy, "" if copy else HAS_COPY)

@@ -18,7 +18,7 @@ from tubetext.core.pipeline import HEADER_CHARACTERS, BatchOptions, is_complete
 from tubetext.core.text import single_line
 
 MAX_FOLDER_NAME = 60
-_READABLE = {".md", ".txt"}
+_READABLE = {".md", ".txt", ".vtt", ".json"}
 
 
 @dataclass(frozen=True)

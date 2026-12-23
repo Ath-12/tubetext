@@ -28,7 +28,7 @@ def describe(result: Result) -> str:
     """Return the one-line status of a video for the progress list."""
     names = ", ".join(path.name for path in result.files)
     if result.status is Status.SAVED:
-        return f"Saved: {names}"
+        return f"Saved: {names}" + (f" — {result.message}" if result.message else "")
     if result.status is Status.SKIPPED:
         return f"Already saved: {names}"
     if result.status is Status.PARTIAL:
