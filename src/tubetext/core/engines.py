@@ -109,7 +109,9 @@ def _api_track(transcript: ApiTranscript) -> Track:
 def _api_fetch(transcript: ApiTranscript) -> tuple[Segment, ...]:
     with _api_errors():
         fetched = transcript.fetch()
-    return not_empty(tuple(Segment(snippet.start, snippet.text) for snippet in fetched))
+    return not_empty(
+        tuple(Segment(snippet.start, snippet.text, snippet.duration) for snippet in fetched)
+    )
 
 
 def not_empty(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
@@ -195,13 +197,22 @@ def parse_json3(data: bytes) -> tuple[Segment, ...]:
     try:
         events = json.loads(data).get("events", [])
         return tuple(
-            Segment(float(event.get("tStartMs", 0)) / 1000, text)
+            Segment(
+                float(event.get("tStartMs", 0)) / 1000, text, _seconds(event.get("dDurationMs"))
+            )
             for event in events
             if (text := "".join(str(seg.get("utf8", "")) for seg in event.get("segs", []))).strip()
         )
     except (ValueError, AttributeError, TypeError):
         # "from None": the error could carry caption text into the log.
         raise FetchError(ErrorKind.UNKNOWN, "unreadable caption file") from None
+
+
+def _seconds(milliseconds: object) -> float | None:
+    """Return a duration in seconds, or None if YouTube gave none that makes sense."""
+    if isinstance(milliseconds, bool) or not isinstance(milliseconds, int | float):
+        return None
+    return milliseconds / 1000 if milliseconds > 0 else None
 
 
 def _captions(tracks: object) -> Iterator[_Caption]:

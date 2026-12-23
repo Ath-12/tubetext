@@ -29,10 +29,11 @@ class Status(StrEnum):
 
 @dataclass(frozen=True)
 class Segment:
-    """One caption line and the second it starts at."""
+    """One caption line, the second it starts at and, if known, how long it is shown."""
 
     start: float
     text: str
+    duration: float | None = None
 
 
 SegmentLoader = Callable[[], tuple[Segment, ...]]
@@ -61,6 +62,14 @@ class VideoMeta:
     duration: int | None = None
     is_live: bool = False
     original_audio: str | None = None
+
+
+@dataclass(frozen=True)
+class VideoJob:
+    """One video to save. ``folder`` replaces the folder of the batch, if given."""
+
+    video_id: str
+    folder: Path | None = None
 
 
 @dataclass(frozen=True)

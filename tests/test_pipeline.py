@@ -9,7 +9,7 @@ import pytest
 from tests.conftest import ID, NOW, FakeEngine, make_meta, make_track
 from tubetext.core.config import Settings
 from tubetext.core.errors import ErrorKind
-from tubetext.core.models import Event, Status, VideoFinished, VideoStarted
+from tubetext.core.models import Event, Status, VideoFinished, VideoJob, VideoStarted
 from tubetext.core.pipeline import (
     BatchOptions,
     Services,
@@ -93,3 +93,20 @@ def test_default_services_can_be_built_and_closed() -> None:
     assert real.engines[0].name == "youtube-transcript-api"
     assert real.now().tzinfo is not None
     real.close()
+
+
+def test_each_job_can_have_its_own_folder(tmp_path: Path) -> None:
+    other = tmp_path / "playlist"
+    jobs = ["video000001", VideoJob("video000002", other), VideoJob("video000003")]
+    batch = process_batch(
+        jobs,
+        BatchOptions(tmp_path, delay_seconds=(0, 0)),
+        services(FakeEngine([ENGLISH_TRACK])),
+        lambda _event: None,
+    )
+    assert [result.files[0].parent for result in batch.results] == [tmp_path, other, tmp_path]
+    assert [result.video_id for result in batch.results] == [
+        "video000001",
+        "video000002",
+        "video000003",
+    ]

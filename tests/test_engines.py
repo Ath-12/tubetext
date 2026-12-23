@@ -35,7 +35,7 @@ class FakeTranscript:
     def fetch(self) -> Any:
         if isinstance(self.answer, Exception):
             raise self.answer
-        return [SimpleNamespace(start=1.5, text=text) for text in self.answer]
+        return [SimpleNamespace(start=1.5, duration=2.0, text=text) for text in self.answer]
 
     def translate(self, code: str) -> "FakeTranscript":
         if isinstance(self.answer, Exception):
@@ -63,6 +63,7 @@ def test_tracks(monkeypatch: pytest.MonkeyPatch) -> None:
     auto, manual = engine(monkeypatch, fakes).list_tracks(ID)
     assert (auto.language, auto.language_name, auto.is_generated) == ("hi", "Hindi", True)
     assert [segment.text for segment in auto.fetch()] == ["a", "b"]
+    assert auto.fetch()[0].duration == 2.0
     assert auto.fetch_english is not None
     assert auto.fetch_english()[0].text == "hello"
     assert manual.fetch_english is None

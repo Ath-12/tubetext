@@ -1,6 +1,7 @@
 """Tests for the command line and whole batches."""
 
 import logging
+import re
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -78,8 +79,8 @@ def test_version_prints_number_only(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--version"])
     assert exit_info.value.code == 0
-    assert capsys.readouterr().out == "0.1.1\n"
-    assert __version__ == "0.1.1"
+    assert capsys.readouterr().out == f"{__version__}\n"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", __version__)
 
 
 def test_unknown_option_exits_with_bad_input_code() -> None:

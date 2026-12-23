@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import ID, NOW, make_meta, segments
+from tubetext import __version__
 from tubetext.core.formatters import (
     Document,
     clean_text,
@@ -44,6 +45,11 @@ ENGLISH = Transcript(
 )
 
 
+def golden(name: str) -> bytes:
+    """Return the expected file. The version is filled in, so a release doesn't break it."""
+    return (GOLDEN / name).read_bytes().replace(b"{version}", __version__.encode())
+
+
 def document(transcript: Transcript = HINDI, companion: str | None = "c.md") -> Document:
     return Document(make_meta(), transcript, companion, NOW)
 
@@ -59,18 +65,18 @@ def front_matter(text: str) -> dict[str, object]:
 
 def test_golden_markdown() -> None:
     result = render(document(companion=f"How Transformers Work [{ID}].en.md"), "md")
-    assert result == (GOLDEN / "original.md").read_bytes()
+    assert result == golden("original.md")
 
 
 def test_golden_text_has_bom() -> None:
     result = render(document(companion=f"How Transformers Work [{ID}].en.md"), "txt")
     assert result.startswith(b"\xef\xbb\xbf")
-    assert result == (GOLDEN / "original.txt").read_bytes()
+    assert result == golden("original.txt")
 
 
 def test_golden_translation_without_timestamps() -> None:
     doc = document(ENGLISH, f"How Transformers Work [{ID}].hi.md")
-    assert render(replace(doc, timestamps=False), "md") == (GOLDEN / "english.md").read_bytes()
+    assert render(replace(doc, timestamps=False), "md") == golden("english.md")
 
 
 def test_unknown_format() -> None:

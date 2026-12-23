@@ -42,6 +42,7 @@ from tubetext.core.models import (
     Track,
     Transcript,
     VideoFinished,
+    VideoJob,
     VideoMeta,
     VideoStarted,
 )
@@ -131,7 +132,7 @@ def default_services(settings: Settings) -> Services:
 
 
 def process_batch(
-    video_ids: Sequence[str],
+    videos: Sequence[str | VideoJob],
     options: BatchOptions,
     services: Services,
     on_event: EventHandler,
@@ -142,15 +143,16 @@ def process_batch(
     Setting ``stop`` ends the batch after the current video. Once YouTube refuses a
     translation, no more are asked for in this batch; captions are still saved.
     """
-    if len(video_ids) > MAX_BATCH:
+    if len(videos) > MAX_BATCH:
         raise ValueError(f"more than {MAX_BATCH} videos")
+    jobs = [as_job(video) for video in videos]
     stop = stop or threading.Event()
     results: list[Result] = []
     blocked_in_a_row = 0
-    total = len(video_ids)
-    for index, video_id in enumerate(video_ids, start=1):
-        on_event(VideoStarted(index, total, video_id))
-        result = process_video(video_id, options, services)
+    total = len(jobs)
+    for index, job in enumerate(jobs, start=1):
+        on_event(VideoStarted(index, total, job.video_id))
+        result = process_video(job, options, services)
         results.append(result)
         on_event(VideoFinished(index, total, result))
         if result.english_refused:
@@ -159,7 +161,7 @@ def process_batch(
             options = replace(options, use_google_translation=False)
         if result.used_network:
             blocked_in_a_row = blocked_in_a_row + 1 if result.blocked else 0
-        left = tuple(video_ids[index:])
+        left = tuple(job.video_id for job in jobs[index:])
         if not left:
             break
         reason = BLOCKED_MESSAGE if blocked_in_a_row >= MAX_BLOCKED_IN_A_ROW else None
@@ -178,8 +180,17 @@ def _delay(limits: tuple[float, float]) -> float:
     return random.uniform(*limits)  # noqa: S311 - not used for security
 
 
-def process_video(video_id: str, options: BatchOptions, services: Services) -> Result:
+def as_job(video: str | VideoJob) -> VideoJob:
+    """Return the job for a video given as a job or as a bare ID."""
+    return VideoJob(video) if isinstance(video, str) else video
+
+
+def process_video(video: str | VideoJob, options: BatchOptions, services: Services) -> Result:
     """Save the transcript of one video. Every failure becomes a Result."""
+    job = as_job(video)
+    video_id = job.video_id
+    if job.folder is not None:
+        options = replace(options, folder=job.folder)
     started = time.monotonic()
     try:
         result = _process(video_id, options, services)

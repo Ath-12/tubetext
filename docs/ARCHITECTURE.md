@@ -1,0 +1,48 @@
+# Architecture
+
+How TubeText is built, and where the 0.2 features go. SPEC.md says what it does; SECURITY.md has the rules that win over everything here.
+
+## Today
+
+```
+cli.py   gui.py                 front-ends: read input, show results
+     \   /
+   services.py                  real YouTube services, or the offline demo
+       |
+core/pipeline.py                process_batch(): one video after another, with pauses
+   |-- metadata.py              title, channel, date (yt-dlp, then oEmbed)
+   |-- engines.py               caption tracks: EngineA (youtube-transcript-api), EngineB (yt-dlp)
+   |-- languages.py             which track is the original, where English comes from
+   |-- google.py                Google Translate, the last source for English
+   |-- formatters.py            Markdown and text; cleans and escapes untrusted text
+   `-- files.py                 safe names, writes that never overwrite
+```
+
+Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log).
+
+Rules that keep it simple:
+
+- **`core/` knows no front-end.** It returns results and calls `on_event`; the window and the command line decide how to show them.
+- **One way to save.** Every transcript goes through `files.write_files`, which refuses to leave the chosen folder or to replace a file.
+- **One way to fetch.** `pipeline.process_batch` holds the pauses, the 50-video cap and the stop after 3 blocks. Nothing else may loop over videos.
+- **The outside world is passed in** as `Services`, so tests and the demo can replace it.
+- **Files are the truth.** Anything TubeText keeps for itself can be lost without losing a transcript.
+
+A video in a batch is a `VideoJob`: an ID and, if it needs one, its own folder. A bare ID is accepted too. A caption line is a `Segment`: start, text and, if known, duration.
+
+## Planned for 0.2
+
+Each step builds on the one before it. This section shrinks as the steps land.
+
+| Step | Where it goes |
+|---|---|
+| Playlists | Links in `urls.py`, the listing in `ytdlp.py`, and a new core module that turns a playlist into jobs. |
+| Inbox | Remembered playlists and what happened to each video, in a small file next to the settings. |
+| Clean text | A second way to turn segments into paragraphs, and a reader for files saved earlier. |
+| Side by side, SRT, VTT, JSON | More output formats behind `formatters.render`. |
+| AI pack | Joins saved files. Uses the reader, never the network. |
+| Library search | An SQLite index of the saved files, next to the settings. |
+| Doctor | Reads versions, folders and the last recorded errors. |
+| MCP server | A third front-end over the same core. Optional extra. |
+| Recordings | Speech-to-text as another source of segments. Optional extra. |
+| Window | One window for all of it. |
