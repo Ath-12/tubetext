@@ -188,7 +188,8 @@ def test_subtitle_from_elsewhere_is_refused(url: str) -> None:
     ("answer", "kind"),
     [
         (HTTPError(FakeResponse(429)), ErrorKind.BLOCKED),
-        (HTTPError(FakeResponse(500)), ErrorKind.UNKNOWN),
+        (HTTPError(FakeResponse(500)), ErrorKind.SERVER),
+        (HTTPError(FakeResponse(404)), ErrorKind.UNKNOWN),
         (TransportError("no route"), ErrorKind.NETWORK),
         (DownloadError("Private video"), ErrorKind.PRIVATE),
     ],

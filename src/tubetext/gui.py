@@ -19,6 +19,7 @@ from tkinter import filedialog, ttk
 
 from tubetext import look, services
 from tubetext.background import CRASH_MESSAGE, Background, Outcome, Put, Work
+from tubetext.check_window import CheckWindow
 from tubetext.core.config import (
     NOTICE,
     UNREADABLE,
@@ -106,6 +107,7 @@ class App:
         self._closing = False
         self._links: ParsedLinks = ParsedLinks((), ())
         self.picker: PlaylistPicker | None = None
+        self.checks: CheckWindow | None = None
         self._hint_shown = False
         self._listed: _Listed | None = None
         self._left = 0
@@ -220,6 +222,9 @@ class App:
             text="Save YouTube transcripts as Markdown or text files",
             style="Subtle.TLabel",
         ).grid(row=1, column=1, sticky="w")
+        header.columnconfigure(1, weight=1)
+        self.check_button = ttk.Button(header, text="Check", command=self.check)
+        self.check_button.grid(row=0, column=2, rowspan=2, sticky="e")
         return 1
 
     def _build_banner(self, page: ttk.Frame, row: int) -> int:
@@ -560,6 +565,15 @@ class App:
             self.root.destroy()
 
     # ---- other buttons and closing
+
+    def check(self) -> None:
+        """Open the window that says what is wrong and what to do."""
+        if self.checks is not None and self.checks.window.winfo_exists():
+            self.checks.show()
+            self.checks.window.lift()
+            return
+        self.checks = CheckWindow(self.root, self.ui, self.settings, demo=self.demo)
+        self.checks.show()
 
     def open_folder(self) -> None:
         """Open the output folder in Explorer."""

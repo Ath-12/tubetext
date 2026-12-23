@@ -16,6 +16,9 @@ class ErrorKind(Enum):
     NETWORK = "network"
     PO_TOKEN = "po-token"  # noqa: S105 - the name of an error, not a secret
     EMPTY = "empty"
+    NO_WORDS = "no-words"
+    OUTDATED = "outdated"
+    SERVER = "youtube-problem"
     TRANSLATOR = "translator"
     UNCLEAR_LANGUAGE = "unclear-language"
     NO_PLAYLIST = "no-playlist"
@@ -46,8 +49,20 @@ _MESSAGES = {
     ErrorKind.LIVE: "This video is live or hasn't started yet. Try again after it ends.",
     ErrorKind.BLOCKED: BLOCKED_MESSAGE,
     ErrorKind.NETWORK: "YouTube can't be reached. Check your internet connection and try again.",
-    ErrorKind.PO_TOKEN: "YouTube didn't give out the captions of this video.",
-    ErrorKind.EMPTY: "YouTube returned an empty transcript. Try again later.",
+    ErrorKind.PO_TOKEN: (
+        "YouTube gives out the captions of this video only with a special token, which TubeText "
+        "doesn't support. There is nothing to change on your computer. It may work another day."
+    ),
+    ErrorKind.EMPTY: (
+        "YouTube sent an empty answer instead of the captions, so nothing was saved. "
+        "Try again later."
+    ),
+    ErrorKind.NO_WORDS: ("The captions of this video have no words, only notes such as [Music]."),
+    ErrorKind.OUTDATED: (
+        "YouTube probably changed something that TubeText's libraries don't understand yet. "
+        'Update them: the Check button or "tubetext doctor" shows how.'
+    ),
+    ErrorKind.SERVER: "YouTube has a problem of its own right now. Try again later.",
     ErrorKind.TRANSLATOR: "Google Translate didn't answer.",
     ErrorKind.UNCLEAR_LANGUAGE: (
         "This video is dubbed and YouTube didn't say which language is the original. "
@@ -62,7 +77,13 @@ _MESSAGES = {
 }
 
 # Only these are worth a second try with the other engine (SPEC 6.2).
-_FALLBACK_KINDS = {ErrorKind.PO_TOKEN, ErrorKind.EMPTY, ErrorKind.UNKNOWN}
+_FALLBACK_KINDS = {
+    ErrorKind.PO_TOKEN,
+    ErrorKind.EMPTY,
+    ErrorKind.OUTDATED,
+    ErrorKind.SERVER,
+    ErrorKind.UNKNOWN,
+}
 
 # The first match wins, so the order matters.
 _PHRASES: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
@@ -102,6 +123,25 @@ _PHRASES: tuple[tuple[ErrorKind, tuple[str, ...]], ...] = (
             "connection aborted",
             "connection reset",
             "network is unreachable",
+            "connection broken",
+            "certificate verify failed",
+        ),
+    ),
+    (
+        ErrorKind.SERVER,
+        (
+            *(f"http error {code}" for code in (500, 502, 503, 504)),
+            *(f"{code} server error" for code in (500, 502, 503, 504)),
+        ),
+    ),
+    (
+        ErrorKind.OUTDATED,
+        (  # yt-dlp adds the first one to every error it did not expect
+            "please report this issue",
+            "unable to extract",
+            "failed to extract any player response",
+            "failed to parse json",
+            "not parsable",
         ),
     ),
 )
@@ -124,6 +164,14 @@ class FetchError(Exception):
     def can_fall_back(self) -> bool:
         """Whether the other engine may succeed where this one failed."""
         return self.kind in _FALLBACK_KINDS
+
+
+def explain(kind: str) -> str:
+    """Return the sentence for a stored kind of error."""
+    try:
+        return _MESSAGES[ErrorKind(kind)]
+    except ValueError:
+        return _MESSAGES[ErrorKind.UNKNOWN]
 
 
 def classify_text(text: str) -> ErrorKind:

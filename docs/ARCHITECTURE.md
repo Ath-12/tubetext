@@ -6,7 +6,7 @@ How TubeText is built, and where the 0.2 features go. SPEC.md says what it does;
 
 ```
 cli.py   gui.py                 front-ends: read input, show results
-commands.py  inbox_page.py  library_page.py   the other commands and pages; panel.py and background.py are shared by all pages
+commands.py  inbox_page.py  library_page.py  check_window.py   the other commands and pages; panel.py and background.py are shared by all pages
      \   /
    services.py                  real YouTube services, or the offline demo
        |
@@ -26,7 +26,7 @@ core/pipeline.py                process_batch(): one video after another, with p
    `-- files.py                 safe names, writes that never overwrite
 ```
 
-Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them), `convert.py` (clean copies of saved files), `pack.py` and `tokens.py` (one file for an AI from many saved files), `library.py` and `folding.py` (the search index, and how words are compared).
+Shared by all of them: `models.py` (data classes), `errors.py` (one error type, plain-English messages), `urls.py` (link to video ID), `network.py` and `ytdlp.py` (the only ways onto the network), `config.py` (settings and log), `history.py` (which videos and playlists failed, and when), `locks.py` (locks between programs), `reader.py` (reads saved files back, also after the user edited them), `convert.py` (clean copies of saved files), `pack.py` and `tokens.py` (one file for an AI from many saved files), `library.py` and `folding.py` (the search index, and how words are compared), `doctor.py` (what can be wrong on this computer; every check returns a `Check` with advice).
 
 Rules that keep it simple:
 
@@ -44,7 +44,6 @@ Each step builds on the one before it. This section shrinks as the steps land.
 
 | Step | Where it goes |
 |---|---|
-| Doctor | Reads versions, folders and the last recorded errors. |
 | MCP server | A third front-end over the same core. Optional extra. |
 | Recordings | Speech-to-text as another source of segments. Optional extra. |
 | Window | One window for all of it. |

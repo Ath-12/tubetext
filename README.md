@@ -218,6 +218,8 @@ YouTube publishes no limit and may temporarily block a connection that asks too 
 
 ## FAQ
 
+**Something doesn't work.** Click **Check** in the window, or run `tubetext doctor`. It says what is wrong and what to do: wait because YouTube blocks you, update, choose another folder, and so on. Nothing is sent over the internet, unless you ask it to send one single request to YouTube (**Ask YouTube once** or `--online`).
+
 **Transcripts stopped downloading.** YouTube changes often. Update the engines: `pipx runpip tubetext install -U yt-dlp youtube-transcript-api`. For a new TubeText version: `pipx upgrade tubetext`.
 
 **Where are settings and logs?** Settings: `%LOCALAPPDATA%\tubetext\config.json`. Log: `%LOCALAPPDATA%\tubetext\Logs\tubetext.log`. No transcript text is ever logged.

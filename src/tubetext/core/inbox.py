@@ -51,6 +51,7 @@ _ONCE_MORE = (168,)
 _WAITS: dict[str, tuple[int, ...]] = {
     NO_ENGLISH: _SOON,
     ErrorKind.NO_CAPTIONS.value: _RARELY,
+    ErrorKind.NO_WORDS.value: _RARELY,
     ErrorKind.LIVE.value: (3, 6, 12, 24, 24, 24, 24, 72, 168),
     ErrorKind.PRIVATE.value: _ONCE_MORE,
     ErrorKind.UNAVAILABLE.value: _ONCE_MORE,

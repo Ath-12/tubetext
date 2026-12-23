@@ -149,8 +149,7 @@ class Library:
         self.root = root.resolve()
         if not self.root.is_dir():
             raise LibraryError(f"There is no such folder: {root}")
-        name = hashlib.sha256(os.path.normcase(self.root).encode("utf-8", "replace"))
-        self._file = state / INDEX_FOLDER / f"{name.hexdigest()[:16]}.db"
+        self._file = index_file(state, self.root)
         with _plainly():
             self._file.parent.mkdir(parents=True, exist_ok=True)
             try:
@@ -564,6 +563,36 @@ class Library:
             duration,
             saved,
         )
+
+
+def index_file(state: Path, root: Path) -> Path:
+    """Return where the index of a folder is."""
+    name = hashlib.sha256(os.path.normcase(root.resolve()).encode("utf-8", "replace"))
+    return state / INDEX_FOLDER / f"{name.hexdigest()[:16]}.db"
+
+
+def check_index(state: Path, root: Path) -> int | None:
+    """Return how many videos the index of a folder has, or None if there is no index yet.
+
+    Nothing is changed. Raises LibraryError if the index is damaged or can't be made.
+    """
+    file = index_file(state, root)
+    try:
+        with contextlib.closing(sqlite3.connect(":memory:")) as base:
+            base.execute("CREATE VIRTUAL TABLE words USING fts5(text)")
+        if not file.exists():
+            return None
+        with contextlib.closing(sqlite3.connect(file, timeout=_WAIT_SECONDS)) as base:
+            if _version(base) != VERSION:
+                return None
+            (answer,) = base.execute("PRAGMA quick_check(1)").fetchone()
+            if answer != "ok":
+                raise LibraryError("The search index is damaged.")
+            (count,) = base.execute("SELECT count(DISTINCT video) FROM file").fetchone()
+            return int(count)
+    except (sqlite3.Error, OSError) as error:
+        _log.warning("the index can't be read", exc_info=True)
+        raise LibraryError("The search index can't be read.") from error
 
 
 def excerpt(hit: Hit, width: int) -> tuple[str, tuple[tuple[int, int], ...]]:

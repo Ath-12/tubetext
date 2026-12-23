@@ -131,11 +131,13 @@ def test_infinite_durations_are_unknown() -> None:
     ("data", "kind"),
     [
         (b"", ErrorKind.EMPTY),
-        (b"<html>secret</html>", ErrorKind.UNKNOWN),
-        (b"[]", ErrorKind.UNKNOWN),
-        (b'{"events": [5]}', ErrorKind.UNKNOWN),
-        (b'{"events": null}', ErrorKind.UNKNOWN),
-        (b"\xff\xfe\x00", ErrorKind.UNKNOWN),
+        (b"<html>secret</html>", ErrorKind.OUTDATED),
+        (b'<html><a href="https://www.google.com/sorry/index">secret</a>', ErrorKind.BLOCKED),
+        (b'  <!doctype html><div class="g-recaptcha">secret</div>', ErrorKind.BLOCKED),
+        (b"[]", ErrorKind.OUTDATED),
+        (b'{"events": [5]}', ErrorKind.OUTDATED),
+        (b'{"events": null}', ErrorKind.OUTDATED),
+        (b"\xff\xfe\x00", ErrorKind.OUTDATED),
     ],
 )
 def test_bad_json3(data: bytes, kind: ErrorKind) -> None:

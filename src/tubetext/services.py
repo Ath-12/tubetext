@@ -10,10 +10,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from tubetext.core import config
+from tubetext.core import config, doctor
 from tubetext.core.config import Settings
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.models import Chapter, ListedVideo, Playlist, Segment, Track, VideoMeta
+from tubetext.core.network import YouTubeSession
 from tubetext.core.pipeline import BatchOptions, Services, default_services
 
 FAKE_ENGINE_VARIABLE = "TUBETEXT_FAKE_ENGINE"
@@ -34,6 +35,28 @@ def output_folder(folder: Path, demo: bool) -> Path:
 def state_folder(demo: bool) -> Path:
     """Return where TubeText remembers things. The demo keeps its own memory."""
     return config.state_folder() / DEMO_FOLDER if demo else config.state_folder()
+
+
+def doctor_place(folder: Path, demo: bool) -> doctor.Place:
+    """Return what the doctor looks at. ``folder`` is where files go."""
+    problem = ""
+    try:
+        config.read_settings(config.config_path())
+    except config.SettingsError as error:
+        path = config.config_path()
+        problem = str(error).replace(str(path), doctor.plain(path))
+    return doctor.Place(folder, state_folder(demo), config.log_path(), problem)
+
+
+def ask_youtube(demo: bool) -> doctor.Check:
+    """Send one request to YouTube to see whether it answers. The demo sends nothing."""
+    if demo:
+        return doctor.Check("YouTube", doctor.State.NOTE, "Demo mode: nothing was sent.")
+    session = YouTubeSession()
+    try:
+        return doctor.ask_youtube(session, state_folder(demo))
+    finally:
+        session.close()
 
 
 def saved_options(settings: Settings, demo: bool) -> BatchOptions:

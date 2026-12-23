@@ -91,6 +91,7 @@ def list_playlists(
         )
         errors.append(ListingError("", ErrorKind.UNKNOWN, message))
     with fetch_lock(state):
+        history = History(state)
         for number, playlist_id in enumerate(playlist_ids[:MAX_PLAYLISTS]):
             if number:
                 services.wait(stop, pause_seconds(delay_seconds))
@@ -98,9 +99,11 @@ def list_playlists(
                 break
             try:
                 playlists.append(services.playlist(playlist_id))
+                history.record_playlist(playlist_id, None)
             except FetchError as error:
                 _log.warning("%s: %s", playlist_id, error, exc_info=True)
                 errors.append(ListingError(playlist_id, error.kind, error.message))
+                history.record_playlist(playlist_id, error.kind)
                 if error.kind is ErrorKind.BLOCKED:
                     break
     return playlists, errors

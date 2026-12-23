@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any
+from xml.etree.ElementTree import ParseError
 
 import pytest
 import requests
@@ -14,6 +15,7 @@ from youtube_transcript_api import (
     TranscriptsDisabled,
     VideoUnavailable,
     VideoUnplayable,
+    YouTubeDataUnparsable,
 )
 
 from tests.conftest import ID
@@ -93,7 +95,12 @@ ERRORS: list[tuple[Exception, ErrorKind]] = [
     (requests.ConnectionError("down"), ErrorKind.NETWORK),
     (requests.Timeout("slow"), ErrorKind.NETWORK),
     (FetchError(ErrorKind.BLOCKED), ErrorKind.BLOCKED),
-    (KeyError("new YouTube format"), ErrorKind.UNKNOWN),
+    (KeyError("new YouTube format"), ErrorKind.OUTDATED),
+    (YouTubeDataUnparsable(ID), ErrorKind.OUTDATED),
+    (AttributeError("'NoneType' object has no attribute 'get'"), ErrorKind.OUTDATED),
+    (ParseError("no element found: line 1, column 0"), ErrorKind.EMPTY),
+    (ParseError("mismatched tag: line 1, column 9"), ErrorKind.OUTDATED),
+    (RuntimeError("no idea"), ErrorKind.UNKNOWN),
 ]
 
 
@@ -114,6 +121,33 @@ def test_fetch_and_translate_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         assert error.value.kind is ErrorKind.BLOCKED
 
 
+@pytest.mark.parametrize("text", ["[Music]", "\u266a \u266a", "[\u0938\u0902\u0917\u0940\u0924]"])
+def test_a_track_without_words_is_not_a_transcript(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    (track,) = engine(monkeypatch, [FakeTranscript("hi", True, [text, " "], ())]).list_tracks(ID)
+    with pytest.raises(FetchError) as error:
+        track.fetch()
+    assert error.value.kind is ErrorKind.NO_WORDS
+    assert not error.value.can_fall_back
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("HTTP Error 503: Service Unavailable", ErrorKind.SERVER),
+        ("500 Server Error: Internal Server Error for url", ErrorKind.SERVER),
+        ("HTTP Error 429: Too Many Requests", ErrorKind.BLOCKED),
+        ("Unable to extract yt initial data; please report this issue on", ErrorKind.OUTDATED),
+        ("Private video. please report this issue on", ErrorKind.PRIVATE),
+        ("certificate verify failed: unable to get local issuer", ErrorKind.NETWORK),
+        ("getaddrinfo failed; please report this issue on", ErrorKind.NETWORK),
+    ],
+)
+def test_kinds_of_messages(text: str, kind: ErrorKind) -> None:
+    assert classify_text(text) is kind
+
+
 def test_no_tracks_means_no_captions(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(FetchError) as error:
         engine(monkeypatch, []).list_tracks(ID)
@@ -129,7 +163,13 @@ def test_every_error_has_a_plain_message(kind: ErrorKind) -> None:
 
 def test_only_some_errors_fall_back() -> None:
     kinds = {kind for kind in ErrorKind if FetchError(kind).can_fall_back}
-    assert kinds == {ErrorKind.PO_TOKEN, ErrorKind.EMPTY, ErrorKind.UNKNOWN}
+    assert {kind.value for kind in kinds} == {
+        "po-token",
+        "empty",
+        "outdated",
+        "youtube-problem",
+        "unknown",
+    }
 
 
 @pytest.mark.parametrize(

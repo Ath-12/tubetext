@@ -12,6 +12,8 @@
 - A stop after 3 blocked videos in a row.
 - After YouTube refuses one translation, no more translations are asked for in that run.
 
+- `tubetext doctor` sends nothing. `tubetext doctor --online` sends one request, and none while something is being fetched.
+
 ## Guidance, not a guarantee
 
 - Fetch about 20 videos per run.

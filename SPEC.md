@@ -20,7 +20,7 @@ No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
 One shared core engine, two front-ends:
 
 ### 4.1 Desktop window (main way to use it)
-Launched with `tubetext` (no arguments) or from a desktop shortcut. One window with three pages: **Save**, **Inbox** (§5.3) and **Library** (§7.9). The Save page, top to bottom:
+Launched with `tubetext` (no arguments) or from a desktop shortcut. The **Check** button at the top opens the doctor (§10.1). One window with three pages: **Save**, **Inbox** (§5.3) and **Library** (§7.9). The Save page, top to bottom:
 
 1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). Lines starting with `#` are ignored, as in `--file`. A **Paste** button next to it pastes from the clipboard.
 2. **Save to** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
@@ -64,6 +64,7 @@ tubetext clean PATH ... [--force]    make clean copies of saved files (§7.4)
 tubetext pair FOLDER ... [-f md|txt] [--force]    make side-by-side files from saved files (§7.6)
 tubetext pack PATH ... [options]     put saved transcripts into one file for an AI (§7.8)
 tubetext search WORDS ... [options]  find words in everything that was saved (§7.9)
+tubetext doctor [--online]          say what is wrong and what to do about it (§10.1)
   --version
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
@@ -124,6 +125,8 @@ Needed: title, channel name, channel URL, upload date, duration, video URL.
 - If yt-dlp's request for the video details is refused (429 or "not a bot"), the video counts as IP-blocked at once: no oEmbed, no engines.
 - Do **not** fall back on these, they're final: video unavailable / private / removed, age-restricted, members-only, no captions at all. Report them.
 - **IP blocked / HTTP 429** (`RequestBlocked`, `IpBlocked`, 429): stop the batch after 3 such errors in a row with: "YouTube is temporarily blocking requests from your internet connection. Wait 30–60 minutes or switch network (e.g. phone hotspot), then try again." Never retry in a tight loop. 
+- **Different causes get different messages**, because they need different actions: temporarily blocked (wait), the libraries don't understand YouTube any more (update), YouTube wants a special token (nothing to do; not supported), YouTube has a problem of its own (5xx, wait), no internet, no captions, captions without words (only `[Music]` or `♪`), private, removed, members-only, age-restricted, live. An answer that TubeText can't sort says so and points to the log.
+- **An empty answer is a failure.** Nothing is saved from it, and neither from a track without a single word.
 - **Translation refused** (a block or 429 only while asking for YouTube's translation): save the original, say that YouTube is refusing translations right now, and ask for no more YouTube translations in this batch. It does not count towards the IP-block stop. Human-made English tracks are still saved. No automatic retry: running the same links later fetches only the English.
 
 ### 6.3 Choosing the language tracks
@@ -299,6 +302,13 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/con
 
 ## 10. Logging
 Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext.log` (1 MB × 3). Log engine used, errors with tracebacks, timings. Never log transcript text. GUI has no log viewer in v0.1.0; README says where the log is.
+
+### 10.1 Doctor
+`tubetext doctor` and the **Check** button say what is wrong and what to do next: versions of TubeText, Python and the two YouTube libraries (yt-dlp older than 60 days is worth a note), settings, the user's folder (is there, can be written to, has 100 MB free), TubeText's own folder, the search index, whether a fetch is running, the failures of videos and playlists in the last 7 days by cause, and unexpected errors in the log.
+- **Nothing is sent** by itself. `--online` or **Ask YouTube once** sends exactly one request, for the page of one fixed public video, without following a redirect, and never while something is being fetched.
+- It repairs and changes nothing. It makes one empty file in the folder to see whether that works, and removes it at once.
+- **The report can be copied and shared:** no names or IDs of videos or playlists, and `~` for the user's own Windows folder. Other folder names are shown as they are.
+- Exit codes: 0 no problem, 1 a problem was found.
 
 ## 11. Project layout
 ```

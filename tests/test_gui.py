@@ -16,9 +16,10 @@ from tkinter import ttk
 import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
-from tubetext import gui, inbox_page, library_page, look, services
+from tubetext import check_window, gui, inbox_page, library_page, look, services
 from tubetext.background import CRASH_MESSAGE
 from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings
+from tubetext.core.doctor import Check, State
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError
 from tubetext.core.history import History
@@ -1074,3 +1075,78 @@ def test_closing_while_the_library_reads(library_app: App, monkeypatch: pytest.M
         while app.root.winfo_exists():
             assert time.monotonic() < end
             app.root.update()
+
+
+# ---- the check window
+
+
+def checked(app: App) -> str:
+    app.check()
+    assert app.checks is not None
+    checks = app.checks
+    wait_until(app, lambda: not checks.background.running)
+    return checks.text.get("1.0", "end")
+
+
+def test_check_window(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = library_app
+    asked: list[bool] = []
+
+    def ask(demo: bool) -> Check:
+        asked.append(demo)
+        return Check("YouTube", State.PROBLEM, "It says no.", "Wait.")
+
+    monkeypatch.setattr(services, "ask_youtube", ask)
+    text = checked(app)
+    assert "Files can be saved in" in text
+    assert asked == []
+    window = app.checks
+    assert window is not None
+    assert window.message.get() == "No problem found."
+    window.ask()
+    wait_until(app, lambda: not window.background.running)
+    assert asked == [False]
+    assert "It says no." in window.text.get("1.0", "end")
+    assert window.message.get() == "One problem found."
+    window.copy()
+    assert "PROBLEM  YouTube: It says no." in app.root.clipboard_get()
+    app.check()
+    assert app.checks is window  # not a second one
+    window.close()
+    assert not window.window.winfo_exists()
+
+
+def test_check_window_closed_too_early(library_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, go = library_app, threading.Event()
+
+    def slow(_place: object) -> Iterator[Check]:
+        go.wait(5)
+        yield Check("One", State.OK, "Fine.")
+
+    monkeypatch.setattr(check_window, "examine", slow)
+    app.check()
+    window = app.checks
+    assert window is not None
+    window.close()
+    assert window.window.state() == "withdrawn"
+    app.check()  # changed their mind
+    assert app.checks is window
+    assert not window._closing
+    window.close()
+    go.set()
+    wait_until(app, lambda: not window.background.running)
+    assert not window.window.winfo_exists()
+
+
+def test_check_window_while_fetching_and_in_the_demo(
+    make_app: Callable[..., App], own_state: Path
+) -> None:
+    app = make_app(demo=True)
+    with fetch_lock(app.state_folder):
+        assert "being fetched right now" in checked(app)
+    assert app.checks is not None
+    app.checks.ask()
+    checks = app.checks
+    wait_until(app, lambda: not checks.background.running)
+    assert "nothing was sent" in checks.text.get("1.0", "end")
+    checks.close()

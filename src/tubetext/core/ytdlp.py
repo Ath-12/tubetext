@@ -112,7 +112,7 @@ class YtDlpClient:
         try:
             data: bytes = self._client().urlopen(url).read(MAX_SUBTITLE_BYTES + 1)
         except HTTPError as error:
-            kind = ErrorKind.BLOCKED if error.status == 429 else ErrorKind.UNKNOWN
+            kind = classify_text(f"HTTP Error {error.status}")
             raise FetchError(kind, f"HTTP {error.status}") from error
         except TransportError as error:
             raise FetchError(ErrorKind.NETWORK, str(error)) from error
@@ -198,12 +198,14 @@ _INCOMPLETE = {ErrorKind.BLOCKED, ErrorKind.NETWORK}
 def _playlist_problem(text: str) -> ErrorKind:
     """Tell a hidden or deleted playlist apart from other failures."""
     kind = classify_text(text)
-    if kind in _INCOMPLETE:
+    if kind in {*_INCOMPLETE, ErrorKind.SERVER}:
         return kind
     hidden = ("does not exist", "unviewable", "youtube said", "private", "unable to recognize")
-    if kind is not ErrorKind.UNKNOWN or any(phrase in text.lower() for phrase in hidden):
+    if any(phrase in text.lower() for phrase in hidden):
         return ErrorKind.NO_PLAYLIST
-    return ErrorKind.UNKNOWN
+    if kind in {ErrorKind.UNKNOWN, ErrorKind.OUTDATED}:
+        return kind
+    return ErrorKind.NO_PLAYLIST
 
 
 def _limited(send: Callable[[Any], Any]) -> Callable[[Any], Any]:

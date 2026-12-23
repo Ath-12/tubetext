@@ -64,6 +64,7 @@ Enforce it this way:
 
 ### S8. Privacy
 - Logs contain no transcript text. Logs and config stay on the user's machine.
+- `history.json` remembers failures: IDs of videos and playlists, the kind of error and the time, no titles and no text. The doctor's report has none of the IDs.
 - The search index does contain the text of the saved transcripts. It lies next to the settings, never leaves the computer, and what is no longer in the folder is wiped from it at the next search (`secure_delete`).
 - The repo must not contain any transcripts, personal paths, or the user's config.
 

@@ -21,6 +21,7 @@ from tubetext.console import (
 from tubetext.core import config
 from tubetext.core.config import Settings, SettingsError
 from tubetext.core.convert import NOT_OURS, ONLY_TEXT, clean_copies
+from tubetext.core.doctor import State, examine, report
 from tubetext.core.files import FileSafetyError
 from tubetext.core.formatters import timestamp
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
@@ -69,7 +70,9 @@ def main(argv: Sequence[str], make_services: ServicesFactory) -> int:
     try:
         settings = config.read_settings(config.config_path())
     except SettingsError as error:
-        return _refuse(error, EXIT_BAD_INPUT)
+        if argv[0] != "doctor":  # it says itself what is wrong with them
+            return _refuse(error, EXIT_BAD_INPUT)
+        settings = Settings()
     demo = services.demo_enabled()
     options = services.saved_options(settings, demo)
     if demo:
@@ -429,6 +432,30 @@ def _say_progress() -> Callable[[int, int], None]:
     return report
 
 
+# ---- doctor
+
+
+def _describe_doctor(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Look at the versions, your folder, the search index and the last failures, and say "
+        "what to do. Nothing is sent over the internet."
+    )
+    parser.add_argument(
+        "--online", action="store_true", help="also send one single request to YouTube"
+    )
+
+
+def _doctor(arguments: argparse.Namespace, session: Session) -> int:
+    demo = services.demo_enabled()
+    checks = list(examine(services.doctor_place(session.options.folder, demo)))
+    if arguments.online:
+        checks.append(services.ask_youtube(demo))
+    print(report(checks))
+    if not arguments.online:
+        print("\nNo request was sent. To ask YouTube once: tubetext doctor --online")
+    return EXIT_SOME_FAILED if any(c.state is State.PROBLEM for c in checks) else EXIT_OK
+
+
 Describe = Callable[[argparse.ArgumentParser], None]
 Run = Callable[[argparse.Namespace, Session], int]
 COMMANDS: dict[str, tuple[Describe, Run]] = {
@@ -438,4 +465,5 @@ COMMANDS: dict[str, tuple[Describe, Run]] = {
     "pair": (_describe_pair, _pair),
     "pack": (_describe_pack, _pack),
     "search": (_describe_search, _search),
+    "doctor": (_describe_doctor, _doctor),
 }

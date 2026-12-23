@@ -10,10 +10,11 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
-from tubetext import cli
+from tubetext import cli, services
 from tubetext.core import config
 from tubetext.core.config import Settings, save_settings
-from tubetext.core.errors import ErrorKind, FetchError
+from tubetext.core.doctor import Check, State
+from tubetext.core.errors import ErrorKind, FetchError, explain
 from tubetext.core.inbox import Inbox
 from tubetext.core.models import ListedVideo, Playlist, Track
 from tubetext.core.pipeline import Services
@@ -322,6 +323,51 @@ def test_quoted_words_arrive_without_quotes(
         assert "Without quotes they can stand anywhere." in capsys.readouterr().out
     assert run("search", "work", "transformers") == 0
     assert run("search", "\u201cwork", "transformers\u201d") == 1
+
+
+def test_doctor(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    run.folder.mkdir()
+    assert run("doctor") == 0
+    text = capsys.readouterr().out
+    assert "ok       Your folder: Files can be saved in" in text
+    assert "No request was sent." in text
+    run("inbox", "add", LINK)
+    run.failing = ErrorKind.PO_TOKEN
+    run("sync")
+    capsys.readouterr()
+    assert run("doctor") == 0
+    text = capsys.readouterr().out
+    assert "note     Last failures: 3 \u00d7 YouTube gives out the captions" in text
+    run.no_list = True
+    run("sync")
+    capsys.readouterr()
+    run("doctor")
+    assert explain("no-playlist") in capsys.readouterr().out
+
+
+def test_doctor_with_damaged_settings(run: Commands, capsys: pytest.CaptureFixture[str]) -> None:
+    file = run.state / "config.json"
+    file.write_text("{", "utf-8")
+    assert run("doctor") == 1
+    assert "PROBLEM  Settings:" in capsys.readouterr().out
+    assert file.read_text("utf-8") == "{"  # looked at, not repaired
+
+
+def test_doctor_asks_youtube_only_if_told_to(
+    run: Commands, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[bool] = []
+
+    def ask(demo: bool) -> Check:
+        asked.append(demo)
+        return Check("YouTube", State.PROBLEM, "No.")
+
+    monkeypatch.setattr(services, "ask_youtube", ask)
+    run("doctor")
+    assert asked == []
+    assert run("doctor", "--online") == 1
+    assert asked == [False]
+    assert "PROBLEM  YouTube: No." in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("number", ["0", "-1", "201", "x"])

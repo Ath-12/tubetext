@@ -10,11 +10,16 @@
 - **SRT, WebVTT and JSON** output.
 - **AI pack:** `tubetext pack` puts many saved transcripts into one file with a list of contents, links and an estimated number of tokens, split at a size you choose.
 - **Library:** search everything you saved, in the window or with `tubetext search`. Each result has a link to that moment of the video. Works for Hindi, Marathi, Tamil, Arabic, Chinese and other scripts, and with files saved by 0.1.1.
+- **Check:** a button in the window and `tubetext doctor` say what is wrong and what to do next. Nothing is sent over the internet unless you ask for one single request.
 - The window has pages now: Save, Inbox and Library. The Library page also makes clean copies, side-by-side files and AI packs from a folder.
 - Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
 - Only one TubeText fetches at a time, so two windows can't break the pauses.
 
+### Changed
+- Failures say more exactly what happened: YouTube blocks you, the libraries need an update, YouTube has a problem of its own, or a video needs a token that TubeText doesn't support.
+
 ### Fixed
+- Captions that have only notes such as `[Music]` are no longer saved as an empty transcript.
 - The window opens even if its theme files can only be read halfway.
 
 ## [0.1.1] — 2026-12-10

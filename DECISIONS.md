@@ -90,6 +90,9 @@
 | D86 | TubeText splits and compares words itself (`folding.py`); SQLite only stores them | SQLite's own rules cut Hindi and Tamil words at every vowel sign, and its Unicode tables differ between versions. |
 | D87 | One index per folder, next to the settings, checked before every search | No background program is needed, the user's folder stays clean, and searching another folder doesn't throw the first index away. |
 | D88 | The window copies links and doesn't open the browser | SECURITY S3 allows only Explorer. Opening links would be nicer; that needs a change of S3 by Atharva. |
+| D89 | An error that yt-dlp itself calls unexpected, or an answer the libraries stumble over, means "probably out of date" | It is the most common cause and the only one the user can do something about. The message says "probably". |
+| D90 | Captions without a single word are a failure of their own kind, tried again as rarely as "no captions" | An empty file looks like a success and would never be fetched again. |
+| D91 | The doctor's one request goes to the page of the first YouTube video, not to captions | It costs YouTube the least and still shows a block, a changed network or no internet. It can't show that captions are refused, and says so. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)
