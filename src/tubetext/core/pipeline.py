@@ -21,7 +21,13 @@ from tubetext.core.errors import (
     ErrorKind,
     FetchError,
 )
-from tubetext.core.files import FileSafetyError, file_language, find_saved, write_files
+from tubetext.core.files import (
+    FileSafetyError,
+    check_below,
+    file_language,
+    find_saved,
+    write_files,
+)
 from tubetext.core.google import GoogleTranslator
 from tubetext.core.languages import (
     Translator,
@@ -189,10 +195,11 @@ def process_video(video: str | VideoJob, options: BatchOptions, services: Servic
     """Save the transcript of one video. Every failure becomes a Result."""
     job = as_job(video)
     video_id = job.video_id
-    if job.folder is not None:
-        options = replace(options, folder=job.folder)
     started = time.monotonic()
     try:
+        if job.folder is not None:
+            check_below(job.folder, options.folder)
+            options = replace(options, folder=job.folder)
         result = _process(video_id, options, services)
     except FetchError as error:
         _log.warning("%s: %s", video_id, error, exc_info=True)

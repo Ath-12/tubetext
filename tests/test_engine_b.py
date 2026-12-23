@@ -113,12 +113,17 @@ def test_parse_json3() -> None:
 
 
 @pytest.mark.parametrize(
-    ("value", "expected"), [(2500, 2.5), (0, None), (-1, None), ("x", None), (True, None)]
+    ("value", "expected"), [(2500, 2.5), (0, None), (-1, None), ("x", None), (True, None), (10**400, None)]
 )
 def test_json3_durations(value: object, expected: float | None) -> None:
     event = {"tStartMs": 0, "dDurationMs": value, "segs": [{"utf8": "a"}]}
     (segment,) = parse_json3(json.dumps({"events": [event]}).encode())
     assert segment.duration == expected
+
+
+def test_infinite_durations_are_unknown() -> None:
+    data = b'{"events": [{"tStartMs": 0, "dDurationMs": 1e999, "segs": [{"utf8": "a"}]}]}'
+    assert parse_json3(data)[0].duration is None
 
 
 @pytest.mark.parametrize(

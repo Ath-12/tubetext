@@ -66,7 +66,7 @@ class VideoMeta:
 
 @dataclass(frozen=True)
 class VideoJob:
-    """One video to save. ``folder`` replaces the folder of the batch, if given."""
+    """One video to save. ``folder``, if given, must be inside the folder of the batch."""
 
     video_id: str
     folder: Path | None = None

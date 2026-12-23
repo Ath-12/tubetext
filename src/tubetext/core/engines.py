@@ -26,6 +26,7 @@ from tubetext.core.models import Segment, Track
 from tubetext.core.ytdlp import Info, YtDlpClient
 
 ENGLISH = "en"
+MAX_DURATION = 86_400  # seconds; a caption line shown for longer is nonsense
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,7 @@ def _api_fetch(transcript: ApiTranscript) -> tuple[Segment, ...]:
     with _api_errors():
         fetched = transcript.fetch()
     return not_empty(
-        tuple(Segment(snippet.start, snippet.text, snippet.duration) for snippet in fetched)
+        tuple(Segment(item.start, item.text, _duration(item.duration)) for item in fetched)
     )
 
 
@@ -198,7 +199,7 @@ def parse_json3(data: bytes) -> tuple[Segment, ...]:
         events = json.loads(data).get("events", [])
         return tuple(
             Segment(
-                float(event.get("tStartMs", 0)) / 1000, text, _seconds(event.get("dDurationMs"))
+                float(event.get("tStartMs", 0)) / 1000, text, _duration(event.get("dDurationMs"), 1000)
             )
             for event in events
             if (text := "".join(str(seg.get("utf8", "")) for seg in event.get("segs", []))).strip()
@@ -208,11 +209,11 @@ def parse_json3(data: bytes) -> tuple[Segment, ...]:
         raise FetchError(ErrorKind.UNKNOWN, "unreadable caption file") from None
 
 
-def _seconds(milliseconds: object) -> float | None:
-    """Return a duration in seconds, or None if YouTube gave none that makes sense."""
-    if isinstance(milliseconds, bool) or not isinstance(milliseconds, int | float):
+def _duration(value: object, per_second: int = 1) -> float | None:
+    """Return a duration in seconds, or None if there is none that makes sense."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return milliseconds / 1000 if milliseconds > 0 else None
+    return value / per_second if 0 < value < MAX_DURATION * per_second else None
 
 
 def _captions(tracks: object) -> Iterator[_Caption]:

@@ -25,6 +25,8 @@ from tubetext.core.network import TIMEOUT_SECONDS, YouTubeSession, check_url
 class FakeTranscript:
     """Stands in for a youtube-transcript-api track."""
 
+    duration = 2.0
+
     def __init__(self, language: str, generated: bool, answer: Any, to: tuple[str, ...]) -> None:
         self.language_code = language
         self.language = "Hindi (auto-generated)"
@@ -35,7 +37,7 @@ class FakeTranscript:
     def fetch(self) -> Any:
         if isinstance(self.answer, Exception):
             raise self.answer
-        return [SimpleNamespace(start=1.5, duration=2.0, text=text) for text in self.answer]
+        return [SimpleNamespace(start=1.5, duration=self.duration, text=text) for text in self.answer]
 
     def translate(self, code: str) -> "FakeTranscript":
         if isinstance(self.answer, Exception):
@@ -64,6 +66,8 @@ def test_tracks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (auto.language, auto.language_name, auto.is_generated) == ("hi", "Hindi", True)
     assert [segment.text for segment in auto.fetch()] == ["a", "b"]
     assert auto.fetch()[0].duration == 2.0
+    fakes[0].duration = 0.0  # what the library reports when YouTube gave none
+    assert auto.fetch()[0].duration is None
     assert auto.fetch_english is not None
     assert auto.fetch_english()[0].text == "hello"
     assert manual.fetch_english is None

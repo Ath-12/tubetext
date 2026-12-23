@@ -28,7 +28,7 @@ Rules that keep it simple:
 - **The outside world is passed in** as `Services`, so tests and the demo can replace it.
 - **Files are the truth.** Anything TubeText keeps for itself can be lost without losing a transcript.
 
-A video in a batch is a `VideoJob`: an ID and, if it needs one, its own folder. A bare ID is accepted too. A caption line is a `Segment`: start, text and, if known, duration.
+A video in a batch is a `VideoJob`: an ID and, if it needs one, its own folder, which must be inside the chosen one. A bare ID is accepted too. A caption line is a `Segment`: start, text and, if known, duration.
 
 ## Planned for 0.2
 

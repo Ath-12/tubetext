@@ -101,6 +101,12 @@ def check_inside(path: Path, folder: Path) -> None:
         raise FileSafetyError("The file would be saved outside the chosen folder, so it was not.")
 
 
+def check_below(folder: Path, root: Path) -> None:
+    """Refuse a folder that is neither ``root`` nor somewhere inside it."""
+    if not folder.resolve().is_relative_to(root.resolve()):
+        raise FileSafetyError("The file would be saved outside the chosen folder, so it was not.")
+
+
 def ensure_folder(folder: Path) -> Path:
     """Create the output folder if needed and return its full path."""
     try:

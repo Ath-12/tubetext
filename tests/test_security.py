@@ -16,7 +16,7 @@ from tubetext.core.config import Settings
 from tubetext.core.engines import EngineA
 from tubetext.core.errors import FetchError
 from tubetext.core.files import FileSafetyError, build_path, check_inside
-from tubetext.core.models import Segment, Status, Track, VideoMeta
+from tubetext.core.models import Segment, Status, Track, VideoJob, VideoMeta
 from tubetext.core.network import YouTubeSession
 from tubetext.core.pipeline import BatchOptions, Services, process_video
 from tubetext.core.ytdlp import YtDlpClient
@@ -180,6 +180,18 @@ def test_bad_ids_and_languages_cannot_build_paths(tmp_path: Path) -> None:
     assert build_path(tmp_path, "T", ID, "..\\..\\x", "md").parent == tmp_path.resolve()
     with pytest.raises(FileSafetyError):
         check_inside(tmp_path / ".." / "x.md", tmp_path)
+
+
+@pytest.mark.parametrize("folder", ["../outside", "../chosen-not", ".."])
+def test_a_job_cannot_leave_the_chosen_folder(tmp_path: Path, folder: str) -> None:
+    chosen = tmp_path / "chosen"
+    engine = FakeEngine([make_track("en", "English")])
+    services = Services(make_meta, (engine,), lambda: NOW)
+    result = process_video(VideoJob(ID, chosen / folder), BatchOptions(chosen), services)
+    assert result.status is Status.FAILED
+    assert "outside the chosen folder" in result.message
+    assert engine.calls == []
+    assert list(tmp_path.rglob("*.md")) == []
 
 
 def test_existing_files_are_never_overwritten(tmp_path: Path) -> None:
