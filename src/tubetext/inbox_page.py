@@ -120,7 +120,8 @@ class InboxPage:
             inbox = Inbox(self._host.state_folder)
         except InboxError as error:
             self.panel.message.set(str(error))
-            self.panel.button.state(["disabled"])
+            if not self._host.background.running:  # then the button says Stop
+                self.panel.button.state(["disabled"])
             return
         if inbox.notice:
             self.panel.message.set(inbox.notice)
@@ -139,6 +140,8 @@ class InboxPage:
 
     def add(self) -> None:
         """Remember the playlist in the link field."""
+        if self._host.background.running:
+            return
         parsed = parse_links(self.link.get(), whole_playlists=True)
         if parsed.errors:
             self.panel.message.set(parsed.errors[0])
@@ -187,6 +190,7 @@ class InboxPage:
         self._report: SyncReport | None = None
         options = self._host.options()
         self.panel.folder = options.folder
+        self.saves_to.set(f"Saves into: {options.folder}")
         work = _sync_work(
             options, self._host.open_services(), self._host.state_folder, self._host.limit()
         )
@@ -238,7 +242,18 @@ def _sync_work(
 
         try:
             inbox = Inbox(state)
-            put(sync(inbox, options, services, on_event, state, limit, stop=stop, on_plan=on_plan))
+            report = sync(
+                inbox,
+                options,
+                services,
+                on_event,
+                state,
+                limit,
+                stop=stop,
+                on_plan=on_plan,
+                after_block=True,
+            )
+            put(report)
         finally:
             services.close()
 

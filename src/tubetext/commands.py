@@ -1,6 +1,7 @@
 """Commands that start with a word instead of a link, such as ``tubetext sync``."""
 
 import argparse
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +17,7 @@ from tubetext.console import (
     print_summary,
 )
 from tubetext.core import config
-from tubetext.core.config import Settings
+from tubetext.core.config import Settings, SettingsError
 from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, summary, sync
 from tubetext.core.models import BatchResult, Status
@@ -25,6 +26,7 @@ from tubetext.core.runner import BusyError
 from tubetext.core.urls import parse_links
 from tubetext.words import videos, when
 
+_log = logging.getLogger("tubetext.commands")
 ServicesFactory = Callable[[Settings], Services]
 
 
@@ -46,9 +48,11 @@ def main(argv: Sequence[str], make_services: ServicesFactory) -> int:
     arguments = parser.parse_args(argv[1:])
     allow_any_character()
     config.start_logging(config.log_path())
-    settings, notice = config.load_settings(config.config_path())
-    if notice:
-        complain(notice)
+    _log.info("command: %s", argv[0])
+    try:
+        settings = config.read_settings(config.config_path())
+    except SettingsError as error:
+        return _refuse(error, EXIT_BAD_INPUT)
     demo = services.demo_enabled()
     options = services.saved_options(settings, demo)
     if demo:
@@ -57,14 +61,19 @@ def main(argv: Sequence[str], make_services: ServicesFactory) -> int:
     try:
         return run(arguments, session)
     except (BusyError, InboxError) as error:
-        complain(str(error))
-        return EXIT_SOME_FAILED
+        return _refuse(error, EXIT_SOME_FAILED)
     except FileSafetyError as error:
-        complain(str(error))
-        return EXIT_BAD_INPUT
+        return _refuse(error, EXIT_BAD_INPUT)
     except KeyboardInterrupt:
         print("Stopped.")
         return EXIT_SOME_FAILED
+
+
+def _refuse(error: Exception, code: int) -> int:
+    """Tell the user, and the log for runs without a console."""
+    _log.warning("%s", error)
+    complain(str(error))
+    return code
 
 
 # ---- sync
@@ -85,8 +94,8 @@ def _describe_sync(parser: argparse.ArgumentParser) -> None:
 def _sync(arguments: argparse.Namespace, session: Session) -> int:
     inbox = _open_inbox(session)
     if not inbox.playlists:
-        complain("Your inbox is empty. Add a playlist first: tubetext inbox add URL")
-        return EXIT_BAD_INPUT
+        empty = InboxError("Your inbox is empty. Add a playlist first: tubetext inbox add URL")
+        return _refuse(empty, EXIT_BAD_INPUT)
     batch_services = session.make_services(session.settings)
     try:
         report = sync(
@@ -102,7 +111,10 @@ def _sync(arguments: argparse.Namespace, session: Session) -> int:
     finally:
         batch_services.close()
     for error in report.errors:
+        _log.warning("sync: %s", error)
         complain(error)
+    saved = sum(result.status is Status.SAVED for result in report.batch.results)
+    _log.info("sync: %d saved. %s", saved, summary(report))
     if report.batch != BatchResult():
         print_summary(report.batch, 0, session.options.folder)
     if text := summary(report):

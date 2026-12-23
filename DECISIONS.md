@@ -74,7 +74,8 @@
 | D70 | The inbox remembers what is done, by video ID; files are only looked at for videos it doesn't know | Files get renamed, moved and deleted on purpose. Cost: to fetch a deleted file again, paste its link. |
 | D71 | Waits after failures: no captions 1, 3, 7, 14 days; private, removed, members-only, age-restricted one more try after a week; everything else from 1 hour up to a week, 8 waits | Captions of new uploads can take a day; most other reasons never change. Blocks and lost connections are not the video's fault and not counted. |
 | D72 | The inbox saves into the default folder, not the folder chosen on the Save page | A folder picked for one paste must not redirect every later sync, and `tubetext sync` only knows the settings. |
-| D73 | `tubetext-gui sync` works too | Task Scheduler would otherwise flash a console window. |
+| D73 | Unattended commands stop when the settings are damaged; the window goes on with the defaults and says so | Nobody reads a notice at 7 in the morning, and the defaults allow Google Translate. |
+| D74 | `tubetext-gui sync` works too | Task Scheduler would otherwise flash a console window. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

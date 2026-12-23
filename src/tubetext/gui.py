@@ -472,7 +472,7 @@ class App:
             "save_english": self.save_english.get(),
             "use_google_translate": self.use_google.get(),
         }
-        if self.make_default.get():
+        if self.make_default.get() and Path(self.folder.get()).is_absolute():
             changes["default_folder"] = self.folder.get()
         updated = replace(self.settings, **changes)  # type: ignore[arg-type]
         if updated != self.settings:
@@ -492,7 +492,10 @@ class App:
 
     def default_folder(self) -> Path:
         """Return the folder that playlists of the inbox are saved in."""
-        return services.output_folder(Path(self.settings.default_folder), self.demo)
+        chosen = Path(self.folder.get())
+        if not self.make_default.get() or not chosen.is_absolute():
+            chosen = Path(self.settings.default_folder)
+        return services.output_folder(chosen, self.demo)
 
     def limit(self) -> int:
         """Return how many videos one run may fetch."""

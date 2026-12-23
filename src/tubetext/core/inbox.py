@@ -14,8 +14,9 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from tubetext.core.config import write_json
+from tubetext.core.config import read_patiently, write_json
 from tubetext.core.errors import ErrorKind
+from tubetext.core.files import ensure_folder
 from tubetext.core.locks import file_lock
 from tubetext.core.models import (
     BatchResult,
@@ -39,7 +40,9 @@ LOCK_NAME = "inbox.lock"
 LOCK_SECONDS = 5
 
 DONE = "done"
-NO_ENGLISH = "no-english"
+NO_ENGLISH = "no-english"  # the original is saved, only the English version is missing
+NOT_SAVED = "not-saved"  # the file could not be written
+BLOCK_PAUSE = timedelta(minutes=30)
 
 # Hours to wait after the 1st, 2nd, … failure. After the last one TubeText gives up.
 _SOON = (1, 6, 24, 72, 168, 168, 168, 168)
@@ -54,8 +57,9 @@ _WAITS: dict[str, tuple[int, ...]] = {
     ErrorKind.AGE_RESTRICTED.value: _ONCE_MORE,
     ErrorKind.MEMBERS_ONLY.value: _ONCE_MORE,
 }
-# Not the video's fault: tried again at the next sync, and not counted.
 _LONGEST_WAIT = timedelta(hours=336)
+_ANY_TIME = datetime.min.replace(tzinfo=UTC)
+# Not the video's fault: tried again at the next sync, and not counted.
 _NOT_COUNTED = {ErrorKind.NETWORK.value, ErrorKind.BLOCKED.value}
 
 
@@ -115,6 +119,7 @@ class Inbox:
         self.notice: str | None = None
         self.playlists: tuple[Remembered, ...] = ()
         self._videos: dict[str, VideoState] = {}
+        self._blocked: str | None = None
         self._read()
 
     def state(self, video_id: str) -> VideoState | None:
@@ -155,6 +160,18 @@ class Inbox:
             old = self._videos.get(result.video_id)
             self._videos[result.video_id] = _next_state(result, old, _stamp(now))
 
+    def record_block(self, now: datetime | None = None) -> None:
+        """Note that YouTube blocks this connection right now."""
+        with self._change():
+            self._blocked = _stamp(now)
+
+    def paused_until(self, now: datetime) -> datetime | None:
+        """Return when a sync may ask YouTube again after a block, or None if it may now."""
+        blocked = _time(self._blocked or "")
+        if blocked is None or not blocked <= now < blocked + BLOCK_PAUSE:
+            return None
+        return blocked + BLOCK_PAUSE
+
     def mark_done(self, video_ids: Collection[str], now: datetime | None = None) -> None:
         """Note videos whose files are there already."""
         if video_ids:
@@ -174,13 +191,14 @@ class Inbox:
 
     def _read(self) -> None:
         try:
-            data = json.loads(self._path.read_text("utf-8"))
+            data = json.loads(read_patiently(self._path))
             self.playlists = tuple(_remembered(item) for item in data["playlists"])
             self._videos = {
                 video_id: VideoState(str(item["state"]), int(item["tries"]), str(item["last"]))
                 for video_id, item in data["videos"].items()
                 if is_video_id(video_id)
             }
+            self._blocked = str(data.get("blocked") or "") or None
         except FileNotFoundError:
             self.playlists, self._videos = (), {}
         except OSError as error:
@@ -208,6 +226,7 @@ class Inbox:
     def _write(self) -> None:
         data = {
             "version": 1,
+            "blocked": self._blocked,
             "playlists": [asdict(item) for item in self.playlists],
             "videos": {video_id: asdict(state) for video_id, state in self._videos.items()},
         }
@@ -235,11 +254,17 @@ def _remembered(item: dict[str, object]) -> Remembered:
 def _next_state(result: Result, old: VideoState | None, stamp: str) -> VideoState:
     if result.status in {Status.SAVED, Status.SKIPPED}:
         return VideoState(DONE, last=stamp)
-    kind = NO_ENGLISH
-    if result.status is not Status.PARTIAL:
-        kind = (result.error or ErrorKind.UNKNOWN).value
-    tries = old.tries if old and old.state != DONE else 0
-    blameless = result.blocked or kind in _NOT_COUNTED
+    if result.status is Status.PARTIAL:
+        kind = NO_ENGLISH
+    else:
+        kind = result.error.value if result.error else NOT_SAVED
+    known = old if old and old.state != DONE else None
+    if known and (kind in _NOT_COUNTED or not result.used_network):
+        return known
+    # Every kind of failure has its own number of tries: a video that was live yesterday
+    # and has no captions today is at the start of the second wait.
+    tries = known.tries if known and known.state == kind else 0
+    blameless = result.blocked or result.english_postponed or kind in _NOT_COUNTED
     return VideoState(kind, tries if blameless else tries + 1, stamp)
 
 
@@ -249,21 +274,24 @@ def _stamp(now: datetime | None) -> str:
 
 def next_try(state: VideoState) -> datetime | None:
     """Return when a failed video may be tried again, or None if TubeText gave up."""
-    if state.state in _NOT_COUNTED or state.tries < 1:
-        return datetime.min.replace(tzinfo=UTC)
     waits = _WAITS.get(state.state, _SOON)
-    if state.tries > len(waits):
+    if state.tries > len(waits) and state.state not in {NOT_SAVED, *_NOT_COUNTED}:
         return None
+    last = _time(state.last)
+    if last is None or state.state in _NOT_COUNTED:
+        return _ANY_TIME
     try:
-        last = datetime.fromisoformat(state.last)
-    except ValueError:
-        return datetime.min.replace(tzinfo=UTC)
-    if last.tzinfo is None:
-        last = last.replace(tzinfo=UTC)
-    try:
-        return last + timedelta(hours=waits[state.tries - 1])
+        return last + timedelta(hours=waits[min(max(state.tries, 1), len(waits)) - 1])
     except OverflowError:
-        return datetime.min.replace(tzinfo=UTC)
+        return _ANY_TIME
+
+
+def _time(stamp: str) -> datetime | None:
+    try:
+        time = datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    return time if time.tzinfo else time.replace(tzinfo=UTC)
 
 
 def plan_sync(
@@ -300,10 +328,15 @@ def plan_sync(
             if files and is_complete(files, options.save_english):
                 done.append(video.video_id)
                 continue
+            missing_english = state is not None and state.state == NO_ENGLISH
+            if missing_english and not files:
+                continue  # the original was saved, and then moved elsewhere or deleted
             place = PlaylistPlace(playlist.playlist_id, playlist.title, video.position)
             home = next(iter(files.values())).parent if files else folder
-            job = VideoJob(video.video_id, home, place, tuple(files.items()))
-            due = datetime.min.replace(tzinfo=UTC) if state is None else next_try(state)
+            job = VideoJob(
+                video.video_id, home, place, tuple(files.items()), only_translation=missing_english
+            )
+            due = _ANY_TIME if state is None else next_try(state)
             if state is None:
                 new.append(job)
             elif retry or (due is not None and not now < due <= now + _LONGEST_WAIT):
@@ -328,15 +361,31 @@ def sync(
     stop: threading.Event | None = None,
     on_plan: Callable[[SyncPlan], None] = lambda _plan: None,
     retry: bool = False,
+    after_block: bool = False,
 ) -> SyncReport:
-    """Look at every remembered playlist and save what is new."""
+    """Look at every remembered playlist and save what is new.
+
+    After a block nothing is asked for half an hour, so that a scheduled sync doesn't make it
+    worse. ``retry`` and ``after_block`` ignore that, because a person decided.
+    """
     stop = stop or threading.Event()
+    ensure_folder(options.folder)  # before YouTube is asked for something that can't be saved
+    pause = None if retry or after_block else inbox.paused_until(services.now())
+    if pause is not None:
+        message = (
+            "YouTube blocked this connection a short while ago. "
+            f"Sync again after {pause.astimezone():%H:%M}."
+        )
+        return SyncReport(BatchResult(), None, (message,))
     ids = [item.playlist_id for item in inbox.playlists]
     playlists, failures = list_playlists(ids, services, options.delay_seconds, state, stop)
     for playlist in playlists:
         inbox.listed(playlist, services.now())
     errors = tuple(_message(inbox, failure) for failure in failures if not _is_empty(failure))
-    if stop.is_set() or any(failure.kind is ErrorKind.BLOCKED for failure in failures):
+    blocked = any(failure.kind is ErrorKind.BLOCKED for failure in failures)
+    if blocked:
+        inbox.record_block(services.now())
+    if stop.is_set() or blocked:
         return SyncReport(BatchResult(), None, errors)
     plan = plan_sync(inbox, playlists, options, limit, services.now(), retry=retry)
     on_plan(plan)
@@ -349,6 +398,8 @@ def sync(
         on_event(event)
 
     batch = run_batch(plan.jobs, options, services, record, state, stop, pause_first=True)
+    if any(result.blocked for result in batch.results[-1:]):
+        inbox.record_block(services.now())
     return SyncReport(batch, plan, errors)
 
 

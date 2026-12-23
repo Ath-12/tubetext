@@ -22,6 +22,7 @@ from tubetext.core.errors import (
     FetchError,
 )
 from tubetext.core.files import (
+    UNKNOWN_LANGUAGE,
     FileSafetyError,
     check_below,
     file_language,
@@ -114,6 +115,7 @@ class _English:
     blocked: bool = False
     refused: bool = False
     google_refused: bool = False
+    postponed: bool = False
 
 
 def _no_playlists() -> Playlist:
@@ -238,12 +240,21 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
     if is_complete(saved, options.save_english):
         files = tuple(saved.values())
         return Result(video_id, Status.SKIPPED, files, used_network=False)
+    if job.only_translation and saved and _translation_paused(options, services):
+        return Result(
+            video_id,
+            Status.PARTIAL,
+            tuple(saved.values()),
+            ENGLISH_REFUSED_MESSAGE,
+            used_network=False,
+            english_postponed=True,
+        )
     meta = services.metadata(video_id)
     if meta.is_live:
         raise FetchError(ErrorKind.LIVE)
     original = _fetch_original(video_id, meta, services.engines, saved)
     track = original.track
-    existing = saved.get(file_language(track.language))
+    existing = _saved_original(saved, track)
     new: list[Transcript] = []
     if existing is None:
         source = Source.AUTO if track.is_generated else Source.MANUAL
@@ -268,7 +279,22 @@ def _process(job: VideoJob, options: BatchOptions, services: Services) -> Result
         blocked=english.blocked,
         english_refused=english.refused,
         google_refused=english.google_refused,
+        english_postponed=english.postponed,
     )
+
+
+def _translation_paused(options: BatchOptions, services: Services) -> bool:
+    """Tell whether every translator refused an earlier video of this run."""
+    google = services.translator is not None and options.use_google_translation
+    return not options.use_youtube_translation and not google
+
+
+def _saved_original(saved: Mapping[str, Path], track: Track) -> Path | None:
+    """Return the saved file of a track. A renamed text file may not say its language."""
+    file = saved.get(file_language(track.language))
+    if file is None and not is_english(track.language):
+        file = saved.get(UNKNOWN_LANGUAGE)
+    return file
 
 
 def is_complete(saved: Mapping[str, Path], save_english: bool) -> bool:
@@ -299,7 +325,7 @@ def _fetch_original(
             _log.info("%s: %s offers %s", video_id, engine.name, _describe(tracks, meta))
             track = choose_original(tracks, meta.original_audio)
             load = track.fetch
-            if file_language(track.language) not in saved:
+            if _saved_original(saved, track) is None:
                 load = partial(_same, track.fetch())
         except FetchError as error:
             if position == len(engines) or not error.can_fall_back:
@@ -350,7 +376,11 @@ def _fetch_english(
         message = ENGLISH_REFUSED_MESSAGE
     else:
         message = NO_ENGLISH_MESSAGE
-    return _English(None, message, refused=refused, google_refused=google_refused)
+    asked = refused or google_refused
+    postponed = not asked and (google_paused or not use_youtube)
+    return _English(
+        None, message, refused=refused, google_refused=google_refused, postponed=postponed
+    )
 
 
 def _save(

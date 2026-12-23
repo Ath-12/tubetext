@@ -21,6 +21,7 @@ from tubetext.core.urls import canonical_url, playlist_url
 FORMATS = ("md", "txt")
 TOOL = f"tubetext {__version__}"
 TEXT_RULE = "-" * 40
+HEADING = "## Transcript"
 
 _NOISE = re.compile(r"\[[^\[\]]*\]")
 _BIDI_OVERRIDES = re.compile("[‪-‮⁦-⁩]")
@@ -81,7 +82,7 @@ def render_markdown(document: Document) -> str:
             "Where meaning differs, trust the original.",
             "",
         ]
-    lines += ["## Transcript", ""]
+    lines += [HEADING, ""]
     hours = _needs_hours(document)
     for paragraph in paragraphs(transcript.segments, document.paragraph_seconds):
         text = escape_markdown(paragraph.text)

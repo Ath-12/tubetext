@@ -18,6 +18,7 @@ from tubetext.core.languages import short_code
 MAX_TITLE = 100
 MAX_PATH = 239
 MAX_COPIES = 999
+UNKNOWN_LANGUAGE = "und"
 
 _ILLEGAL = re.compile(r'[<>:"/\\|?*]')
 _BIDI = re.compile("[‪-‮⁦-⁩‎‏﻿]")
@@ -50,7 +51,7 @@ def sanitize_title(title: str, video_id: str, limit: int = MAX_TITLE) -> str:
 
 def file_language(code: str) -> str:
     """Return the language part of a file name."""
-    return short_code(code) if _LANGUAGE.fullmatch(code) else "und"
+    return short_code(code) if _LANGUAGE.fullmatch(code) else UNKNOWN_LANGUAGE
 
 
 def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:

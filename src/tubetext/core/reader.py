@@ -7,17 +7,18 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from tubetext.core.files import file_language, parse_name
-from tubetext.core.formatters import TEXT_RULE
+from tubetext.core.files import UNKNOWN_LANGUAGE, file_language, parse_name
+from tubetext.core.formatters import HEADING, TEXT_RULE
 from tubetext.core.languages import ENGLISH_NAME
 from tubetext.core.urls import LinkError, is_video_id, parse_video_id
 
 READABLE = frozenset({".md", ".txt"})
 HEADER_CHARACTERS = 16_000
 DEMO_FOLDER = "_demo"
-UNKNOWN_LANGUAGE = "und"
 _JUNCTION = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT
 
+# "Title [ID].notes.md" is somebody's own note. Codes look like "hi", "en-US" or "zh-Hans".
+_LANGUAGE_CODE = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]+)*")
 _KEY = re.compile(r"([A-Za-z_][\w-]*):(?:\s+(.*))?")
 _TEXT_KEYS = {
     "Title": "title",
@@ -128,17 +129,28 @@ def _is_link(path: Path) -> bool:
 def identify(path: Path) -> SavedFile | None:
     """Say which video and language a file belongs to: by its name, else by its header."""
     parts = parse_name(path.name)
-    if parts is not None:
+    if parts is not None and _LANGUAGE_CODE.fullmatch(parts.language):
         return SavedFile(parts.video_id, parts.language, path)
     try:
         with path.open(encoding="utf-8-sig") as stream:
-            header = read_header(stream.read(HEADER_CHARACTERS))
+            start = stream.read(HEADER_CHARACTERS)
     except (OSError, UnicodeError):
         return None
-    if header is None:
+    header = read_header(start)
+    if header is None or not _is_transcript(header, start):
         return None
     language = header.get("language") or header.get("language_code") or UNKNOWN_LANGUAGE
     return SavedFile(header["video_id"] or "", file_language(language), path)
+
+
+def _is_transcript(header: Header, start: str) -> bool:
+    """Tell a renamed transcript from a note about a video with a similar header."""
+    if start.startswith("Title: "):  # read_header found the line under a text header
+        return any(
+            line.startswith("Fetched: ") and " by tubetext" in line for line in start.splitlines()
+        )
+    ours = header.get("transcript_source") or (header.get("tool") or "").startswith("tubetext")
+    return bool(ours) and any(line.rstrip() == HEADING for line in start.splitlines())
 
 
 def find_videos(root: Path) -> dict[str, dict[str, Path]]:

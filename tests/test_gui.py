@@ -16,7 +16,7 @@ from tkinter import ttk
 import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
-from tubetext import gui, look, services
+from tubetext import gui, inbox_page, look, services
 from tubetext.core.config import Settings, load_settings
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.history import History
@@ -808,3 +808,41 @@ def test_inbox_file_that_cannot_be_read(inbox_app: App) -> None:
     (inbox_app.state_folder / "inbox.json").mkdir()
     inbox_app.inbox.refresh()
     assert "can't be read" in inbox_app.inbox.panel.message.get()
+
+
+def test_the_page_shows_the_folder_that_will_be_used(inbox_app: App, tmp_path: Path) -> None:
+    app = inbox_app
+    app.folder.set(str(tmp_path / "new home"))
+    app.make_default.set(True)
+    app.inbox.refresh()
+    assert app.inbox.saves_to.get().endswith("new home")
+    add_to_inbox(app)
+    app.inbox.start()
+    wait_until(app, sync_done(app))
+    assert (tmp_path / "new home" / "My list").is_dir()
+    app.folder.set("nonsense")  # a half-typed folder is not a default
+    app.inbox.refresh()
+    assert app.inbox.saves_to.get().endswith("new home")
+    app.options()
+
+
+def test_the_page_during_a_sync(inbox_app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = inbox_app
+    add_to_inbox(app)
+    app.inbox.start()
+    before = app.inbox.panel.message.get()
+    app.inbox.link.set("https://www.youtube.com/playlist?list=PLzzzzzzzzzzzzzzzz")
+    app.inbox.add()
+    assert app.inbox.panel.message.get() == before
+    real, window = inbox_page.Inbox, threading.current_thread()
+
+    def held(folder: Path) -> inbox_page.Inbox:
+        if threading.current_thread() is window:
+            raise inbox_page.InboxError("held")
+        return real(folder)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(inbox_page, "Inbox", held)
+        app.inbox.refresh()
+    assert "disabled" not in app.inbox.panel.button.state()  # Stop still works
+    wait_until(app, sync_done(app))

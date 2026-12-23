@@ -8,14 +8,18 @@ from typing import Any
 
 import pytest
 
+from tubetext.core import config
 from tubetext.core.config import (
     NOTICE,
     Settings,
+    SettingsError,
     config_path,
     load_settings,
     log_path,
+    read_settings,
     save_settings,
     start_logging,
+    write_json,
 )
 
 
@@ -122,3 +126,54 @@ def test_log_folder_that_cannot_be_made(tmp_path: Path, clean_logger: logging.Lo
     start_logging(blocker / "Logs" / "tubetext.log")
     clean_logger.info("no crash")
     assert isinstance(clean_logger.handlers[0], logging.NullHandler)
+
+
+def test_settings_held_by_another_program_are_not_thrown_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.json"
+    save_settings(Settings(format="txt"), path)
+    monkeypatch.setattr(config, "PATIENT_PAUSE", 0)
+    read, tries = Path.read_text, []
+
+    def held(self: Path, *arguments: str) -> str:
+        tries.append(self)
+        if len(tries) <= busy:
+            raise PermissionError
+        return read(self, *arguments)
+
+    monkeypatch.setattr(Path, "read_text", held)
+    busy = 3
+    assert load_settings(path) == (Settings(format="txt"), None)
+    busy = 10_000
+    settings, notice = load_settings(path)
+    assert settings == Settings()
+    assert notice is not None and "can't be read right now" in notice
+    with pytest.raises(SettingsError):
+        read_settings(path)
+    assert [item.name for item in tmp_path.iterdir()] == ["config.json"]
+
+
+def test_a_file_held_for_a_moment_is_still_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "PATIENT_PAUSE", 0)
+    replace, tries = Path.replace, []
+
+    def held(self: Path, target: Path) -> Path:
+        tries.append(self)
+        if len(tries) < 3:
+            raise PermissionError
+        return replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", held)
+    assert write_json(tmp_path / "state.json", {"a": 1})
+    assert [item.name for item in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_reading_for_a_command_leaves_a_damaged_file_alone(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    path.write_text("{")
+    with pytest.raises(SettingsError, match="damaged"):
+        read_settings(path)
+    assert path.read_text() == "{"

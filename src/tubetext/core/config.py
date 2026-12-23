@@ -4,10 +4,12 @@ import contextlib
 import json
 import logging
 import secrets
+import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import platformdirs
 
@@ -18,6 +20,9 @@ APP = "tubetext"
 MAX_BATCH = 50  # SECURITY S6: can be lowered in the settings, never raised
 MIN_DELAY = 2.0
 MAX_DELAY = 60.0
+_Answer = TypeVar("_Answer")
+PATIENT_TRIES, PATIENT_PAUSE = 10, 0.05
+DAMAGED = "Your settings file is damaged. Open the TubeText window once to get new settings."
 NOTICE = "Your settings file was damaged, so the default settings are used. A copy was kept."
 
 
@@ -70,25 +75,64 @@ class Settings:
             raise ValueError("invalid settings")
 
 
-def load_settings(path: Path) -> tuple[Settings, str | None]:
-    """Return the settings, and a notice for the user if they had to be reset."""
+class SettingsError(Exception):
+    """The settings can't be used. The message is safe to show to the user."""
+
+
+class _DamagedError(SettingsError):
+    """The file was read, but what is in it is not usable."""
+
+
+def read_settings(path: Path) -> Settings:
+    """Return the settings, or raise SettingsError. The file is left as it is.
+
+    For commands that may run unattended: with the default settings they would save into
+    another folder, and could send captions to Google although the user said no.
+    """
     try:
-        text = path.read_text("utf-8")
+        text = read_patiently(path)
     except FileNotFoundError:
-        return Settings(), None
-    except (OSError, ValueError):
-        _log.warning("settings can't be read", exc_info=True)
-        return Settings(), _reset(path)
+        return Settings()
+    except OSError as error:
+        raise SettingsError(f"Your settings can't be read right now: {path}") from error
+    except ValueError as error:
+        raise _DamagedError(DAMAGED) from error
     try:
-        return _parse(json.loads(text)), None
-    except (ValueError, TypeError, RecursionError):
+        return _parse(json.loads(text))
+    except (ValueError, TypeError, RecursionError) as error:
+        raise _DamagedError(DAMAGED) from error
+
+
+def load_settings(path: Path) -> tuple[Settings, str | None]:
+    """Return the settings, and a notice for the user if the defaults are used instead."""
+    try:
+        return read_settings(path), None
+    except _DamagedError:
         _log.warning("settings are not valid", exc_info=True)
         return Settings(), _reset(path)
+    except SettingsError as error:
+        _log.warning("settings can't be read", exc_info=True)
+        return Settings(), f"{error} The default settings are used."
 
 
 def save_settings(settings: Settings, path: Path) -> None:
     """Write the settings. A problem is logged, never fatal."""
     write_json(path, asdict(settings))
+
+
+def _patiently(action: Callable[[], _Answer]) -> _Answer:
+    """Do something with a file. Another program may hold it for a moment, so try again."""
+    for _try in range(PATIENT_TRIES):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(PATIENT_PAUSE)
+    return action()
+
+
+def read_patiently(path: Path) -> str:
+    """Return the text of one of TubeText's own files."""
+    return _patiently(lambda: path.read_text("utf-8"))
 
 
 def write_json(path: Path, data: object) -> bool:
@@ -98,7 +142,7 @@ def write_json(path: Path, data: object) -> bool:
         path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(data, indent=2, ensure_ascii=False)
         temporary.write_text(text + "\n", "utf-8")
-        temporary.replace(path)
+        _patiently(lambda: temporary.replace(path))
     except OSError:
         _log.warning("%s can't be saved", path.name, exc_info=True)
         return False

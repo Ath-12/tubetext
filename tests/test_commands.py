@@ -11,6 +11,7 @@ import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
 from tubetext import cli
+from tubetext.core import config
 from tubetext.core.config import Settings, save_settings
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.inbox import Inbox
@@ -185,3 +186,32 @@ def test_sync_without_a_console(tmp_path: Path) -> None:
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False
     )
     assert (result.returncode, result.stderr) == (42, "")
+
+
+def test_sync_does_not_guess_when_the_settings_are_damaged(
+    run: Commands, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The defaults would save into another folder and allow Google again."""
+    assert run("inbox", "add", LINK) == 0
+    (run.state / "config.json").write_text("{")
+    assert run("sync") == 2
+    assert "settings file is damaged" in capsys.readouterr().err
+    assert run.calls == []
+
+
+def test_the_log_says_how_a_sync_ended(run: Commands) -> None:
+    """A scheduled sync has no console."""
+
+    def log() -> str:
+        return config.log_path().read_text("utf-8")
+
+    assert run("sync") == 2
+    assert "Your inbox is empty" in log()
+    run("inbox", "add", LINK)
+    with fetch_lock(run.state):
+        assert run("sync") == 1
+    assert "already fetching" in log()
+    run("sync")
+    assert "sync: 3 saved." in log()
+    run("sync")
+    assert "sync: 0 saved. Nothing new." in log()

@@ -5,23 +5,34 @@ import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
 
 from tests.conftest import FakeEngine, make_meta, make_track
 from tubetext.core.errors import ErrorKind, FetchError
-from tubetext.core.files import find_saved
+from tubetext.core.files import FileSafetyError, find_saved
 from tubetext.core.inbox import (
     Inbox,
     InboxError,
     SyncReport,
     VideoState,
+    _next_state,
     next_try,
     sync,
 )
 from tubetext.core.locks import file_lock
-from tubetext.core.models import Event, ListedVideo, Playlist, Status, Track, VideoFinished
+from tubetext.core.models import (
+    Event,
+    ListedVideo,
+    Playlist,
+    Result,
+    Segment,
+    Status,
+    Track,
+    VideoFinished,
+)
 from tubetext.core.pipeline import BatchOptions, Services
 from tubetext.core.urls import LinkError
 
@@ -49,6 +60,7 @@ class World(FakeEngine):
         self.failing: dict[str, ErrorKind] = {}
         self.special: dict[str, Track] = {}
         self.listed: list[str] = []
+        self.blocked_lists = False
         self.inbox = Inbox(self.state)
 
     def list_tracks(self, video_id: str) -> tuple[Track, ...]:
@@ -59,6 +71,8 @@ class World(FakeEngine):
 
     def playlist(self, playlist_id: str) -> Playlist:
         self.listed.append(playlist_id)
+        if self.blocked_lists:
+            raise FetchError(ErrorKind.BLOCKED)
         if playlist_id not in self.lists:
             raise FetchError(ErrorKind.NO_PLAYLIST)
         numbers = self.lists[playlist_id]
@@ -84,6 +98,7 @@ class World(FakeEngine):
         *,
         limit: int = 50,
         retry: bool = False,
+        after_block: bool = False,
         stop: threading.Event | None = None,
         **options: object,
     ) -> list[str]:
@@ -99,6 +114,7 @@ class World(FakeEngine):
             limit,
             stop=stop,
             retry=retry,
+            after_block=after_block,
         )
         return list(self.calls)
 
@@ -235,7 +251,116 @@ def test_a_block_stops_and_is_not_counted(world: World) -> None:
     world.failing = dict.fromkeys(ids(1, 2, 3, 4, 5), ErrorKind.BLOCKED)
     assert world.sync() == ids(1, 2, 3)
     world.failing.clear()
+    world.listed.clear()
+    world.now += timedelta(minutes=29)
+    assert world.sync() == []  # a sync scheduled every few minutes makes a block worse
+    assert world.listed == []
+    assert "Sync again after" in world.report.errors[0]
+    world.now += timedelta(minutes=1)
     assert world.sync() == ids(4, 5, 1, 2, 3)
+
+
+def test_a_person_can_sync_during_the_pause_after_a_block(world: World) -> None:
+    world.failing = dict.fromkeys(ids(1, 2, 3), ErrorKind.BLOCKED)
+    world.sync()
+    world.now += timedelta(minutes=5)
+    assert world.sync(after_block=True) == ids(1, 2, 3)
+    assert world.sync(retry=True) == ids(1, 2, 3)
+
+
+def test_a_blocked_playlist_list_starts_the_pause(world: World) -> None:
+    world.blocked_lists = True
+    world.sync()
+    world.blocked_lists = False
+    assert world.sync() == []
+    world.now += timedelta(minutes=30)
+    assert world.sync() == ids(1, 2, 3)
+
+
+def test_an_original_without_english_is_not_fetched_again_after_deleting_it(world: World) -> None:
+    world.lists[LIST] = [1]
+    world.special[video_id(1)] = HINDI_ONLY
+    world.sync()
+    next((world.folder / "Watch these").iterdir()).unlink()
+    world.now += timedelta(hours=2)
+    assert world.sync() == []
+    assert world.sync(save_english=False) == []
+
+
+def test_every_kind_of_failure_has_its_own_tries(world: World) -> None:
+    world.lists[LIST] = [1]
+    world.failing = {video_id(1): ErrorKind.LIVE}
+    for _day in range(5):
+        world.sync()
+        world.now += timedelta(days=1)
+    world.failing = {video_id(1): ErrorKind.NO_CAPTIONS}
+    world.sync()
+    state = world.inbox.state(video_id(1))
+    assert state == VideoState("no-captions", 1, world.now.isoformat(timespec="seconds"))
+    assert world.sync() == []
+    assert (world.report.plan.waiting, world.report.plan.given_up) == (1, 0)
+
+
+def test_translation_refused_for_one_video_is_not_held_against_the_others(world: World) -> None:
+    """After a refusal the other videos are not even asked for, and keep their tries."""
+    asked: list[str] = []
+
+    def refuse(video: str) -> tuple[Segment, ...]:
+        asked.append(video)
+        raise FetchError(ErrorKind.BLOCKED, "HTTP 429")
+
+    for number in (1, 2, 3):
+        track = replace(HINDI_ONLY, fetch_english=partial(refuse, video_id(number)))
+        world.special[video_id(number)] = track
+    assert world.sync() == ids(1, 2, 3)
+    assert asked == ids(1)
+    world.now += timedelta(hours=1)
+    assert world.sync() == ids(1)
+    assert [result.status for result in world.report.batch.results] == [Status.PARTIAL] * 3
+    assert asked == ids(1, 1)
+    world.now += timedelta(hours=1)
+    assert world.sync() == ids(2)  # video 1 has to wait longer now
+    assert asked == ids(1, 1, 2)
+    third = world.inbox.state(video_id(3))
+    assert third is not None and third.tries == 0
+
+
+def test_a_folder_that_cannot_be_used_costs_no_requests(world: World) -> None:
+    world.folder.write_text("a file is in the way")
+    with pytest.raises(FileSafetyError):
+        world.sync()
+    assert world.listed == []
+    world.folder.unlink()
+    assert world.sync() == ids(1, 2, 3)
+
+
+def test_a_file_that_cannot_be_written_is_never_given_up() -> None:
+    result = Result(video_id(1), Status.FAILED, message="The folder path is too long.")
+    state = None
+    for _try in range(30):
+        state = _next_state(result, state, START.isoformat())
+    assert state is not None
+    assert next_try(state) == START + timedelta(hours=168)
+
+
+def test_a_note_about_a_video_is_not_its_transcript(world: World) -> None:
+    world.folder.mkdir()
+    header = f'---\nvideo_url: "https://youtu.be/{video_id(1)}"\nlanguage: "en"\n'
+    (world.folder / "My thoughts.md").write_text(header + "companion_file: null\n---\nGood.\n")
+    (world.folder / f"Talk [{video_id(2)}].notes.md").write_text("My own notes")
+    assert world.sync(save_english=False) == ids(1, 2, 3)
+
+
+def test_a_renamed_text_original_is_not_saved_twice(world: World) -> None:
+    world.lists[LIST] = [1]
+    world.special[video_id(1)] = HINDI_ONLY
+    world.sync(file_format="txt")
+    folder = world.folder / "Watch these"
+    next(folder.iterdir()).rename(folder / "my note.txt")
+    world.special[video_id(1)] = HINDI
+    world.now += timedelta(hours=2)
+    assert world.sync(file_format="txt") == ids(1)
+    assert sorted(path.name[-7:] for path in folder.iterdir()) == [".en.txt", "ote.txt"]
 
 
 def test_missing_english_is_fetched_later_next_to_the_moved_original(world: World) -> None:

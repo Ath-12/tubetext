@@ -116,6 +116,7 @@ class VideoJob:
     folder: Path | None = None
     playlist: PlaylistPlace | None = None
     saved: tuple[tuple[str, Path], ...] = ()
+    only_translation: bool = False  # everything else was tried before: skip it if refused
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,7 @@ class Result:
     used_network: bool = True
     english_refused: bool = False
     google_refused: bool = False
+    english_postponed: bool = False  # not asked for, because an earlier video was refused
     error: ErrorKind | None = None
 
 
