@@ -81,7 +81,7 @@ class Outcome:
     status: str
     message: str = ""
     files: tuple[str, ...] = ()
-    may_pass: bool = False  # it failed for a reason that can be gone later
+    may_pass: bool = False  # it, or its English version, failed for a reason that can be gone
 
 
 @dataclass(frozen=True)
@@ -171,7 +171,9 @@ class Jobs:
             raise JobError(f"Job {job_id} is running already.")
         if job.status == DONE:
             raise JobError(f"Job {job_id} is finished. There is nothing left to do.")
-        finished = tuple(o for o in job.outcomes if o.status != Status.FAILED.value)
+        finished = tuple(
+            o for o in job.outcomes if o.status != Status.FAILED.value and not o.may_pass
+        )
         return self._start(
             replace(
                 job, status=RUNNING, outcomes=finished, messages=(), quoted=(), again="", left=0
@@ -288,14 +290,17 @@ class Jobs:
         history = History(self._state)
         links, plans = plan_run(playlists, singles, options, history)
         everything, _none = first_jobs(links, plans, limit=1_000_000)
-        files = find_videos(self._setup().options.folder)
+        # The files of a video may lie outside the subfolder, but never outside the library.
+        root = self._setup().options.folder
+        setup = replace(setup, options=replace(options, folder=root))
+        files = find_videos(root)
         saved = {
             video_id
             for video_id, languages in files.items()
             if is_complete(languages, options.save_english)
         }
         jobs = [
-            _beside_saved(one, files.get(one.video_id, {}))
+            _with_folder(one, files.get(one.video_id, {}), options.folder)
             for one in everything
             if one.video_id not in saved | finished
         ]
@@ -401,6 +406,9 @@ class Jobs:
         ledger, job = self._ledger(), self._job()
         rest = job.left + job.total - len(job.outcomes)
         blocked = ledger.blocked_until()
+        if not blocked and ledger.videos_left():
+            self._end(PAUSED, JOB_LIMIT)
+            return
         until = blocked or ledger.videos_at(min(rest, 50))
         self._update(again=until.isoformat(timespec="seconds"))
         self._end(PAUSED, BLOCKED if blocked else VIDEO_LIMIT)
@@ -523,6 +531,7 @@ VIDEO_LIMIT = (
     "The limit for programs is reached: at most 50 videos an hour and 150 a day, so that YouTube "
     "doesn't block the user. It can't be changed."
 )
+JOB_LIMIT = "One job takes only so many videos. The rest can follow now."
 PLAYLIST_LIMIT = (
     "The limit for programs is reached: at most 40 playlists an hour, so that YouTube doesn't "
     "block the user. It can't be changed."
@@ -552,10 +561,10 @@ def _subfolder(root: Path, name: str) -> Path:
     return folder
 
 
-def _beside_saved(job: VideoJob, files: Mapping[str, Path]) -> VideoJob:
-    """Put what is missing of a video next to the files that are saved already."""
+def _with_folder(job: VideoJob, files: Mapping[str, Path], folder: Path) -> VideoJob:
+    """Say where a video goes: what is missing goes next to the files that are saved already."""
     if not files or job.saved:
-        return job
+        return replace(job, folder=job.folder or folder)
     return replace(job, folder=next(iter(files.values())).parent, saved=tuple(files.items()))
 
 
@@ -607,8 +616,12 @@ def _known_failure(video_id: str, history: History) -> Outcome | None:
 
 def _outcome(result: Result, setup: Callable[[], Setup]) -> Outcome:
     files = _relative(result.files, setup().options.folder)
-    may_pass = result.status is Status.FAILED and (
-        result.error is None or result.error.value not in _NOT_TODAY
+    may_pass = (
+        result.status is Status.FAILED
+        and (result.error is None or result.error.value not in _NOT_TODAY)
+    ) or (
+        result.status is Status.PARTIAL
+        and (result.english_refused or result.google_refused or result.english_postponed)
     )
     return Outcome(result.video_id, result.status.value, result.message, files, may_pass)
 

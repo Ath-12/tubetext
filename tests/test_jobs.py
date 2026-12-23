@@ -33,7 +33,7 @@ from tubetext.core.jobs import (
 from tubetext.core.ledger import Ledger
 from tubetext.core.locks import file_lock
 from tubetext.core.models import ListedVideo, Playlist, Track
-from tubetext.core.pipeline import BatchOptions, Services
+from tubetext.core.pipeline import BatchOptions, Services, process_video
 from tubetext.core.runner import fetch_lock
 
 LIST = "PLaaaaaaaaaaaaaaaa"
@@ -512,3 +512,41 @@ def test_a_wrong_link_is_not_kept(world: World) -> None:
     job = world.save(f"{links(1)} https://bank.example/?token=SECRET")
     assert "1 link is no link" in " ".join(job.messages)
     assert "SECRET" not in (world.state / "jobs" / f"{job.job_id}.json").read_text("utf-8")
+
+
+@pytest.mark.parametrize("subfolder", ["Course", ""])
+@pytest.mark.parametrize("as_playlist", [True, False])
+def test_missing_english_in_another_folder_blocks_nothing(
+    world: World, subfolder: str, as_playlist: bool
+) -> None:
+    world.tracks = (make_track("hi", "Hindi"),)
+    original = replace(world.setup().options, save_english=False)
+    process_video(video_id(1), replace(original, folder=world.folder / "Other"), world.services())
+    process_video(video_id(2), original, world.services())
+    world.tracks = (make_track("hi", "Hindi"), make_track("en", "English", generated=False))
+    text = f"https://www.youtube.com/playlist?list={LIST}" if as_playlist else links(1, 2, 3)
+    job = world.save(text, subfolder=subfolder)
+    assert job.status == DONE
+    assert set(statuses(job).values()) == {"saved"}
+    where = {name.rpartition("/")[0] for name in world.files() if video_id(3) not in name}
+    assert where == {"Other", ""}
+    new = next(name for name in world.files() if video_id(3) in name)
+    assert new.startswith(subfolder)
+
+
+def test_the_limit_of_one_job_is_not_the_limit_of_an_hour(world: World) -> None:
+    world.limit = 2
+    job = world.save(links(1, 2, 3))
+    assert (job.status, job.left, job.again) == (PAUSED, 1, "")
+    assert jobs_module.JOB_LIMIT in job.messages
+    assert world.finish(world.jobs.resume(job.job_id)).status == DONE
+
+
+def test_english_that_was_refused_can_follow(world: World) -> None:
+    world.tracks = (make_track("hi", "Hindi", english=ErrorKind.BLOCKED),)
+    job = world.save(links(1))
+    assert (job.status, statuses(job)) == (PAUSED, {video_id(1): "partial"})
+    world.tracks = (make_track("hi", "Hindi", english="Now it is there"),)
+    job = world.finish(world.jobs.resume(job.job_id))
+    assert (job.status, statuses(job)) == (DONE, {video_id(1): "saved"})
+    assert len(world.files()) == 2

@@ -141,7 +141,7 @@ def _read(path: Path) -> tuple[list[datetime], list[datetime], datetime | None]:
         return videos, playlists, _utc(datetime.fromisoformat(blocked)) if blocked else None
     except FileNotFoundError:
         return [], [], None
-    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         _log.warning("the count of requests is damaged and starts again", exc_info=True)
         # Nobody knows what was asked before that, so programs wait for an hour from then on.
         damaged = datetime.fromtimestamp(path.stat().st_mtime, UTC)

@@ -66,7 +66,15 @@ def test_a_wrong_clock_does_not_lock_for_ever(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["", "[]", "{}", '{"videos": 3, "playlists": []}', '{"videos": ["x"], "playlists": []}', "\0"],
+    [
+        "",
+        "[]",
+        "{}",
+        '{"videos": 3, "playlists": []}',
+        '{"videos": ["x"], "playlists": []}',
+        "\0",
+        "[" * 100_000,
+    ],
 )
 def test_a_damaged_file(tmp_path: Path, text: str) -> None:
     (tmp_path / FILE_NAME).write_text(text, "utf-8")
