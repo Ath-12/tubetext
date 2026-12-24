@@ -205,12 +205,10 @@ class Jobs:
                 setup = replace(setup, options=replace(setup.options, folder=folder))
                 job, missing = _without_saved(job, setup.options, root)
                 if not missing and not job.playlist_ids:
-                    job = replace(job, status=DONE)
-                    self._write(job, must=True)
-                    return job
+                    return self._write(replace(job, status=DONE), must=True)
             self._check_limits(job)
             ensure_folder(setup.options.folder)  # before anything is fetched
-            self._write(job, must=True)
+            job = self._write(job, must=True)
             self._stop.clear()
             self._halt = ""
             self._root = root
@@ -437,7 +435,8 @@ class Jobs:
         return self._current
 
     def _update(self, **changes: object) -> None:
-        self._current = replace(self._job(), **changes)  # type: ignore[arg-type]
+        # First the one in the memory: it is right even if the file can't be written.
+        self._current = replace(self._job(), **changes, updated=_now())  # type: ignore[arg-type]
         self._write(self._current)
 
     def _end(self, status: str, *messages: str) -> None:
@@ -513,9 +512,11 @@ class Jobs:
         except OSError:
             return []
 
-    def _write(self, job: Job, *, must: bool = False) -> None:
+    def _write(self, job: Job, *, must: bool = False) -> Job:
+        """Store a job, and return it with the time at which it was stored."""
         is_new = must and not (self._folder / f"{job.job_id}.json").exists()
-        job = replace(job, updated=_now())
+        if must:
+            job = replace(job, updated=_now())
         saved = write_json(self._folder / f"{job.job_id}.json", {"version": 1, **asdict(job)})
         if must and not saved:
             raise JobError(f"TubeText can't save anything in its own folder: {self._folder}")
@@ -524,6 +525,7 @@ class Jobs:
                 with contextlib.suppress(OSError):
                     old.with_suffix(".lock").unlink(missing_ok=True)  # refused while it runs
                     old.unlink()
+        return job
 
 
 def when(time: datetime) -> str:

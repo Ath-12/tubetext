@@ -66,7 +66,8 @@ class Dialog(Generic[_Answer]):
         self.window.update_idletasks()
         parent = self.window.master.winfo_toplevel()
         left = parent.winfo_rootx() + (parent.winfo_width() - self.window.winfo_reqwidth()) // 2
-        top = parent.winfo_rooty() + self.ui.px(60)
+        lowest = self.window.winfo_screenheight() - self.window.winfo_reqheight() - self.ui.px(90)
+        top = min(parent.winfo_rooty() + self.ui.px(60), lowest)
         self.window.geometry(f"+{max(left, 0)}+{max(top, 0)}")
         self.window.deiconify()
         look.dark_title_bar(self.window, self.ui.palette.name == "dark")

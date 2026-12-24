@@ -177,15 +177,16 @@ class RunPanel:
 
     def progressed(self, video_id: str, text: str, done: float) -> None:
         """Show how far one line is. ``done`` counts whole lines and a part of this one."""
-        self._set_row(video_id, "working", text)
+        self._set_row(video_id, "working", text, see=False)
         self.progress.configure(value=done)
 
-    def _set_row(self, video_id: str, kind: str, text: str) -> None:
+    def _set_row(self, video_id: str, kind: str, text: str, *, see: bool = True) -> None:
         row = self._rows.get(video_id)
         if row is not None:
             values = (self._names[video_id], text)
             self.results.item(row, image=self._ui.icons[kind], values=values)
-            self.results.see(row)
+            if see:
+                self.results.see(row)
 
     def _show_selected(self) -> None:
         """Show the whole line of the chosen row, which may be too long for the list."""

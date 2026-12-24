@@ -126,6 +126,7 @@ def test_a_job_answers_at_once_and_works_on(world: World) -> None:
     world.gate.clear()
     job = world.jobs.save(links(1, 2))
     assert job.status == RUNNING
+    assert job.updated  # also in the memory, not only in the file
     assert (job.total, job.outcomes) == (2, ())
     with pytest.raises(JobError, match=f"Job {job.job_id} is still running"):
         world.jobs.save(links(3))

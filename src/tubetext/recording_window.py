@@ -42,6 +42,7 @@ FILE_TYPES = [
 DEMO = "Demo mode: the words will be made up, and nothing is downloaded."
 STOPPED_LOADING = "Stopped. The download goes on where it was the next time."
 REPORT_SECONDS = 0.25
+LONG_NAME = 60
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,7 @@ class RecordingDialog(Dialog[Choice]):
         self._recordings = tuple(recordings)
         self._settings = settings
         self._demo = demo
+        self.missing = False  # whether the chosen model has to be downloaded
         self.language = tk.StringVar(master=self.window, value=FIND_OUT)
         self.model = tk.StringVar(master=self.window)
         self.about = tk.StringVar(master=self.window)
@@ -102,7 +104,7 @@ class RecordingDialog(Dialog[Choice]):
 
     def _build(self) -> None:
         px, page = self.ui.px, self.page
-        names = [path.name for path in self._recordings]
+        names = [shorten(path.name) for path in self._recordings]
         text = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
         ttk.Label(page, text=text, style="Section.TLabel", wraplength=px(480)).grid(
             row=0, column=0, columnspan=2, sticky="w"
@@ -149,12 +151,6 @@ class RecordingDialog(Dialog[Choice]):
             self._settings = replace(self._settings, speech_model_folder=folder)
             self._refresh()
 
-    @property
-    def missing(self) -> bool:
-        """Whether the chosen model has to be downloaded."""
-        model = MODELS[self._settings.speech_model]
-        return not self._demo and not is_there(speech_model_folder(self._settings), model)
-
     def _refresh(self) -> None:
         if self._demo:
             self.about.set(DEMO)
@@ -163,6 +159,8 @@ class RecordingDialog(Dialog[Choice]):
         model = MODELS[self._settings.speech_model]
         self.model.set(next(t for t, name in self._names.items() if name == model.name))
         folder = model_folder(speech_model_folder(self._settings), model)
+        # Kept until the answer: only what was shown here may be downloaded.
+        self.missing = not is_there(speech_model_folder(self._settings), model)
         if self.missing:
             self.about.set(
                 f"This model is not on your computer yet. {megabytes(model.size)} will be "
@@ -184,6 +182,11 @@ class RecordingDialog(Dialog[Choice]):
     def forget(self) -> None:
         """Drop the variables now, in the window's thread."""
         del self.language, self.model, self.about
+
+
+def shorten(name: str) -> str:
+    """Return the start and the end of a long file name."""
+    return name if len(name) <= LONG_NAME else f"{name[: LONG_NAME - 12]}\u2026{name[-11:]}"
 
 
 def heard(event: Listening) -> tuple[str, float]:

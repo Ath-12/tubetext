@@ -24,11 +24,9 @@ from tubetext.core.config import (
     NOTICE,
     UNREADABLE,
     Settings,
-    SettingsError,
     config_path,
     load_settings,
     log_path,
-    read_settings,
     save_settings,
     start_logging,
 )
@@ -59,6 +57,7 @@ from tubetext.recording_window import (
     heard,
     transcribe_work,
 )
+from tubetext.scroll import ScrollPage
 from tubetext.settings_page import SettingsPage
 from tubetext.words import left_over
 
@@ -199,34 +198,52 @@ class App:
         if self.demo:
             row = self._build_banner(window, row)
         self.tabs = ttk.Notebook(window)
+        self.pages: list[ScrollPage] = []
+        self._fitting_soon = False
         self.tabs.grid(row=row, column=0, sticky="nsew", pady=(self._px(10), 0))
         window.rowconfigure(row, weight=1)
 
         self._build_save_page(self._add_page("Save"))
-        self._inbox_page = self._add_page("Inbox")
-        self.inbox = InboxPage(self._inbox_page, self.ui, self)
-        self._library_page = self._add_page("Library")
-        self.library = LibraryPage(self._library_page, self.root, self.ui, self)
-        self._settings_page = self._add_page("Settings")
-        self.choices = SettingsPage(self._settings_page, self.ui, self)
+        self.inbox = InboxPage(self._add_page("Inbox"), self.ui, self)
+        self.library = LibraryPage(self._add_page("Library"), self.root, self.ui, self)
+        self.choices = SettingsPage(self._add_page("Settings"), self.ui, self)
         self.tabs.enable_traversal()
         look.easy_keys(self.root)
         self.tabs.bind("<<NotebookTabChanged>>", lambda _event: self._page_changed())
+        # The window hears of everything that happens to the parts in it.
+        self.root.bind("<Configure>", lambda _event: self._fit_soon(), add=True)
+        self.root.bind("<MouseWheel>", lambda event: self._shown_page().wheel(event), add=True)
+        self.root.bind("<FocusIn>", lambda event: self._shown_page().show(event.widget), add=True)
 
     def _add_page(self, name: str) -> ttk.Frame:
-        page = ttk.Frame(self.tabs, padding=(self._px(16), self._px(12)))
-        page.columnconfigure(0, weight=1)
-        self.tabs.add(page, text=name)
-        return page
+        scroll = ScrollPage(self.tabs, self.ui, (self._px(16), self._px(12)))
+        self.tabs.add(scroll.outer, text=name)
+        self.pages.append(scroll)
+        return scroll.page
+
+    def _shown_page(self) -> ScrollPage:
+        return self.pages[self.tabs.index("current")]  # type: ignore[no-untyped-call]
 
     def _page_changed(self) -> None:
-        shown = str(self.tabs.select())  # type: ignore[no-untyped-call]
-        if shown == str(self._inbox_page):
-            self.inbox.refresh()
-        elif shown == str(self._library_page):
-            self.library.refresh()
-        elif shown == str(self._settings_page):
-            self.choices.refresh()
+        self._fit_soon()
+        number = self.tabs.index("current")  # type: ignore[no-untyped-call]
+        if number:
+            (self.inbox, self.library, self.choices)[number - 1].refresh()
+
+    def _next_page(self, step: int) -> str:
+        number = self.tabs.index("current") + step  # type: ignore[no-untyped-call]
+        self.tabs.select(number % len(self.pages))  # type: ignore[no-untyped-call]
+        self.tabs.focus_set()
+        return "break"
+
+    def _fit_soon(self) -> None:
+        if not self._fitting_soon:
+            self._fitting_soon = True
+            self.root.after_idle(self._fit)
+
+    def _fit(self) -> None:
+        self._fitting_soon = False
+        self._shown_page().fit()
 
     def _build_save_page(self, page: ttk.Frame) -> None:
         row = self._build_links(page, 0)
@@ -321,6 +338,9 @@ class App:
         # Tab goes on to the next field; links never contain one.
         self.links.bind("<Tab>", lambda _event: _move_on(self.links.tk_focusNext()))
         self.links.bind("<Shift-Tab>", lambda _event: _move_on(self.links.tk_focusPrev()))
+        # Without these two, the ones above would catch Ctrl+Tab too.
+        self.links.bind("<Control-Tab>", lambda _event: self._next_page(1))
+        self.links.bind("<Control-Shift-Tab>", lambda _event: self._next_page(-1))
         self.links.bind("<Control-Return>", lambda _event: self._start_by_key())
         self.links.bind("<<Modified>>", lambda _event: self._links_changed())
         self.offer = ttk.Checkbutton(body, text=WHOLE_PLAYLIST, variable=self.whole_playlist)
@@ -579,14 +599,20 @@ class App:
             if self.message.get().startswith(LOADING):
                 self.message.set("")
             self.panel.show(event)
-            if isinstance(event, VideoStarted) and self._recordings_run:
-                self._remember_choices(**self._model)
+            if isinstance(event, VideoStarted):
+                self._remember_model()
         elif isinstance(event, Loading):
-            self._remember_choices(**self._model)  # its folder was accepted
+            self._remember_model()  # its folder was accepted
             done, whole = megabytes(event.done), megabytes(event.whole)
             self.message.set(f"{LOADING}: {done} of {whole}")
         elif isinstance(event, Listening):
             self.panel.progressed(event.key, *heard(event))
+
+    def _remember_model(self) -> None:
+        """Once per run: saving can take a moment if another program holds the file."""
+        model, self._model = self._model, {}
+        if model:
+            self._remember_choices(**model)
 
     def _finish(self, outcome: Outcome) -> None:
         self.busy(None)
@@ -627,20 +653,27 @@ class App:
         if not self._may_save:
             return False
         self._unsaved |= changes
+        if self.make_default.get() and Path(self.folder.get()).is_absolute():
+            # Also if it is no change here: another TubeText may have stored something else.
+            self._unsaved["default_folder"] = self.folder.get()
         if self._unsaved or self._must_save:
-            if not save_settings(self._to_store(), self._settings_file):
+            to_store = self._to_store()
+            if to_store is None or not save_settings(to_store, self._settings_file):
                 return False
             self._unsaved, self._must_save = {}, False
         return True
 
-    def _to_store(self) -> Settings:
-        """Return what the file should hold. What another program changed there is kept."""
+    def _to_store(self) -> Settings | None:
+        """Return what the file should hold. What another program changed there is kept.
+
+        None means that the file can't be read now, so it must not be replaced.
+        """
         if self._must_save or not self._settings_file.exists():
             return self.settings
-        try:
-            return replace(read_settings(self._settings_file), **self._unsaved)  # type: ignore[arg-type]
-        except SettingsError:
-            return self.settings
+        stored, notice = load_settings(self._settings_file)  # keeps a copy of a damaged file
+        if notice is None:
+            return replace(stored, **self._unsaved)  # type: ignore[arg-type]
+        return None if notice.endswith(UNREADABLE) else self.settings
 
     # ---- what the other pages use
 
@@ -651,7 +684,8 @@ class App:
 
     def remember(self) -> bool:
         """Store the choices of the Settings page."""
-        self._tell_about_english()
+        if not self.running:  # otherwise when the run is over: it goes on as it began
+            self._tell_about_english()
         return self._remember_choices()
 
     def set_default_folder(self, folder: Path) -> bool:
@@ -678,6 +712,9 @@ class App:
 
     def busy(self, page: object | None) -> None:
         """Let only the page that is fetching use its button, or all if ``page`` is None."""
+        self.recording_button.state(["!disabled"] if page is None else ["disabled"])
+        if page is None:
+            self._tell_about_english()
         if page is None and self._closing:
             self.idle()
             return

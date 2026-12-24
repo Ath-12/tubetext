@@ -10,6 +10,7 @@ from tubetext.core.config import Settings
 from tubetext.look import Ui
 
 INTRO = "These choices are remembered, and count for the Save and the Inbox page."
+NEXT_RUN = "This counts from the next run. The one that is running goes on as it began."
 NOT_STORED = "This counts until you close the window. The settings file could not be written."
 OPTIONS = {
     "timestamps": (
@@ -39,6 +40,11 @@ class Host(Protocol):
     clean: tk.BooleanVar
     side_by_side: tk.BooleanVar
     use_google: tk.BooleanVar
+
+    @property
+    def running(self) -> bool:
+        """Whether something is being fetched."""
+        ...
 
     def set_default_folder(self, folder: Path) -> bool:
         """Remember another default folder. Returns False if that isn't possible."""
@@ -132,5 +138,5 @@ class SettingsPage:
 
     def _told(self, stored: bool) -> None:  # noqa: FBT001
         self.refresh()
-        if not stored:
-            self.message.set(NOT_STORED)
+        texts = [NEXT_RUN] * self._host.running + [NOT_STORED] * (not stored)
+        self.message.set(" ".join(texts))

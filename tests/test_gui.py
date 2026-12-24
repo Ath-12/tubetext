@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from tkinter import ttk
+from typing import Any
 
 import pytest
 
@@ -1491,3 +1492,160 @@ def test_the_window_fits_on_the_screen(make_app: Callable[..., App], root: tk.To
     assert root.winfo_height() <= root.winfo_screenheight()
     assert root.minsize()[1] <= root.winfo_screenheight()
     root.withdraw()
+
+
+def test_low_windows_can_be_scrolled(make_app: Callable[..., App], root: tk.Toplevel) -> None:
+    app = make_app()
+    root.minsize(1, 1)
+    root.geometry(f"{app._px(660)}x{app._px(350)}")
+    root.deiconify()
+    root.update()
+    for number, page in enumerate(app.pages):
+        app.tabs.select(number)
+        root.update()
+        assert page.scrolls, number
+    page = app.pages[3]
+    box = next(w for w in _all_children(page.page) if w.cget("text").startswith("Use Google"))
+
+    def seen() -> bool:
+        top = box.winfo_rooty() - page.outer.winfo_rooty()
+        return 0 <= top <= page.outer.winfo_height() - box.winfo_height()
+
+    assert not seen()
+    box.focus_force()  # with Tab
+    root.update()
+    assert seen()
+    page._view.yview_moveto(0)
+    root.update()
+    for _turn in range(20):
+        box.event_generate("<MouseWheel>", delta=-120)
+    root.update()
+    assert page._view.yview()[1] == 1
+    root.geometry(f"{app._px(660)}x{app._px(800)}")
+    root.update()
+    root.update()
+    assert not page.scrolls
+    assert page._view.yview() == (0, 1)
+    box.event_generate("<MouseWheel>", delta=-120)
+    root.update()
+    assert page._view.yview() == (0, 1)
+    root.withdraw()
+
+
+def test_changing_the_page_with_the_keyboard(
+    make_app: Callable[..., App], root: tk.Toplevel
+) -> None:
+    app = make_app()
+    root.deiconify()
+    root.update()
+    for key, number in (("<Control-Tab>", 1), ("<Control-Shift-Tab>", 3)):
+        app.tabs.select(0)
+        app.links.focus_force()
+        root.update()
+        app.links.event_generate(key)
+        root.update()
+        assert app.tabs.index("current") == number
+    root.withdraw()
+
+
+def test_a_locked_settings_file_does_not_stop_the_window(
+    make_app: Callable[..., App], recordings: list[Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saving takes a moment then, so it is tried once per run and not with every report."""
+    tried: list[Settings] = []
+
+    def held(settings: Settings, _path: Path) -> bool:
+        tried.append(settings)
+        return False
+
+    def loading(*arguments: Any) -> None:  # noqa: ANN401
+        for number in range(50):
+            arguments[3](number, 50)
+
+    monkeypatch.setattr(gui, "save_settings", held)
+    monkeypatch.setattr(recording_window, "REPORT_SECONDS", 0)
+    monkeypatch.setattr(recording_window, "download", loading)
+    monkeypatch.setattr(services, "make_recognizer", lambda _settings: DemoRecognizer(0))
+    app = make_app()
+    dialog = chosen_recordings(app)
+    jump(dialog.model_list, "b")
+    dialog.accept()
+    wait_until(app, done(app))
+    assert [settings.speech_model for settings in tried] == ["base"]
+
+
+def test_settings_changed_during_a_run(make_app: Callable[..., App]) -> None:
+    """The run goes on with Google Translate, so the Save page must not say otherwise."""
+    engine = SlowEngine()
+    app = make_app(engine)
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    assert "disabled" in app.recording_button.state()
+    press(app, settings_page.OPTIONS["use_google"][0])
+    assert app.choices.message.get() == settings_page.NEXT_RUN
+    assert app.about_english.get() == gui.WITH_GOOGLE
+    engine.go.set()
+    wait_until(app, done(app))
+    assert app.about_english.get() == gui.WITHOUT_GOOGLE
+    assert "disabled" not in app.recording_button.state()
+
+
+def test_only_a_download_that_was_shown_is_done(
+    make_app: Callable[..., App], recordings: list[Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(recording_window, "is_there", lambda *_: True)
+    dialog = chosen_recordings(make_app())
+    assert dialog.accept_button.cget("text") == "Transcribe"
+    monkeypatch.setattr(recording_window, "is_there", lambda *_: False)  # deleted meanwhile
+    assert dialog.answer().download is False
+    dialog.cancel()
+
+
+def test_my_default_counts_even_if_another_program_stored_one(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app, stored = make_app(), tmp_path / "config.json"
+    save_settings(replace(Settings(), default_folder=str(tmp_path / "theirs")), stored)
+    app.make_default.set(True)
+    app.options()
+    assert load_settings(stored)[0].default_folder == app.folder.get()
+
+
+def test_a_settings_file_that_is_damaged_later(
+    make_app: Callable[..., App], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, stored = make_app(), tmp_path / "config.json"
+    stored.write_text('{"max_batch": 7,,}', "utf-8")
+    press(app, "Clean text")
+    assert load_settings(stored)[0].text_style == "clean"
+    assert "7,," in (tmp_path / "config.json.bak").read_text("utf-8")
+    monkeypatch.setattr(gui, "load_settings", lambda _path: (Settings(), f"x {UNREADABLE}"))
+    before = stored.read_bytes()
+    press(app, "Clean text")
+    assert stored.read_bytes() == before  # it may hold something else, so it is left alone
+    assert app.choices.message.get() == settings_page.NOT_STORED
+
+
+def test_long_names_of_recordings(make_app: Callable[..., App], root: tk.Toplevel) -> None:
+    long = "a very long name " * 12 + "part 2.m4a"
+    assert recording_window.shorten(long).endswith("\u2026 part 2.m4a")
+    assert len(recording_window.shorten(long)) == recording_window.LONG_NAME
+    app = make_app()
+    dialog = recording_window.RecordingDialog(
+        root, app.ui, app.settings, [Path(long)] * 3, lambda _choice: None
+    )
+    dialog.show(dialog.language_list)
+    dialog.window.update()
+    bottom = dialog.window.winfo_rooty() + dialog.window.winfo_height()
+    assert bottom <= dialog.window.winfo_screenheight()
+    dialog.cancel()
+
+
+def test_the_list_stays_where_the_user_scrolled(make_app: Callable[..., App]) -> None:
+    app = make_app()
+    app.panel.expect([(str(number), str(number)) for number in range(60)], Path())
+    seen: list[str] = []
+    app.results.see = seen.append  # type: ignore[method-assign, assignment]
+    app.panel.progressed("0", "Listening", 0.5)
+    assert seen == []
+    assert rows(app)[0] == ("0", "Listening")

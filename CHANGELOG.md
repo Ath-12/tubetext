@@ -20,7 +20,7 @@
 
 ### Changed
 - **Include timestamps** and **Use Google Translate** moved to the new Settings page. Your choices stay as they are. The Save page still says when captions are sent to Google.
-- The window's icon is the logo now, and the window fits on small screens.
+- The window's icon is the logo now, and pages can be scrolled if the screen is too small for them.
 - Failures say more exactly what happened: YouTube blocks you, the libraries need an update, YouTube has a problem of its own, or a video needs a token that TubeText doesn't support.
 
 ### Fixed
