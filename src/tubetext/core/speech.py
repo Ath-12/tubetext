@@ -47,6 +47,7 @@ _GAP, _LONG_GAP = 0.3, 30  # seconds without sound, as the times in the file say
 _PROOF = 5  # seconds of sound that must agree with a gap before it is believed
 _MISSING_SECONDS, _MISSING_SHARE = 5, 0.05
 _ONLY_GUESSED = {"aac", "ac3", "eac3", "amr"}  # these files don't say how long they are
+_FAILURES = 100  # damaged places in a row, after which nothing more is expected
 _LOST_PACKETS = 3  # one or two at the start or end are usual where a file was cut
 
 _LANGUAGES = """
@@ -204,7 +205,7 @@ def read_sound(file: BinaryIO, stop: threading.Event, notes: list[str]) -> Itera
             whole = _length(av, container)
             sure = whole if container.format.name not in _ONLY_GUESSED else None
             end, lost = 0.0, [0]
-            pieces = _in_time(_pieces(av, container, stop, lost), sure)
+            pieces = _in_time(_pieces(av, container, stop, lost), sure and _latest(av, container))
             for part in _parts(numpy, pieces, whole):
                 end = part.start + len(part.sound) / RATE
                 yield part
@@ -233,12 +234,18 @@ def _length(av: Any, container: Any) -> float | None:  # noqa: ANN401
     return length if length > 0 else None
 
 
+def _latest(av: Any, container: Any) -> float:  # noqa: ANN401
+    """Return a time after which no sound can come, for a file that knows its length."""
+    whole = float((container.duration or 0) / av.time_base)
+    return max(whole, _length(av, container) or 0.0) + _begin(av, container)
+
+
 def _begin(av: Any, container: Any) -> float:  # noqa: ANN401
     return max(float((container.start_time or 0) / av.time_base), 0.0)
 
 
 def _in_time(
-    pieces: Iterator[tuple[float | None, Any]], whole: float | None
+    pieces: Iterator[tuple[float | None, Any]], latest: float | None
 ) -> Iterator[tuple[int, Any]]:
     """Yield the sound, each piece with the gap before it, in samples.
 
@@ -247,24 +254,24 @@ def _in_time(
     """
     clock, gap = 0, 0  # what is settled, and a gap that isn't proven yet, in samples
     held: list[Any] = []  # the sound after that gap
+    length = 0  # of what is held
     exact = _GAP * RATE
 
     def settled(*, proven: bool) -> list[tuple[int, Any]]:
-        nonlocal clock, gap
-        possible = whole is None or (clock + gap) / RATE < whole + _LONG_GAP
+        nonlocal clock, gap, length
+        possible = latest is None or (clock + gap) / RATE < latest + _LONG_GAP
         before = gap if proven and possible else 0
         found = [(0 if number else before, sound) for number, sound in enumerate(held)]
-        clock, gap = clock + before + sum(map(len, held)), 0
+        clock, gap, length = clock + before + length, 0, 0
         held.clear()
         return found
 
     def late(time: float | None) -> int:
         """Return how much later a piece is than the sound before it would end."""
-        now = clock + gap + sum(map(len, held))
-        return 0 if time is None else round(time * RATE) - now
+        return 0 if time is None else round(time * RATE) - (clock + gap + length)
 
     for time, sound in pieces:
-        if held and (abs(late(time)) > exact or sum(map(len, held)) > _PROOF * RATE):
+        if held and (abs(late(time)) > exact or length > _PROOF * RATE):
             yield from settled(proven=late(time) >= -exact)
         if not held and late(time) <= exact:
             yield 0, sound
@@ -273,6 +280,7 @@ def _in_time(
         if not held:
             gap = late(time)
         held.append(sound)
+        length += len(sound)
     yield from settled(proven=True)
 
 
@@ -321,14 +329,19 @@ def _pieces(
     resampler: Any = None
     kind: tuple[str, str, int] | None = None
     begin = _begin(av, container)
-    packets = container.demux(container.streams.audio[0])
+    track = container.streams.audio[0]
+    packets, failures = container.demux(track), 0
     while True:
         if stop.is_set():
             raise StoppedError
         try:
             packet = next(packets, None)
-        except av.error.InvalidDataError:
+            failures = 0
+        except av.error.FFmpegError:
             lost[0] += 1
+            failures += 1
+            # A new start goes on behind the damaged place, or finds the end.
+            packets = container.demux(track) if failures < _FAILURES else iter(())
             continue
         try:
             frames = packet.decode() if packet is not None else []

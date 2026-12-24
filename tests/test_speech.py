@@ -9,6 +9,7 @@ import re
 import struct
 import threading
 import wave
+from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -233,6 +234,7 @@ def in_time(times: list[float | None], whole: float | None = None) -> list[tuple
         ([0, 100, 200, 300], None, [0, 100, 200, 300]),  # one after another
         ([0, *range(100, 120)], None, [0, *range(100, 120)]),
         ([0, *range(100, 120)], 21, [*range(21)]),  # later than the file is long
+        ([100, 101, 102], 120, [100, 101, 102]),  # sound that starts late in a video
         ([0, 1, 0, 0, 0], None, [0, 1, 2, 3, 4]),  # never back
         ([-50, -49, 2], None, [0, 1, 2]),
     ],
@@ -253,6 +255,68 @@ def test_gaps_keep_the_times_right(tmp_path: Path) -> None:
         pytest.approx(115, abs=0.2),
         pytest.approx(3, abs=0.2),
     )
+
+
+def test_sound_that_starts_late_in_a_video(tmp_path: Path) -> None:
+    """The length of the sound track in an mp4 doesn't count what comes before it."""
+    av, numpy = pytest.importorskip("av"), pytest.importorskip("numpy")
+    path = tmp_path / "a.mp4"
+    with av.open(str(path), "w") as container:
+        sound_track = container.add_stream("aac", rate=48000, layout="mono")
+        video = container.add_stream("mpeg4", rate=1)
+        video.codec_context.width = video.codec_context.height = 16
+        for second in range(125):
+            picture = av.VideoFrame.from_ndarray(
+                numpy.zeros((16, 16, 3), numpy.uint8), format="rgb24"
+            )
+            picture.pts, picture.time_base = second, Fraction(1, 1)
+            container.mux(video.encode(picture))
+        container.mux(video.encode(None))
+        for number in range(20 * 48000 // 1024):
+            tone = 9000 * numpy.sin(numpy.arange(1024) / 20)
+            frame = av.AudioFrame.from_ndarray(
+                tone.astype("float32").reshape(1, -1) / 32768, format="fltp", layout="mono"
+            )
+            frame.rate, frame.pts = 48000, 100 * 48000 + number * 1024
+            frame.time_base = Fraction(1, 48000)
+            container.mux(sound_track.encode(frame))
+        container.mux(sound_track.encode(None))
+    parts = sound(path)
+    assert parts[-1].start == pytest.approx(100, abs=0.3)
+
+
+def test_a_hole_in_a_file_does_not_lose_the_rest(tmp_path: Path) -> None:
+    path = encode(tmp_path / "a.ts", "mpegts", "aac", [(0, 60)])
+    content = bytearray(path.read_bytes())
+    middle = len(content) // 2
+    content[middle : middle + len(content) // 20] = bytes(len(content) // 20)
+    path.write_bytes(content)
+    assert ends(sound(path)) == pytest.approx(60, abs=4)
+
+
+def test_errors_without_end(tmp_path: Path) -> None:
+    """A file that only gives errors must come to an end, and what was read before is kept."""
+    av, numpy = pytest.importorskip("av"), pytest.importorskip("numpy")
+
+    class Broken:
+        start_time = 0
+        streams = type("Streams", (), {"audio": [None]})
+        starts = 0
+
+        def demux(self, _track: object) -> Iterator[Any]:
+            self.starts += 1
+            if self.starts == 1:
+                frame = av.AudioFrame.from_ndarray(
+                    numpy.zeros((1, RATE), "int16"), format="s16", layout="mono"
+                )
+                frame.rate = RATE
+                yield type("Packet", (), {"decode": lambda _self: [frame]})()
+            raise av.error.BlockingIOError(11, "again")
+
+    lost, broken = [0], Broken()
+    pieces = list(speech._pieces(av, broken, threading.Event(), lost))
+    assert sum(len(piece) for _time, piece in pieces) == RATE
+    assert (lost, broken.starts) == ([100], 100)
 
 
 def test_more_than_one_track_is_told(tmp_path: Path) -> None:

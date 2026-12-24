@@ -197,7 +197,8 @@ def check_writable(folder: Path) -> Path:
     root = ensure_folder(folder)
     own = root / f".tubetext-{secrets.token_hex(8)}.tmp"
     try:
-        own.open("xb").close()
+        with own.open("xb") as stream:
+            stream.write(bytes(4096))  # an empty file would fit on a full disk
     except OSError as error:
         raise FileSafetyError(f"No files can be saved in this folder: {folder}") from error
     finally:
