@@ -1380,7 +1380,7 @@ def test_a_model_is_downloaded_only_after_a_yes(
     dialog.choose_folder()
     about = dialog.about.get()
     assert "148 MB will be downloaded once" in about
-    assert "huggingface.co/Systran/faster-whisper-base" in about
+    assert "From: huggingface.co/Systran/faster-whisper-base" in about.splitlines()
     assert str(tmp_path / "models" / "whisper-base") in about
     assert dialog.accept_button.cget("text") == "Download and transcribe"
     seen: list[str] = []

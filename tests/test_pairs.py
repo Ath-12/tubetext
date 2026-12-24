@@ -108,7 +108,7 @@ def test_a_table_that_captions_cannot_break(tmp_path: Path) -> None:
     assert all(line.replace("\\|", "").count("|") == 4 for line in table)
     assert "<b>" not in text
     assert "[x](y)" not in text
-    assert "https://youtu.be/" in table[2]
+    assert table[2].startswith(f"| [00:00](https://youtu.be/{ID}?t=0) | ")
 
 
 def test_made_later_without_asking_youtube(tmp_path: Path) -> None:

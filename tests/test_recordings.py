@@ -301,7 +301,7 @@ def test_nothing_is_downloaded_without_a_yes(
     assert (downloads, ready.calls) == ([], [])
     text = capsys.readouterr()
     assert "486 MB" in text.out
-    assert "https://huggingface.co/Systran/faster-whisper-small" in text.out
+    assert "  From: https://huggingface.co/Systran/faster-whisper-small" in text.out.splitlines()
     assert str(config.state_folder() / "speech-models" / "whisper-small") in text.out
     assert "Nothing was downloaded" in text.err
 

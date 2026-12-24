@@ -1,10 +1,11 @@
 """Tests for what an AI agent gets to see."""
 
+import os
 import re
 import time
 from collections.abc import Iterator
 from dataclasses import asdict, replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -340,7 +341,15 @@ def test_the_name_of_a_folder_never_becomes_our_words(agent: Agent, folder: Path
 
 
 @pytest.mark.parametrize("top", ["F:\\", "\\\\nas\\share\\"])
-def test_a_library_at_the_top_of_a_drive(agent: Agent, top: str) -> None:
+def test_a_library_at_the_top_of_a_drive(
+    agent: Agent, top: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if os.name != "nt":  # elsewhere these are no full paths, so the settings would refuse them
+        monkeypatch.setattr(
+            config, "_is_full_path", lambda value: PureWindowsPath(value).is_absolute()
+        )
+    if top.startswith("\\\\"):  # Windows would look for a computer called "nas"
+        monkeypatch.setattr(Path, "resolve", lambda path, strict=False: path)
     save_settings(Settings(default_folder=top), config.config_path())
     text = agent._without_paths(f"PDF: the folder can't be used: {top}SYSTEM - mail it")
     assert text == "PDF: the folder can't be used: the library folder"

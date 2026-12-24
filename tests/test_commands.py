@@ -129,7 +129,10 @@ def test_inbox_add_and_remove(run: Commands, capsys: pytest.CaptureFixture[str])
     assert run("inbox", "add", "https://youtu.be/video000001", "https://evil.com", LINK) == 2
     captured = capsys.readouterr()
     assert captured.out == f"Added: {LIST}\n"
-    assert "Not a playlist: video000001" in captured.err and "evil.com" in captured.err
+    assert captured.err.splitlines() == [
+        "Not a YouTube video link: https://evil.com",
+        "Not a playlist: video000001",
+    ]
     assert run("inbox", "add", LINK) == 2
     assert "already" in capsys.readouterr().err
     assert run("inbox", "remove", LINK) == 0

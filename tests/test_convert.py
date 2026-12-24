@@ -55,7 +55,9 @@ def test_the_copy_says_the_same(tmp_path: Path, file_format: str, timestamps: bo
     assert new.pop("text_style", "").startswith("clean")  # type: ignore[union-attr]
     assert new.pop("converted_from") == source.name
     assert new == old
-    assert ("youtu.be" in result.copy.read_text("utf-8")) == (timestamps and file_format == "md")
+    text = result.copy.read_text("utf-8")
+    assert ("youtu.be" in text) == (timestamps and file_format == "md")
+    assert text.count("youtu.be") == text.count(f"](https://youtu.be/{ID}?t=")
 
 
 def test_times_of_the_copy(tmp_path: Path) -> None:

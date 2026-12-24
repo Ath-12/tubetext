@@ -1,6 +1,7 @@
 """Tests for the inbox: remembered playlists, syncing, retries and interruptions."""
 
 import json
+import os
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import FakeEngine, make_meta, make_track
+from tubetext.core import config
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import (
@@ -41,7 +43,8 @@ from tubetext.core.urls import LinkError
 
 LIST = "PLaaaaaaaaaaaaaaaa"
 OTHER = "PLbbbbbbbbbbbbbbbb"
-START = datetime(2026, 12, 24, 8, 0, tzinfo=UTC)
+# Long ago, because the count of requests is kept with the real clock: the two must not meet.
+START = datetime(2025, 1, 24, 8, 0, tzinfo=UTC)
 ENGLISH = make_track("en", "English")
 HINDI = make_track("hi", "Hindi", generated=True, english="Hello")
 HINDI_ONLY = make_track("hi", "Hindi", generated=True)
@@ -142,7 +145,7 @@ def test_only_new_videos_are_fetched(world: World) -> None:
     world.lists[LIST] = [4, 1, 2, 3]
     assert world.sync() == ids(4)
     assert world.inbox.playlists[0].title == "Watch these"
-    assert world.inbox.playlists[0].synced == "2026-12-24T08:00:00+00:00"
+    assert world.inbox.playlists[0].synced == "2025-01-24T08:00:00+00:00"
 
 
 def test_removing_a_video_from_the_playlist_keeps_its_file(world: World) -> None:
@@ -528,13 +531,31 @@ def test_damaged_inbox_is_kept_as_a_copy(tmp_path: Path, text: str) -> None:
     assert (tmp_path / "inbox.json.bak").read_text("utf-8") == text
 
 
-def test_inbox_that_cannot_be_written(tmp_path: Path) -> None:
-    (tmp_path / "file").write_text("x")
+def test_inbox_that_cannot_be_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Inbox(tmp_path).add(LIST)
+    before = (tmp_path / "inbox.json").read_bytes()
+
+    def held(self: Path, target: Path) -> Path:
+        raise PermissionError(13, "in use", str(target))
+
+    monkeypatch.setattr(config, "PATIENT_PAUSE", 0)
+    monkeypatch.setattr(Path, "replace", held)
     with pytest.raises(InboxError, match="can't be saved"):
+        Inbox(tmp_path).add(OTHER)
+    assert (tmp_path / "inbox.json").read_bytes() == before
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_inbox_in_a_folder_that_is_a_file(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("x")
+    # Windows says that there is no inbox yet, Linux that there can't be one.
+    problem = "can't be saved" if os.name == "nt" else "can't be read"
+    with pytest.raises(InboxError, match=problem):
         Inbox(tmp_path / "file").add(LIST)
+    assert (tmp_path / "file").read_text() == "x"
 
 
-@pytest.mark.parametrize("last", ["", "yesterday", "2026-12-24T07:30:00", "9999-12-31T23:59:59"])
+@pytest.mark.parametrize("last", ["", "yesterday", "2025-01-24T07:30:00", "9999-12-31T23:59:59"])
 def test_odd_times_in_the_file_never_block_a_video(last: str) -> None:
     due = next_try(VideoState("no-captions", 1, last))
     assert due is not None and due.tzinfo is not None

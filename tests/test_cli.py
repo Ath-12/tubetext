@@ -171,7 +171,7 @@ def test_link_file_that_cannot_be_read(
 
 def test_bad_links(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
     assert run("https://evil.com/x") == 2
-    assert "Not a YouTube video link: https://evil.com/x" in capsys.readouterr().err
+    assert capsys.readouterr().err.splitlines()[0] == "Not a YouTube video link: https://evil.com/x"
     assert run(VIDEO_IDS[0], "https://evil.com/x", "-o", str(run.out)) == 1
     assert len(run.files()) == 1
     assert "1 saved, 1 bad links" in capsys.readouterr().out
@@ -423,7 +423,7 @@ def test_items_choose_videos(
     playlist_cli: Callable[..., tuple[int, list[str]]], tmp_path: Path
 ) -> None:
     assert playlist_cli(LIST_LINK, "--items", "1,4-5")[0] == 0
-    names = [path.name for path in (tmp_path / "out" / "My list").iterdir()]
+    names = sorted(path.name for path in (tmp_path / "out" / "My list").iterdir())
     assert [name[-18:-7] for name in names] == ["video000001", "video000004", "video000005"]
 
 
