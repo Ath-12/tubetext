@@ -296,7 +296,7 @@ Designed and specified by Atharva Palsuledesai ([spec](https://github.com/Ath-12
 - **Network allowlist:** only YouTube, `translate.googleapis.com` unless turned off, and Hugging Face for a speech model after you said yes. Links are reduced to the video ID before any engine sees them.
 - **No cookies, logins or telemetry.** yt-dlp plugins, JavaScript runtimes and its disk cache are off.
 - **File safety:** writes only inside the folder you chose, never overwrites, and untrusted titles or captions can't change a file's structure.
-- **Checks before a change reaches `main`:** 1,600+ offline tests, including security tests that read the source code; ruff, mypy, a coverage gate, and pip-audit in CI on Windows and Ubuntu; Dependabot for dependencies and actions.
+- **Checks before a change reaches `main`:** 1,700+ offline tests, including security tests that read the source code; ruff, mypy, a coverage gate, and pip-audit in CI on Windows and Ubuntu; Dependabot for dependencies and actions.
 - **CodeQL** (GitHub's code scanning) checks the Python code and the workflow files on `main`.
 - **Releases** go to PyPI through Trusted Publishing, with signed provenance: no stored tokens.
 - Report a vulnerability privately: see [SECURITY.md](https://github.com/Ath-12/tubetext/blob/main/SECURITY.md#reporting-vulnerabilities-for-the-public-repo).
