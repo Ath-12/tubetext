@@ -111,12 +111,15 @@ Built on branches `night/01-groundwork` to `night/13-fixes`, one on top of the o
 - [x] Version 0.2.0, documents, upgrade from 0.1.1, clean installs
 - [x] AI programs don't see the user's own recordings unless allowed (§10.2, D110)
 - [x] The window appears finished instead of filling bit by bit (D116)
-- [x] Ready for the official MCP Registry: `server.json`, `tubetext mcp`, the `mcp-name` line in the README (D115). Not published
-- [ ] **Atharva:** the first real runs. Reported on 2026-12-24 as working: a live playlist, an inbox sync, Hindi with English, Claude Desktop with the server on the real library (list, search, read, also Hindi). Still open: a video with chapters in clean style, one Google translation, one recording with a speech model (marked as experimental until then), Codex
-- [ ] **Atharva:** pull requests into `dev`, then `dev → main`; CI runs only for `main`, or by hand
-- [ ] **Atharva:** release date in CHANGELOG, Release `v0.2.0`, then the MCP Registry
+- [x] Ready for the official MCP Registry: `server.json`, `tubetext mcp`, the `mcp-name` line in the README (D115)
+- [x] **Atharva:** the first real runs, 2026-12-24: a live playlist, an inbox sync, Hindi with English, Claude Desktop with the server on the real library (list, search, read, also Hindi)
+- [x] **Atharva:** pull request 9, `dev → main`, merged 2026-12-24
+- [x] **Atharva:** Release `v0.2.0`: TestPyPI, then PyPI, 2026-12-24. The published files are identical to `main`
+- [x] **Atharva:** MCP Registry: `io.github.Ath-12/tubetext` 0.2.0, published 2026-12-24
+- [ ] **Atharva:** real runs still open: a video with chapters in clean style, one Google translation, one recording with a speech model (marked as experimental until then), Codex
 
 ### For 0.2.1
+- [ ] Release steps: the new version also goes into `server.json` and `docs/MCP.md` (a test checks both). After PyPI, publish `server.json` to the MCP Registry again; an entry can't be changed, only followed by a new version
 - [ ] **A chapter title and its passage can appear as two search results for the same moment.** Seen by Atharva with Claude Desktop on 2026-12-24. The index keeps the title and the first paragraph of a chapter as two passages with the same start (`library.py`, `_section`), so both are found if both fit. Idea: join results of the same file with the same start, and show the title with the passage. A title that is found alone must stay
 - [ ] **Dragging drops frames at the edge of a screen and between two screens.** Measured on 2026-12-24 with real mouse drags at 144 pictures per second, on a laptop at 125 % with a second, lower screen at 100 %. The whole computer was 21 to 34 % busy, this test included. Four drags each, median:
 
@@ -189,7 +192,7 @@ Built on branches `night/01-groundwork` to `night/13-fixes`, one on top of the o
 **Not tested:**
 - By the automatic tests: anything against the real YouTube or Google Translate. Playlists were built against one recorded answer and the source code of yt-dlp. Atharva tried a live playlist, an inbox sync and Hindi with English by hand on 2026-12-24: all worked.
 - Accuracy of recordings: no speech model was downloaded, so real speech was never recognised. The decoding of sound was tested with made-up tones.
-- Codex and other AI programs. The automatic tests ask the server with the client of the MCP library; Atharva tried Claude Desktop by hand on 2026-12-24 (list, search and read, also Hindi: worked). The command of `server.json` was started with the real `uvx` and a package built here, not from PyPI, and not by VS Code.
+- Codex and other AI programs. The automatic tests ask the server with the client of the MCP library; Atharva tried Claude Desktop by hand on 2026-12-24 (list, search and read, also Hindi: worked). The command of `server.json` was started with the real `uvx` and the package from PyPI, but not by VS Code.
 - SRT and WebVTT in a real video player, and an AI pack in a real AI.
 - Windows Task Scheduler itself; the window on Linux; a screen reader. Two screens with different scaling: only the dragging was measured.
 
@@ -217,3 +220,4 @@ Built on branches `night/01-groundwork` to `night/13-fixes`, one on top of the o
 - 2026-12-24 · CI on pull request 9 failed on Linux: four tests assumed Windows (full paths, folder order, which error comes first). Two more failed during one half hour of 24 December 2026, when their made-up clock met the real one. Tests corrected. Real bugs found on the way and fixed, all only with Python 3.11 (PyAV 18): some damaged recordings and healthy ones with a title in an old encoding could not be read; CI does not run the speech tests. The tests were run on Linux with Python 3.11 to 3.13 in a container (window tests skipped there, as in CI). The CodeQL finding was a loose check in a test, now exact · next: green CI, then Atharva's real tests
 - 2026-12-24 · Atharva's first real tests worked (live playlist, inbox sync, Hindi with English). The window appears finished, dragging at the edge of a screen has shorter pauses, the rest is measured and planned for 0.2.1. Ready for the MCP Registry, not published: `server.json`, `tubetext mcp`, proven with the real `uvx` and a package built here · reviewed by a fresh agent, all its findings fixed · next: Atharva pushes `dev`, merges pull request 9, releases 0.2.0, then the registry
 - 2026-12-24 · `dev` pushed, CI on pull request 9 green. Claude Desktop worked with the real library (reported by Atharva). Release date set, recordings marked as experimental, double search results planned for 0.2.1 · next: Atharva merges pull request 9 and releases 0.2.0, then the registry
+- 2026-12-24 · 0.2.0 released by Atharva: pull request 9 merged, TestPyPI, PyPI, Release `v0.2.0`, MCP Registry. Checked afterwards: the files on PyPI are identical to `main`, the window and the server start from PyPI, the registry entry is live and equals `server.json` · next: the list "For 0.2.1" and the open real runs
