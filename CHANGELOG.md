@@ -18,6 +18,7 @@ TubeText was a downloader. Now it is a library: playlists, search, files for AI 
 - The window has pages now: Save, Inbox, Library and Settings. The Library page also makes clean copies, side-by-side files and AI packs from a folder.
 - Keyboard: Tab leaves the links box, Return presses the button that has the focus, Ctrl+Return starts, Ctrl+Tab changes the page.
 - Command line: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`, `tubetext transcribe`, `tubetext doctor`, `--style`, `--side-by-side`, `--playlist`, `--preview`, `--items 1-20,25`.
+- `tubetext mcp` starts the same server as `tubetext-mcp`, and `server.json` describes it for the official MCP Registry.
 - Only one TubeText fetches at a time, so two windows can't break the pauses.
 
 ### Changed
@@ -26,6 +27,7 @@ TubeText was a downloader. Now it is a library: playlists, search, files for AI 
 - Failures say more exactly what happened: YouTube blocks you, the libraries need an update, YouTube has a problem of its own, or a video needs a token that TubeText doesn't support.
 
 ### Fixed
+- The window appears when it is drawn. Before, it came up empty and filled bit by bit.
 - Captions that have only notes such as `[Music]` are no longer saved as an empty transcript.
 - With a damaged settings file, the command line and the window no longer turn Google Translate on again: without your settings it stays off, and a message says so.
 - The window opens even if its theme files can only be read halfway.

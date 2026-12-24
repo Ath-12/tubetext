@@ -110,9 +110,23 @@ Built on branches `night/01-groundwork` to `night/13-fixes`, one on top of the o
 - [x] Window with four pages, dialogs for recordings and packs, scrolling on small screens (§4.1)
 - [x] Version 0.2.0, documents, upgrade from 0.1.1, clean installs
 - [x] AI programs don't see the user's own recordings unless allowed (§10.2, D110)
-- [ ] **Atharva:** the first real runs: a playlist with `--preview`, a sync, a video with chapters in clean style, one Google translation, one recording with a speech model, Claude Desktop or Codex with the server
+- [x] The window appears finished instead of filling bit by bit (D116)
+- [x] Ready for the official MCP Registry: `server.json`, `tubetext mcp`, the `mcp-name` line in the README (D115). Not published
+- [ ] **Atharva:** the first real runs. Reported on 2026-12-24 as working: a live playlist, an inbox sync, Hindi with English. Still open: a video with chapters in clean style, one Google translation, one recording with a speech model, Claude Desktop or Codex with the server
 - [ ] **Atharva:** pull requests into `dev`, then `dev → main`; CI runs only for `main`, or by hand
-- [ ] **Atharva:** release date in CHANGELOG, Release `v0.2.0`
+- [ ] **Atharva:** release date in CHANGELOG, Release `v0.2.0`, then the MCP Registry
+
+### For 0.2.1
+- [ ] **Dragging drops frames at the edge of a screen and between two screens.** Measured on 2026-12-24 with real mouse drags at 144 pictures per second, on a laptop at 125 % with a second, lower screen at 100 %. The whole computer was 21 to 34 % busy, this test included. Four drags each, median:
+
+  | Drag | 0.1.1 | 0.2.0 before | 0.2.0 now |
+  |---|---|---|---|
+  | Laptop screen: pauses over 21 ms | 14 | 0 | 0 |
+  | Second screen, window hangs over the edge: 95 % of the steps took at most | 17 ms | 78 ms | 50 ms |
+  | The same: pauses over 21 ms | 15 | 20 | 31 |
+  | From one screen to the other: longest pause | 226 ms | 415 ms | 372 ms |
+
+  Causes: (1) Tk draws a whole part again when a strip of it comes back from the edge, and 0.2.0 has more and larger parts than 0.1.1. The worst one costs less now (D116), so the pauses are shorter, but there are more of them. Lists, text fields and the scroll area are left. (2) Between screens with different scaling, Windows changes the size of the window, and Tk lays out everything again. Ideas: find out which parts are laid out again without being shown; follow the scaling of the screen properly, or let Windows scale the window (`SetProcessDpiAwareness(1)`, blurred on the second screen). Each needs a check at 100, 125 and 200 %
 
 ---
 
@@ -169,14 +183,14 @@ Built on branches `night/01-groundwork` to `night/13-fixes`, one on top of the o
 
 ## What was tested / what wasn't (v0.2.0)
 
-**Tested without the internet:** 1,700+ unit tests, ruff, mypy (as Windows and as Linux), pip-audit, all on Windows 11 with Python 3.13; the unit tests also with Python 3.12. The window in demo mode with screenshots (light and dark; 100, 125 and 200 %). The upgrade from an installed 0.1.1 with its settings and files, some of them renamed, edited and moved. Fresh installs from the wheel: base, `mcp` and `speech`. 65 runs killed at random moments: nothing damaged, nothing saved twice.
+**Tested without the internet:** 1,700+ unit tests, ruff, mypy (as Windows and as Linux), pip-audit, all on Windows 11 with Python 3.13; the unit tests also on Linux with Python 3.11 to 3.13. The window in demo mode with screenshots (light and dark; 100, 125 and 200 %). The upgrade from an installed 0.1.1 with its settings and files, some of them renamed, edited and moved. Fresh installs from the wheel: base, `mcp` and `speech`. 65 runs killed at random moments: nothing damaged, nothing saved twice.
 
 **Not tested:**
-- Anything against the real YouTube or Google Translate. Playlists were built against one recorded answer and the source code of yt-dlp.
+- By the automatic tests: anything against the real YouTube or Google Translate. Playlists were built against one recorded answer and the source code of yt-dlp. Atharva tried a live playlist, an inbox sync and Hindi with English by hand on 2026-12-24: all worked.
 - Accuracy of recordings: no speech model was downloaded, so real speech was never recognised. The decoding of sound was tested with made-up tones.
-- Claude Desktop, Codex and other AI programs: the server was only asked by the client of the MCP library.
+- Claude Desktop, Codex and other AI programs: the server was only asked by the client of the MCP library. The command of `server.json` was started with the real `uvx` and a package built here, not from PyPI, and not by VS Code.
 - SRT and WebVTT in a real video player, and an AI pack in a real AI.
-- Windows Task Scheduler itself; Python 3.11; Linux (types only, CI runs the tests there); a screen reader; two screens with different scaling.
+- Windows Task Scheduler itself; the window on Linux; a screen reader. Two screens with different scaling: only the dragging was measured.
 
 ## Session log
 (Claude Code: one line per session — date · finished · next · problems)
@@ -200,3 +214,4 @@ Built on branches `night/01-groundwork` to `night/13-fixes`, one on top of the o
 - 2026-12-24 · 0.2.0 built on 12 local branches `night/01-groundwork` to `night/12-release-ready`, each reviewed by a fresh agent, the whole change by two more; nothing pushed, YouTube and Google never asked · next: Atharva pushes and merges them one by one into `dev`, starts CI by hand, and does the real tests (list above) before a release · not solved: a playlist kept one folder deeper is passed over if a copy of one of its files lies directly in the chosen folder's folders
 - 2026-12-24 · `night/13-fixes`: AI programs don't see the user's own recordings unless allowed (D110, D111, D113, D114), exact numbers for clean text; three review rounds by a fresh agent, nothing left that should stop a merge · next: Atharva tries the trial install and does the real tests · known limits, all low: `save_videos` can show the name (never the text) of a recording that was renamed like a video and lost the lines at its top; a full, guessed name of a file directly in the library is confirmed if it is given as a subfolder; with some thousand files, planning a run takes about a second longer
 - 2026-12-24 · CI on pull request 9 failed on Linux: four tests assumed Windows (full paths, folder order, which error comes first). Two more failed during one half hour of 24 December 2026, when their made-up clock met the real one. Tests corrected. Real bugs found on the way and fixed, all only with Python 3.11 (PyAV 18): some damaged recordings and healthy ones with a title in an old encoding could not be read; CI does not run the speech tests. The tests were run on Linux with Python 3.11 to 3.13 in a container (window tests skipped there, as in CI). The CodeQL finding was a loose check in a test, now exact · next: green CI, then Atharva's real tests
+- 2026-12-24 · Atharva's first real tests worked (live playlist, inbox sync, Hindi with English). The window appears finished, dragging at the edge of a screen has shorter pauses, the rest is measured and planned for 0.2.1. Ready for the MCP Registry, not published: `server.json`, `tubetext mcp`, proven with the real `uvx` and a package built here · reviewed by a fresh agent, all its findings fixed · next: Atharva pushes `dev`, merges pull request 9, releases 0.2.0, then the registry
