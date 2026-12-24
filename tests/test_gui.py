@@ -1775,3 +1775,29 @@ def test_a_sync_tells_about_a_damaged_settings_file(inbox_app: App, tmp_path: Pa
     wait_until(app, sync_done(app))
     assert settings_page.REPLACED in app.inbox.panel.message.get()
     assert app._notice == ""
+
+
+def test_what_ai_programs_may_read(
+    make_app: Callable[..., App], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, stored = make_app(), tmp_path / "config.json"
+    text = settings_page.OPTIONS["ai_recordings"][0]
+    assert app.ai_recordings.get() is False
+    press(app, text)
+    assert load_settings(stored)[0].ai_can_read_recordings is True
+    assert app.choices.message.get() == ""
+    with monkeypatch.context() as patch:
+        patch.setattr(gui, "save_settings", lambda *_: False)
+        press(app, text)
+        assert app.choices.message.get() == settings_page.AI_NOT_STORED
+    press(app, "Clean text")  # stored with the next choice
+    assert load_settings(stored)[0].ai_can_read_recordings is False
+
+
+def test_the_demo_changes_nothing_for_ai_programs(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app = make_app(demo=True)
+    press(app, settings_page.OPTIONS["ai_recordings"][0])
+    assert app.choices.message.get() == settings_page.AI_IN_DEMO
+    assert not (tmp_path / "config.json").exists()

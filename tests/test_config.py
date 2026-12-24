@@ -208,3 +208,18 @@ def test_the_log_does_not_name_the_files_of_errors(
     assert "(a file)" in text
     assert "private title" not in text
     assert "other title" not in text
+
+
+def test_recordings_are_hidden_from_ai_programs_unless_allowed(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    assert Settings().ai_can_read_recordings is False
+    path.write_text('{"format": "txt"}', "utf-8")  # from an older version
+    assert read_settings(path).ai_can_read_recordings is False
+    save_settings(Settings(ai_can_read_recordings=True), path)
+    assert read_settings(path).ai_can_read_recordings is True
+    for odd in ("1", '"true"', "null"):
+        path.write_text(f'{{"ai_can_read_recordings": {odd}}}', "utf-8")
+        with pytest.raises(SettingsError):
+            read_settings(path)
+    settings, notice = load_settings(path)
+    assert (settings.ai_can_read_recordings, notice) == (False, NOTICE)

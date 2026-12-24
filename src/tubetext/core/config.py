@@ -80,6 +80,7 @@ class Settings:
     side_by_side: bool = False
     speech_model: str = DEFAULT_MODEL
     speech_model_folder: str = ""  # empty: next to the settings
+    ai_can_read_recordings: bool = False  # what the MCP server shows of the user's own recordings
 
     def __post_init__(self) -> None:
         """Refuse values that make no sense or break a safety limit."""
@@ -96,6 +97,7 @@ class Settings:
             isinstance(self.side_by_side, bool),
             self.speech_model in MODELS,
             self.speech_model_folder == "" or _is_full_path(self.speech_model_folder),
+            isinstance(self.ai_can_read_recordings, bool),
         )
         if not all(checks):
             raise ValueError("invalid settings")

@@ -174,7 +174,7 @@ class BodyStyle:
     video_id: str
     timestamps: bool
     hours: bool
-    short_links: bool = False  # fewer characters, so cheaper for an AI
+    short_links: bool = False  # youtu.be instead of the full address
 
 
 def _body_style(document: Document) -> BodyStyle:

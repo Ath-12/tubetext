@@ -96,7 +96,7 @@ If that file is missing, build everything with mocks and leave network tests ski
 ---
 
 ## M10 — Version 0.2.0: from downloader to library
-Built on branches `night/01-groundwork` to `night/12-release-ready`, one on top of the other.
+Built on branches `night/01-groundwork` to `night/13-fixes`, one on top of the other.
 - [x] Groundwork: a batch takes jobs with their own folder; captions keep their duration
 - [x] Playlists: look first, choose, save into a folder, go on in the next run (SPEC §5.1)
 - [x] Inbox: remembered playlists, `tubetext sync`, one fetch at a time (§5.3)
@@ -109,6 +109,7 @@ Built on branches `night/01-groundwork` to `night/12-release-ready`, one on top 
 - [x] Recordings, `tubetext transcribe`, extra `speech` (§10.3)
 - [x] Window with four pages, dialogs for recordings and packs, scrolling on small screens (§4.1)
 - [x] Version 0.2.0, documents, upgrade from 0.1.1, clean installs
+- [x] AI programs don't see the user's own recordings unless allowed (§10.2, D110)
 - [ ] **Atharva:** the first real runs: a playlist with `--preview`, a sync, a video with chapters in clean style, one Google translation, one recording with a speech model, Claude Desktop or Codex with the server
 - [ ] **Atharva:** pull requests into `dev`, then `dev → main`; CI runs only for `main`, or by hand
 - [ ] **Atharva:** release date in CHANGELOG, Release `v0.2.0`
@@ -128,6 +129,7 @@ Built on branches `night/01-groundwork` to `night/12-release-ready`, one on top 
 10. Warn when a track's language uses a non-Latin script but the text is almost all Latin letters (e.g. English text uploaded as Tamil)
 11. Offline translator option (e.g. Argos Translate) as a no-network fallback, so English never depends on Google
 12. ~~Make the app icon match the new logo~~ Done for 0.2
+13. Open a search result in the browser, only for YouTube links that TubeText built itself (D112, needs a change of SECURITY S3)
 
 ---
 

@@ -70,7 +70,7 @@ Enforce it this way:
 - Logs contain no transcript text, no titles of videos and no folder of a recording. Errors are logged without the files they name. If a command can't use a folder or the settings file, its path can be there, because a scheduled run has no other way to say so. The name of an inbox playlist can be there if a sync fails. Logs and config stay on the user's machine.
 - `history.json` remembers failures: IDs of videos and playlists, the kind of error and the time, no titles and no text. The doctor's report has none of the IDs.
 - The search index does contain the text of the saved transcripts. It lies next to the settings, never leaves the computer, and what is no longer in the folder is wiped from it at the next search (`secure_delete`).
-- TubeText never sends a recording or its text anywhere. An AI program that the user connects can read its transcript like any other, and the documentation says so. The speech library gets a local model folder and is told to stay offline. Of the recording, only the file name is saved, never its folder, and an ID made from its content.
+- TubeText never sends a recording or its text anywhere. The MCP server shows an AI program none of these transcripts unless the user allows it (S10). The speech library gets a local model folder and is told to stay offline. Of the recording, only the file name is saved, never its folder, and an ID made from its content.
 - The repo must not contain any transcripts, personal paths, or the user's config.
 
 ### S9. Legal hygiene
@@ -83,6 +83,7 @@ Enforce it this way:
 - The limits for requests (SPEC §10.2) are kept on disk and hold across restarts and front-ends.
 - Everything from YouTube is returned as marked quotes, apart from our own messages, and can't close its own quote. The documentation says that this lowers the risk of prompt injection and doesn't remove it.
 - Answers contain no folder outside the library and no details of crashes.
+- Transcripts of the user's own recordings are hidden by default: not listed, counted, searched or readable, and a question for one gets the same answer whether it exists or not. Only the user can allow them, on the Settings page; no tool can. If the settings can't be read, nothing is shown. The documentation says that an AI program with its own access to files isn't stopped by this.
 - Job files hold video IDs, playlist IDs, file names, error messages and the names of inbox playlists, no transcript text and no links that were refused.
 - If the count of requests can't be read or saved, programs may fetch nothing. If it is damaged, they wait for an hour.
 

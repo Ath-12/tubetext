@@ -7,12 +7,12 @@ TubeText was a downloader. Now it is a library: playlists, search, files for AI 
 ### Added
 - **Playlists.** Paste a playlist link in the window or on the command line. You see the name and the videos first and can leave some out. The videos go into a folder named after the playlist, and each file says which playlist it came from and at which position. A run takes 50 videos; the next run goes on with the rest.
 - **Inbox.** Remember playlists and get only what is new, with **Sync now** or `tubetext sync`. Moved, renamed or deleted files are not fetched again. The README shows how to run it daily with Task Scheduler.
-- **Clean text** (optional): chapters as headings, paragraphs that end with a sentence, no rolling repeats. `tubetext clean` converts files you already have into new ones, without downloading.
+- **Clean text** (optional): chapters as headings, paragraphs that end with a sentence, no rolling repeats. It is for reading, not for saving tokens: Markdown files had 3 to 8 % fewer characters in our test with made-up speech, text files at most about 1 %. `tubetext clean` converts files you already have into new ones, without downloading.
 - **Side by side** (optional): original and English in one table, matched by time. `tubetext pair` makes it for files you already have.
 - **SRT, WebVTT and JSON** output.
 - **AI pack:** `tubetext pack` puts many saved transcripts into one file with a list of contents, links and an estimated number of tokens, split at a size you choose.
 - **Library:** search everything you saved, in the window or with `tubetext search`. Each result has a link to that moment of the video. Works for Hindi, Marathi, Tamil, Arabic, Chinese and other scripts, and with files saved by 0.1.1.
-- **For AI programs:** `tubetext[mcp]` adds a local MCP server for Claude Desktop, Claude Code, Codex and others: save, sync, search, and read one page at a time, with limits the AI can't change. Setup in `docs/MCP.md`.
+- **For AI programs:** `tubetext[mcp]` adds a local MCP server for Claude Desktop, Claude Code, Codex and others: save, sync, search, and read one page at a time, with limits the AI can't change. Transcripts of your own recordings are hidden from it unless you allow them on the Settings page. Setup in `docs/MCP.md`.
 - **Your own recordings:** `tubetext[speech]` adds **Use a recording…** in the window and `tubetext transcribe`, which turn sound and video files on your disk into transcripts, on your computer. The speech model is only downloaded after you agree. Accuracy was not measured.
 - **Check:** a button in the window and `tubetext doctor` say what is wrong and what to do next. Nothing is sent over the internet unless you ask for one single request.
 - The window has pages now: Save, Inbox, Library and Settings. The Library page also makes clean copies, side-by-side files and AI packs from a folder.

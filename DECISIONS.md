@@ -111,6 +111,9 @@
 | D107 | The dialogs offer what the command line offers, and no more | One place for the rules (the core), and nobody has to use a terminal. |
 | D108 | A run goes on with the Google setting it began with, also while a playlist is looked up, and both pages say so | The captions go where the window said at the start. Stop ends it at once. |
 | D109 | The mouse wheel never changes the choice of a closed list | It happened unnoticed while a page was scrolled, and the wrong format was then remembered. |
+| D110 | AI programs don't see transcripts of the user's own recordings, unless the user turns on `ai_can_read_recordings` | Atharva's decision, 2026-12-24. Recordings can be private talks, and what an AI reads leaves the computer. An AI pack still contains them, because the user makes it and hands it over. |
+| D111 | The library itself leaves recordings out, in the questions to the index, not the server afterwards | Otherwise they would still show in counts, in the order of pages, and in the choice between "all words" and "some words". |
+| D112 | Opening a search result in the browser waits for 0.3, only for YouTube links that TubeText built itself | Accepted by Atharva, 2026-12-24. It needs a change of SECURITY S3. Until then there is **Copy link**. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

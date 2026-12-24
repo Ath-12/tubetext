@@ -9,9 +9,11 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import NOW, make_meta
+from tests.test_recordings import FORMATS
+from tests.test_recordings import run as record
 from tubetext import agent as agent_module
 from tubetext import services
-from tubetext.agent import MOST_FILES, QUOTED, Agent, AgentError, Answer
+from tubetext.agent import HIDDEN, MOST_FILES, QUOTED, Agent, AgentError, Answer
 from tubetext.core import config
 from tubetext.core.config import Settings, save_settings
 from tubetext.core.files import write_files
@@ -355,3 +357,94 @@ def test_the_log_has_no_title(
         agent.read(video, 1, None, "")
     assert f"{video} can't be read" in caplog.text
     assert "private title" not in caplog.text
+
+
+# ---- the user's own recordings
+
+
+def record_one(folder: Path, file_format: str = "md", **more: object) -> str:
+    """Save the transcript of a recording. Its name looks like that of a video."""
+    sound = folder.parent / "Doctor visit [dQw4w9WgXcQ].m4a"
+    sound.write_bytes(b"sound")
+    result = record(sound, folder, file_format, **more)
+    assert len(result.files) == 1
+    return result.video_id
+
+
+def allow(folder: Path, allowed: bool) -> None:
+    settings = Settings(default_folder=str(folder), ai_can_read_recordings=allowed)
+    save_settings(settings, config.config_path())
+
+
+@pytest.mark.parametrize("file_format", FORMATS)
+@pytest.mark.parametrize("style", ["standard", "clean"])
+def test_recordings_are_hidden(agent: Agent, folder: Path, file_format: str, style: str) -> None:
+    recording = record_one(folder, file_format, style=style)
+    assert agent.library("", 1) == Answer("There are no saved videos yet.")
+    save(folder, text="other words")
+    listed = agent.library("", 1)
+    assert listed.text.startswith("1 video, ")
+    found = agent.search("last words", "", 8)  # only the recording has both words
+    assert [quote[:3] for quote in found.quotes] == ["## ", "vid", "oth", ""]
+    assert "1 video" in found.text
+    answers = [
+        listed,
+        found,
+        agent.library("doctor", 1),
+        agent.search("doctor", "", 8),
+        agent.search("दुनिया", "", 8),
+        agent.search("Whisper", "", 8),
+    ]
+    for answer in answers:
+        for secret in ("rec-", "Doctor", "दुनिया", "last", "2 videos", "recording"):
+            assert secret not in answer.text + "".join(answer.quotes)
+    for ask in (
+        lambda: agent.read(recording, 1, None, ""),
+        lambda: agent.read(f" {recording} ", 1, 0, "hi"),
+        lambda: agent.search("last words", recording, 8),
+        lambda: agent.read("rec-0123456789ab", 1, None, ""),  # there is no such recording
+    ):
+        with pytest.raises(AgentError) as error:
+            ask()
+        assert str(error.value) == HIDDEN
+    for video in ("dQw4w9WgXcQ", recording.upper()):
+        with pytest.raises(AgentError):
+            agent.read(video, 1, None, "")
+
+
+def test_the_user_can_allow_recordings_and_change_their_mind(agent: Agent, folder: Path) -> None:
+    recording = record_one(folder)
+    save(folder, text="other words")
+    allow(folder, True)
+    listed = agent.library("", 1)
+    assert "2 videos" in listed.text
+    assert recording in "".join(listed.quotes)
+    found = agent.search("last words", "", 8)
+    assert "The last words." in found.quotes
+    assert "The last words." in agent.search("last words", recording, 8).quotes
+    assert "The last words." in agent.read(recording, 1, None, "").quotes[-1]
+    allow(folder, False)  # counts from the next question on, in the same server
+    assert "1 video, " in agent.library("", 1).text
+    assert recording not in "".join(agent.search("last words", "", 8).quotes)
+    with pytest.raises(AgentError, match="are hidden"):
+        agent.read(recording, 1, None, "")
+
+
+def test_unclear_settings_show_no_recording(agent: Agent, folder: Path) -> None:
+    recording = record_one(folder)
+    allow(folder, True)
+    stored = config.config_path()
+    text = stored.read_text("utf-8")
+    for damaged in (text.replace("true\n}", '"yes"\n}'), text.replace("true\n}", "1\n}"), "{"):
+        assert damaged != text
+        stored.write_text(damaged, "utf-8")
+        for ask in (
+            lambda: agent.library("", 1),
+            lambda: agent.search("last", "", 8),
+            lambda: agent.read(recording, 1, None, ""),
+        ):
+            with pytest.raises(AgentError, match="settings file was damaged"):
+                ask()
+    config.load_settings(stored)  # the window opens, and keeps a copy of the damaged file
+    save_settings(Settings(default_folder=str(folder)), stored)
+    assert agent.library("", 1) == Answer("There are no saved videos yet.")

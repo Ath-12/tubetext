@@ -219,6 +219,13 @@ def test_in_the_library_and_in_packs(recording: Path, tmp_path: Path) -> None:
         assert library.update().unreadable == 0
         found = library.search("last words")
         (video,), count = library.videos(5)
+        assert len(library.files(result.video_id)) == 1
+    with Library(tmp_path / "state", out, recordings=False) as library:
+        assert library.update().complete
+        nothing = library.search("last words")
+        assert (nothing.hits, nothing.passages, nothing.videos) == ((), 0, 0)
+        assert library.search("last words", video_id=result.video_id).hits == ()
+        assert (library.videos(5), library.files(result.video_id)) == (([], 0), [])
     (hit,) = found.hits
     assert (hit.url, hit.entry.url, hit.start) == ("", "", 3700)
     assert (hit.entry.title, hit.entry.channel, count) == ("Interview; Asha & Ben [draft]", "", 1)

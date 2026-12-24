@@ -31,7 +31,7 @@ Launched with `tubetext` (no arguments) or from a desktop shortcut. The **Check*
 5. **Progress area** — one line per video: working / saved (file name) / already saved / saved original only (reason) / failed (plain-English reason). A progress bar "3 of 7". Choosing a line shows all of its text.
 6. **Open folder** button — opens the output folder in Explorer when done.
 
-**Settings page**, for choices that are made once. They count for the Save and the Inbox page and are stored at once: the default folder; Include timestamps (default ON; only for Markdown and text); Clean text (OFF); Also save original and English side by side (OFF); Use Google Translate if YouTube has no English (ON, says that captions are sent to Google). If the settings file can't be written, the page says so. A change during a run counts from the next run, and the page says that too. The window stores only what was changed in it, and keeps what another TubeText program stored meanwhile.
+**Settings page**, for choices that are made once. They count for the Save and the Inbox page and are stored at once: the default folder; Include timestamps (default ON; only for Markdown and text); Clean text (OFF); Also save original and English side by side (OFF); Use Google Translate if YouTube has no English (ON, says that captions are sent to Google). One more counts for AI programs only, from their next question on: Let AI programs read transcripts of my own recordings (OFF, §10.2). If the settings file can't be written, the page says so. A change during a run counts from the next run, and the page says that too. The window stores only what was changed in it, and keeps what another TubeText program stored meanwhile.
 
 **Dialog for recordings** (§10.3): the names, the reminder about consent, the language, the model and where models are kept. If the model is missing, it shows size, source and place, and the button says **Download and transcribe**. **Dialog for an AI pack** (§7.8), from the Library page: size of a part and language.
 
@@ -296,7 +296,8 @@ Stored as JSON at `platformdirs.user_config_dir("tubetext", appauthor=False)/con
   "text_style": "standard",
   "side_by_side": false,
   "speech_model": "small",
-  "speech_model_folder": ""
+  "speech_model_folder": "",
+  "ai_can_read_recordings": false
 }
 ```
 - `speech_model_folder`: empty means `speech-models` next to this file.
@@ -322,6 +323,7 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 ### 10.2 MCP server for AI programs
 `tubetext-mcp` (optional extra `tubetext[mcp]`) is a local MCP server over stdio, for AI programs on the same computer. Setup: `docs/MCP.md`.
 - **Tools:** `save_videos`, `sync_inbox`, `job_status`, `resume_job`, `stop_job`, `list_library`, `search_library`, `read_transcript`. The reading ones are marked as read-only. No tool deletes, changes a file, or changes settings or the inbox.
+- **The user's own recordings** (§10.3) are hidden unless `ai_can_read_recordings` is on: they are not listed, counted, searched or readable. Every question with the ID of a recording gets the same answer, whether it exists or not. The server's description tells the AI of this rule, so that it can explain it.
 - **Folder:** always the user's default folder. `save_videos` may name one new or existing folder directly inside it: a plain name, checked, not beginning with `.` or `_`.
 - **Jobs:** saving and syncing answer at once with a job number and run in a thread of the server. A job is one JSON file in `jobs` next to the settings, written after every video. A job that was cut off is recognised by its lock and can go on; saved videos (anywhere in the library) are not fetched again. The latest 50 jobs are kept. When the AI program closes, the server finishes the current video if it gets the time.
 - **Limits** (`requests.json` next to the settings, for everything fetched on this computer): 50 videos in any hour, 150 in any day, 40 playlist look-ups in any hour, nothing for an hour after a block, one job at a time and never next to another fetch. A job takes at most 50 videos and 5 playlists; what doesn't fit is left for later and the answer says when. Tools have no argument for any of this. People are counted but not limited. If the count can't be saved, programs may fetch nothing.
@@ -334,7 +336,7 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 - Only protocol messages go to standard output. Our log gets no transcript text and no questions.
 
 ### 10.3 Recordings
-`tubetext transcribe FILE …` (optional extra `tubetext[speech]`) turns a sound or video file on the user's disk into a transcript, with a Whisper model that runs on the processor of this computer. TubeText sends neither sound nor text anywhere. (An AI program that you connect to the library can read these transcripts like all others, §10.2.)
+`tubetext transcribe FILE …` (optional extra `tubetext[speech]`) turns a sound or video file on the user's disk into a transcript, with a Whisper model that runs on the processor of this computer. TubeText sends neither sound nor text anywhere. (AI programs that you connect see these transcripts only if you allow it, §10.2.)
 - **Options:** `-l/--language` (a code or an English name; otherwise it is found out from the first part with speech, and counts for the whole recording), `-o/--out`, `--model`, `--model-folder`, `--download-model`, `--force` (again, for example with another model). Format, style and timestamps are those of the window. The last model and folder are remembered.
 - **Models** (in the form for faster-whisper): `base` 148 MB, `small` 486 MB (default), `medium` 1.5 GB, `turbo` 1.6 GB. A missing one is only downloaded after the user was shown its size, address and folder and typed `y` or `yes`, or gave `--download-model`. Anything else, or nobody there to answer, means no. A download that was cut off goes on where it stopped. A folder with other files of the same names is left alone, with an error. There must be 200 MB left on the drive afterwards.
 - **What it reads:** usual sound and video formats, by content and not by name. No playlists, and nothing that names other files or addresses.
@@ -343,7 +345,7 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 - Progress is shown every few seconds. Stopping (Ctrl+C) saves nothing.
 - **The file** is like that of a video (§7), with these differences. The ID is `rec-` and 12 hexadecimal digits from the SHA-256 of the content, so a recording is recognised after it was renamed or moved, also if its transcript was moved to a subfolder, and is not done twice in the same format unless another language is asked for. The front matter has `recording_file` (the file name, no folder) and `recording_id` in the place of `video_url`, `video_id` and the channel, `transcript_source: "speech-recognition"` and `speech_model`. Times have no link.
 - There is no English version, because that would send the text to Google or need another model.
-- Recordings are found by the library search and go into AI packs and to the MCP server like videos, without a link.
+- Recordings are found by the library search and go into AI packs like videos, without a link. The MCP server hides them unless the user allows them (§10.2).
 - Before every run the user is reminded to record and transcribe only people who have agreed to it.
 
 ## 11. Project layout

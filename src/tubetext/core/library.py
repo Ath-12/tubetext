@@ -67,6 +67,9 @@ _FACTS = (
     "file.playlist, file.position, file.uploaded, file.duration, file.saved"
 )
 
+# Asked in every question. Only the ID of a video has 11 characters, so nothing else slips through.
+_ALLOWED = "(? OR length(file.video) = 11)"
+
 _Item = TypeVar("_Item")
 Progress = Callable[[int, int], None]
 
@@ -144,9 +147,13 @@ class Video:
 class Library:
     """The saved transcripts below one folder. Use it in one thread, and close it."""
 
-    def __init__(self, state: Path, root: Path) -> None:
-        """Open the index of ``root``, or begin a new one. Raises LibraryError."""
+    def __init__(self, state: Path, root: Path, *, recordings: bool = True) -> None:
+        """Open the index of ``root``, or begin a new one. Raises LibraryError.
+
+        Without ``recordings``, all answers are as if the user's own recordings weren't there.
+        """
         self.root = root.resolve()
+        self._recordings = recordings
         if not self.root.is_dir():
             raise LibraryError(f"There is no such folder: {root}")
         self._file = index_file(state, self.root)
@@ -484,9 +491,9 @@ class Library:
         source = (
             "FROM words JOIN passage ON passage.id = words.rowid "
             "JOIN file ON file.id = passage.file "
-            "WHERE words MATCH ? AND (? IS NULL OR file.video = ?)"
+            f"WHERE words MATCH ? AND (? IS NULL OR file.video = ?) AND {_ALLOWED}"
         )
-        about = (query, video_id, video_id)
+        about = (query, video_id, video_id, self._recordings)
         passages, videos = self._base.execute(
             f"SELECT count(*), count(DISTINCT file.video) {source}",  # noqa: S608
             about,
@@ -521,9 +528,9 @@ class Library:
         groups: dict[str, list[Entry]] = {}
         with self._reading():
             for facts in self._base.execute(
-                f"SELECT {_FACTS} FROM file WHERE state = ? "  # noqa: S608
+                f"SELECT {_FACTS} FROM file WHERE state = ? AND {_ALLOWED} "  # noqa: S608
                 "ORDER BY substr(saved, 1, 19) DESC, modified DESC, playlist, position, path",
-                (_INDEXED,),
+                (_INDEXED, self._recordings),
             ):
                 entry = self._entry(facts)
                 groups.setdefault(entry.video_id, []).append(entry)
@@ -538,9 +545,10 @@ class Library:
         """Return the saved languages of a video, the original first."""
         with self._reading():
             rows = self._base.execute(
-                f"SELECT {_FACTS} FROM file WHERE state = ? AND video = ? "  # noqa: S608
+                f"SELECT {_FACTS} FROM file "  # noqa: S608
+                f"WHERE state = ? AND video = ? AND {_ALLOWED} "
                 "ORDER BY language = 'en', language",
-                (_INDEXED, video_id),
+                (_INDEXED, video_id, self._recordings),
             ).fetchall()
         return [self._entry(facts) for facts in rows]
 

@@ -149,6 +149,7 @@ class App:
         self.force = tk.BooleanVar(value=False)
         self.whole_playlist = tk.BooleanVar(value=False)
         self.use_google = tk.BooleanVar(value=settings.use_google_translate)
+        self.ai_recordings = tk.BooleanVar(value=settings.ai_can_read_recordings)
 
         root.title(TITLE)
         root.iconphoto(True, *self.app_icons)
@@ -655,6 +656,7 @@ class App:
             "text_style": CLEAN if self.clean.get() else STANDARD,
             "save_english": self.save_english.get(),
             "use_google_translate": self.use_google.get(),
+            "ai_can_read_recordings": self.ai_recordings.get(),
         }
         if self.make_default.get() and Path(self.folder.get()).is_absolute():
             changes["default_folder"] = self.folder.get()

@@ -1,6 +1,7 @@
 """The Settings page: choices that are made once and count for every page."""
 
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import filedialog, ttk
 from typing import Protocol
@@ -9,10 +10,18 @@ from tubetext import look
 from tubetext.core.config import Settings
 from tubetext.look import Ui
 
-INTRO = "These choices are remembered, and count for the Save and the Inbox page."
+INTRO = (
+    "All choices are remembered. Those for transcripts and English versions count for the Save and "
+    "the Inbox page."
+)
 NEXT_RUN = "This counts from the next run. The one that is running goes on as it began."
 NOT_STORED = "This counts until you close the window. The settings file could not be written."
 DEMO_ONLY = "Demo mode: this counts until you close the window. Your real settings don't change."
+# AI programs ask TubeText's server, and it goes by the settings file, not by this window.
+AI_NOT_STORED = (
+    "The settings file could not be written, so nothing has changed for AI programs yet."
+)
+AI_IN_DEMO = "Demo mode: your real settings don't change, so nothing changes for AI programs."
 REPLACED = (
     "The settings file was damaged. It was written again with the settings of this window, and a "
     "copy of the damaged one was kept."
@@ -34,7 +43,16 @@ OPTIONS = {
         "Use Google Translate if YouTube has no English",
         "This sends the captions of the video to Google. Your recordings are never sent.",
     ),
+    "ai_recordings": (
+        "Let AI programs read transcripts of my own recordings",
+        "Off: AI programs that you connected to TubeText can't list, search or read them. On: they "
+        "can, and what they read goes to the company behind the AI. An AI program that can open "
+        "files on this computer by itself is not stopped by this.",
+    ),
 }
+
+
+HEADINGS = {"use_google": "English versions", "ai_recordings": "AI programs"}  # above these
 
 
 class Host(Protocol):
@@ -45,6 +63,7 @@ class Host(Protocol):
     clean: tk.BooleanVar
     side_by_side: tk.BooleanVar
     use_google: tk.BooleanVar
+    ai_recordings: tk.BooleanVar
 
     @property
     def running(self) -> bool:
@@ -76,10 +95,11 @@ class SettingsPage:
         self._heading(3, "Transcripts")
         row = 4
         for name, (text, about) in OPTIONS.items():
-            if name == "use_google":
-                self._heading(row, "English versions")
+            if name in HEADINGS:
+                self._heading(row, HEADINGS[name])
                 row += 1
-            row = self._option(page, row, getattr(host, name), text, about)
+            store = self._store_for_ai if name == "ai_recordings" else self._store
+            row = self._option(page, row, getattr(host, name), text, about, store)
         self._subtle(row, INTRO, above=20)
         message = ttk.Label(page, textvariable=self.message, justify="left")
         message.grid(row=row + 1, column=0, sticky="ew", pady=(ui.px(8), 0))
@@ -116,10 +136,16 @@ class SettingsPage:
         )
 
     def _option(
-        self, page: ttk.Frame, row: int, variable: tk.BooleanVar, text: str, about: str
+        self,
+        page: ttk.Frame,
+        row: int,
+        variable: tk.BooleanVar,
+        text: str,
+        about: str,
+        store: Callable[[], None],
     ) -> int:
         above = self._ui.px(6)
-        ttk.Checkbutton(page, text=text, variable=variable, command=self._store).grid(
+        ttk.Checkbutton(page, text=text, variable=variable, command=store).grid(
             row=row, column=0, sticky="w", pady=(above, 0)
         )
         self._subtle(row + 1, about, left=24)
@@ -140,6 +166,12 @@ class SettingsPage:
 
     def _store(self) -> None:
         self._told(self._host.remember())
+
+    def _store_for_ai(self) -> None:
+        """Store the choice for AI programs, which counts at once, also during a run."""
+        notice = self._host.remember()
+        self.refresh()
+        self.message.set({NOT_STORED: AI_NOT_STORED, DEMO_ONLY: AI_IN_DEMO}.get(notice, notice))
 
     def _told(self, notice: str) -> None:
         self.refresh()

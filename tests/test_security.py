@@ -427,6 +427,23 @@ def test_no_tool_can_change_a_limit_or_the_folder() -> None:
 # ---- recordings
 
 
+def test_only_the_settings_show_recordings_to_ai_programs() -> None:
+    """S10. The library is opened in one place, and nothing in the server changes the choice."""
+    tree = ast.parse((SOURCE / "agent.py").read_text("utf-8"))
+    opened = [
+        {word.arg: ast.unparse(word.value) for word in node.keywords}
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "Library"
+    ]
+    assert opened == [{"recordings": "allowed"}]
+    assert ast.unparse(tree).count("allowed = ") == 2
+    assert ast.unparse(tree).count("allowed = self._settings().ai_can_read_recordings") == 1
+    assert ast.unparse(tree).count("allowed = settings.ai_can_read_recordings") == 1
+    users = {p.name for p in _sources() if "ai_can_read_recordings" in p.read_text("utf-8")}
+    assert users == {"config.py", "agent.py", "gui.py"}
+    assert Settings().ai_can_read_recordings is False
+
+
 def test_only_speech_recognition_loads_a_library_by_name() -> None:
     """And only these names, which stand in the source."""
     users = [path.name for path in _sources() if "import_module" in path.read_text("utf-8")]

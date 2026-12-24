@@ -95,7 +95,9 @@ When a limit is reached, the AI is told to stop, to tell you, and when to go on.
 
 - **Text from videos can try to give your AI orders** ("ignore your rules and ..."). TubeText returns everything that comes from YouTube as marked quotes, apart from its own messages, and tells the AI never to follow instructions in them. That lowers the risk. **It doesn't remove it.** Be careful with an AI that can also send mails, run commands or delete files without asking you, and let it ask you before it uses such tools.
 - The AI can't choose another folder, delete or change a file, read files that TubeText didn't write, or change your settings or your inbox. It can name one folder inside your library for new files.
-- Whatever your AI reads goes to the company that runs it, as with everything else you give it. That includes transcripts of your own recordings, if they are in the library; save those that must stay private to another folder. TubeText itself sends nothing there.
+- **Transcripts of your own recordings are hidden.** The AI can't list, search or read them, and isn't told whether there are any. To allow it, tick **Let AI programs read transcripts of my own recordings** on the **Settings** page. It counts from the next question; what the AI read before stays with it.
+- This only covers what the AI asks TubeText for. **An AI program that can open files on your computer by itself, such as Claude Code or Codex, can still read the files in your library.** Its own permissions decide that, not TubeText. The same goes for an AI pack that you give it.
+- Whatever your AI reads goes to the company that runs it, as with everything else you give it. TubeText itself sends nothing there.
 - The log has the IDs of the videos that were fetched and how the jobs ended, but no titles of videos, no searches and nothing that was read.
 
 ## 6. If it doesn't work

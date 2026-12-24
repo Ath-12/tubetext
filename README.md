@@ -175,7 +175,7 @@ tubetext clean "C:\path\to\your\transcripts"
 
 This writes a `….clean.md` next to each file and downloads nothing; your files stay as they are. Such copies have no chapters, because the older files don't contain them, and times inside a paragraph are estimated.
 
-The words and their order don't change, apart from the repeats of rolling captions. Remarks, lists and links you added to a file stay as they are. Expect better reading, not much smaller files: in our test with made-up speech, Markdown files got 3 to 8 % shorter and text files about 1 %. Only captions that repeat every line shrink a lot (about half).
+The words and their order don't change, apart from the repeats of rolling captions. Remarks, lists and links you added to a file stay as they are. Expect better reading, not smaller files or fewer tokens for an AI: in our test with made-up speech, Markdown files had 3 to 8 % fewer characters and text files at most about 1 %. Only captions that repeat every line shrink a lot (about half).
 
 ## Original and English side by side
 
@@ -222,7 +222,7 @@ This writes `My playlist - AI pack.md` into the folder: a list of contents, then
 pipx install --force "tubetext[mcp]"
 ```
 
-This adds a small server (`tubetext-mcp`) that Claude Desktop, Claude Code, Codex and other AI programs **on your computer** can start. Your AI can then save videos and playlists, sync your inbox, search everything you saved and read only the passage it needs. It can't choose another folder, delete anything or fetch without limits. ChatGPT on the web can't use local servers; give it an AI pack.
+This adds a small server (`tubetext-mcp`) that Claude Desktop, Claude Code, Codex and other AI programs **on your computer** can start. Your AI can then save videos and playlists, sync your inbox, search the videos you saved and read only the passage it needs. Your own recordings stay hidden unless you allow them. It can't choose another folder, delete anything or fetch without limits. ChatGPT on the web can't use local servers; give it an AI pack.
 
 How to connect it, the limits, and what to be careful about: [docs/MCP.md](https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md).
 
@@ -243,7 +243,7 @@ This turns a sound or video file on your disk (m4a, mp3, wav, mp4, mkv and other
 - **The first time, a model has to be downloaded.** You see its size and folder and are asked before. In the window you choose the model and its place in the dialog; on the command line `--model base` is 148 MB, `small` 486 MB (the default), `medium` 1.5 GB, `turbo` 1.6 GB. `--model-folder "E:\Models"` puts it on another drive.
 - **It takes time.** It uses only the processor, so a long recording can take as long as it plays, or longer. You see how far it is and can stop. To do a recording again, for example with a better model, use **Save again even if it exists** or `--force`.
 - **Expect mistakes,** more in Hindi and Marathi than in English. We haven't measured how many. Check names, numbers and quotes against the recording. Whisper sometimes writes words that nobody said, mostly in noise or silence.
-- If you connect an AI program to your library ([above](#let-your-ai-use-the-library)), it can read these transcripts too, and what it reads goes to the company that runs it. Save recordings that must stay private to another folder.
+- **AI programs don't see these transcripts** when they ask TubeText ([above](#let-your-ai-use-the-library)), unless you tick **Let AI programs read transcripts of my own recordings** on the **Settings** page. What they read goes to the company that runs them. An AI program that can open files on your computer by itself is not stopped by this, and an AI pack contains the recordings of the folder you make it from.
 - If a file has several sound tracks, only the first one is used. One language per recording; there is no English version of it.
 
 To have both this and the server for AI programs: `pipx install --force "tubetext[mcp,speech]"`.
