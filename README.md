@@ -325,3 +325,5 @@ MIT, see [LICENSE](https://github.com/Ath-12/tubetext/blob/main/LICENSE).
 ## Author
 
 **Atharva Palsuledesai** · [builtbyatharva.com](https://builtbyatharva.com)
+
+<!-- mcp-name: io.github.Ath-12/tubetext -->

@@ -72,6 +72,7 @@ tubetext transcribe FILE ... [options]    turn recordings on your disk into tran
 tubetext doctor [--online]          say what is wrong and what to do about it (§10.1)
   --version
 tubetext-mcp                        MCP server for AI programs, started by them (§10.2, optional extra)
+tubetext mcp                        the same server, for programs that can only start "tubetext"
 ```
 Exit code 0 = all saved (or already saved), 1 = some failed, 2 = bad input. Prints one line per video and a summary.
 
@@ -321,7 +322,7 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 - Exit codes: 0 no problem, 1 a problem was found.
 
 ### 10.2 MCP server for AI programs
-`tubetext-mcp` (optional extra `tubetext[mcp]`) is a local MCP server over stdio, for AI programs on the same computer. Setup: `docs/MCP.md`.
+`tubetext-mcp` (optional extra `tubetext[mcp]`) is a local MCP server over stdio, for AI programs on the same computer. Setup: `docs/MCP.md`. `tubetext mcp` starts the same server; `server.json`, the entry for the official MCP Registry, uses it.
 - **Tools:** `save_videos`, `sync_inbox`, `job_status`, `resume_job`, `stop_job`, `list_library`, `search_library`, `read_transcript`. The reading ones are marked as read-only. No tool deletes, changes a file, or changes settings or the inbox.
 - **The user's own recordings** (§10.3) are hidden unless `ai_can_read_recordings` is on: they are not listed, counted, searched or readable, and don't change the order of results. For that the server has its own index without them (§7.9). A renamed file is still recognised by its header; a file without a readable header is left out. Every question with the ID of a recording gets the same answer, whether it exists or not. The server's description tells the AI of this rule, so that it can explain it.
 - **Folder:** always the user's default folder. `save_videos` may name one new or existing folder directly inside it: a plain name, checked, not beginning with `.` or `_`.

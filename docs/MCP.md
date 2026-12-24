@@ -100,7 +100,17 @@ When a limit is reached, the AI is told to stop, to tell you, and when to go on.
 - Whatever your AI reads goes to the company that runs it, as with everything else you give it. TubeText itself sends nothing there.
 - The log has the IDs of the videos that were fetched and how the jobs ended, but no titles of videos, no searches and nothing that was read.
 
-## 6. If it doesn't work
+## 6. For programs that start it with `uvx`
+
+`server.json`, the entry for the official MCP Registry, asks for this command:
+
+```powershell
+uvx --with "tubetext[mcp]==0.2.0" tubetext@0.2.0 mcp
+```
+
+`tubetext mcp` is the same server as `tubetext-mcp`. Without `--with`, the optional part is missing and it says so. Without `mcp`, the window opens.
+
+## 7. If it doesn't work
 
 - Run `tubetext doctor`. Under **Optional parts** it says whether the server is installed.
 - Run `tubetext-mcp` yourself in PowerShell. It should say that it is a server for AI programs and then wait. End it with Ctrl+C. If the optional part is missing, it says how to install it.

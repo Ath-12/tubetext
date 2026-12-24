@@ -22,7 +22,9 @@ NOT_INSTALLED = (
     "The MCP server needs an optional part of TubeText. Install it with:\n"
     '  pipx install --force "tubetext[mcp]"\n'
     "or, without pipx:\n"
-    '  py -m pip install "tubetext[mcp]"'
+    '  py -m pip install "tubetext[mcp]"\n'
+    "Then let your AI program start tubetext-mcp:\n"
+    "https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md"
 )
 BY_HAND = (
     "This is a server for AI programs such as Claude or Codex. They start it themselves: see\n"

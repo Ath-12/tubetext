@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
-from tubetext import cli, services
+from tubetext import cli, gui, services
 from tubetext.core import config
 from tubetext.core.config import Settings, save_settings
 from tubetext.core.doctor import Check, State
@@ -165,7 +165,7 @@ def test_help_mentions_the_commands(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_window_program_runs_commands_too(run: Commands, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli.gui, "main", lambda: 7)
+    monkeypatch.setattr(gui, "main", lambda: 7)
     monkeypatch.setattr(sys, "argv", ["tubetext-gui"])
     assert cli.window_main() == 7
     monkeypatch.setattr(sys, "argv", ["tubetext-gui", "some file.txt"])

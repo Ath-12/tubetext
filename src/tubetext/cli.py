@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from tubetext import __version__, commands, gui, services
+from tubetext import __version__, commands, services
 from tubetext.console import (
     EXIT_BAD_INPUT,
     EXIT_OK,
@@ -37,6 +37,7 @@ from tubetext.core.ytdlp import MAX_LISTED
 from tubetext.words import left_over, videos
 
 ServicesFactory = Callable[[Settings], Services]
+SERVER = "mcp"  # the same as tubetext-mcp, for programs that can only start "tubetext"
 
 
 class InputError(Exception):
@@ -50,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Save YouTube transcripts as files that you can read, search and give to AI.",
         epilog="Without any arguments, the window opens. More commands: "
         + ", ".join(f"tubetext {name}" for name in commands.COMMANDS)
-        + " (add --help to any of them).",
+        + " (add --help to any of them). For AI programs: tubetext mcp.",
     )
     parser.add_argument(
         "links", nargs="*", metavar="URL", help="link to a YouTube video or playlist"
@@ -113,9 +114,13 @@ def main(
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in commands.COMMANDS:
         return commands.main(argv, make_services)
+    if argv and argv[0] == SERVER:  # before anything is printed: the output is the protocol
+        from tubetext import mcp_server
+
+        return mcp_server.main()
     arguments = build_parser().parse_args(argv)
     if not arguments.links and arguments.file is None:
-        return gui.main()
+        return _open_window()
     allow_any_character()
     start_logging(log_path())
     settings, notice = load_settings(config_path())
@@ -159,6 +164,12 @@ def window_main() -> int:
     """
     if sys.argv[1:2] and sys.argv[1] in commands.COMMANDS:
         return commands.main(sys.argv[1:], services.make_services)
+    return _open_window()
+
+
+def _open_window() -> int:
+    from tubetext import gui  # only here: nothing else needs a Python with tkinter
+
     return gui.main()
 
 

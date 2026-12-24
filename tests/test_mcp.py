@@ -5,7 +5,7 @@ import os
 import socket
 import subprocess
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,7 @@ REAL_CONNECT = socket.socket.connect
 READING = {"job_status", "list_library", "search_library", "read_transcript"}
 OTHERS = {"save_videos", "sync_inbox", "resume_job", "stop_job"}
 SERVER = ["-m", "tubetext.mcp_server"]
+AS_IN_THE_REGISTRY = ["-m", "tubetext", "mcp"]
 Talk = Callable[[ClientSession], Awaitable[None]]
 
 
@@ -50,11 +51,11 @@ def home(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def talk(home: dict[str, str], conversation: Talk) -> None:
+def talk(home: dict[str, str], conversation: Talk, server: Sequence[str] = SERVER) -> None:
     """Start a server, and have a conversation with it."""
 
     async def run() -> None:
-        parameters = StdioServerParameters(command=sys.executable, args=SERVER, env=home)
+        parameters = StdioServerParameters(command=sys.executable, args=list(server), env=home)
         with anyio.fail_after(90):
             async with (
                 stdio_client(parameters) as (read, write),
@@ -81,7 +82,8 @@ async def finished(session: ClientSession, number: str) -> str:
     raise AssertionError("the job never ended")
 
 
-def test_the_tools_say_what_they_do(home: dict[str, str]) -> None:
+@pytest.mark.parametrize("server", [SERVER, AS_IN_THE_REGISTRY])
+def test_the_tools_say_what_they_do(home: dict[str, str], server: list[str]) -> None:
     async def conversation(session: ClientSession) -> None:
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         assert set(tools) == READING | OTHERS
@@ -98,7 +100,7 @@ def test_the_tools_say_what_they_do(home: dict[str, str]) -> None:
         quiz = await session.get_prompt("quiz_me", {"video": "demovideo00"})
         assert "demovideo00" in str(quiz.messages[0].content)
 
-    talk(home, conversation)
+    talk(home, conversation, server)
 
 
 def test_from_a_link_to_a_passage(home: dict[str, str], tmp_path: Path) -> None:
