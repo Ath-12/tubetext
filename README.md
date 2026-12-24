@@ -78,7 +78,7 @@ py -m venv .venv
 | Side by side | Optional: one more file with the original and the English version next to each other, matched by time. |
 | Library search | Find words in everything you saved, in any script, with a link to that moment. |
 | For AI programs | Optional: a local MCP server, so that Claude Desktop, Claude Code or Codex can save, search and read your library. See [docs/MCP.md](https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md). |
-| Your own recordings | Optional: turn sound and video files on your disk into the same kind of transcript, on your computer. |
+| Your own recordings (experimental) | Optional: turn sound and video files on your disk into the same kind of transcript, on your computer. |
 | AI pack | Many transcripts in one file for Claude, ChatGPT or NotebookLM, split at a size you choose. |
 | Clean text | Optional: YouTube's chapters become headings, paragraphs end at the end of a sentence, repeated rolling captions are removed. Files you already have can be converted with `tubetext clean`. |
 | Timestamps | ~30-second paragraphs, each with a link that jumps to that moment in the video. Optional. |
@@ -226,7 +226,9 @@ This adds a small server (`tubetext-mcp`) that Claude Desktop, Claude Code, Code
 
 How to connect it, the limits, and what to be careful about: [docs/MCP.md](https://github.com/Ath-12/tubetext/blob/main/docs/MCP.md).
 
-## Your own recordings
+## Your own recordings (experimental)
+
+**Experimental:** this part has not been tried with a real speech model and real speech yet. Try it with a short recording first.
 
 ```powershell
 pipx install --force "tubetext[speech]"

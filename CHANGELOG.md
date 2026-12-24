@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.0] — not released yet
+## [0.2.0] — 2026-12-24
 
 TubeText was a downloader. Now it is a library: playlists, search, files for AI programs and your own recordings. Files and settings from 0.1.1 stay as they are.
 
@@ -13,7 +13,7 @@ TubeText was a downloader. Now it is a library: playlists, search, files for AI 
 - **AI pack:** `tubetext pack` puts many saved transcripts into one file with a list of contents, links and an estimated number of tokens, split at a size you choose.
 - **Library:** search everything you saved, in the window or with `tubetext search`. Each result has a link to that moment of the video. Works for Hindi, Marathi, Tamil, Arabic, Chinese and other scripts, and with files saved by 0.1.1.
 - **For AI programs:** `tubetext[mcp]` adds a local MCP server for Claude Desktop, Claude Code, Codex and others: save, sync, search, and read one page at a time, with limits the AI can't change. Transcripts of your own recordings are hidden from it unless you allow them on the Settings page. Setup in `docs/MCP.md`.
-- **Your own recordings:** `tubetext[speech]` adds **Use a recording…** in the window and `tubetext transcribe`, which turn sound and video files on your disk into transcripts, on your computer. The speech model is only downloaded after you agree. Accuracy was not measured.
+- **Your own recordings (experimental):** `tubetext[speech]` adds **Use a recording…** in the window and `tubetext transcribe`, which turn sound and video files on your disk into transcripts, on your computer. The speech model is only downloaded after you agree. Not tried with a real speech model yet, and accuracy was not measured.
 - **Check:** a button in the window and `tubetext doctor` say what is wrong and what to do next. Nothing is sent over the internet unless you ask for one single request.
 - The window has pages now: Save, Inbox, Library and Settings. The Library page also makes clean copies, side-by-side files and AI packs from a folder.
 - Keyboard: Tab leaves the links box, Return presses the button that has the focus, Ctrl+Return starts, Ctrl+Tab changes the page.
@@ -33,7 +33,7 @@ TubeText was a downloader. Now it is a library: playlists, search, files for AI 
 - The window opens even if its theme files can only be read halfway.
 
 ### Good to know
-- This version was built and tested with made-up videos and saved answers. Real runs against YouTube, a real speech model and real AI programs still have to be tried.
+- The automatic tests use made-up videos and saved answers. Tried by hand for real: a playlist, an inbox sync, Hindi with English, and Claude Desktop with a real library (list, search and read, also in Hindi). Not tried yet: a real speech model, Codex and other AI programs.
 - If you go back to 0.1.1, your files stay as they are. But if SRT, WebVTT or JSON is the chosen format, 0.1.1 doesn't know it and starts with its default settings, where Google Translate is on. It says so and keeps a copy of yours.
 
 ## [0.1.1] — 2026-12-10
