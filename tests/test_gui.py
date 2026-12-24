@@ -458,6 +458,11 @@ def press(app: App, text: str, window: tk.Misc | None = None) -> None:
     widget.invoke()
 
 
+def _boxes(widget: tk.Misc) -> list[ttk.Combobox]:
+    inner = [box for child in widget.winfo_children() for box in _boxes(child)]
+    return [widget, *inner] if isinstance(widget, ttk.Combobox) else inner
+
+
 def _all_children(widget: tk.Misc) -> list[tk.Misc]:
     found = []
     for child in widget.winfo_children():
@@ -1406,6 +1411,10 @@ def test_a_download_that_does_not_end(
     assert app.message.get() == message
     assert [text for _name, text in rows(app)] == ["Not processed", "Not processed"]
     assert not app._settings_file.exists()  # a refused folder is not remembered
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, done(app))
+    assert load_settings(app._settings_file)[0].speech_model == Settings().speech_model
 
 
 def test_recordings_without_the_optional_part(
@@ -1529,6 +1538,16 @@ def test_low_windows_can_be_scrolled(make_app: Callable[..., App], root: tk.Topl
     box.event_generate("<MouseWheel>", delta=-120)
     root.update()
     assert page._view.yview() == (0, 1)
+    app.tabs.select(0)
+    root.geometry(f"{app._px(660)}x{app._px(350)}")
+    root.update()
+    root.update()
+    page, before = app.pages[0], app.file_format.get()
+    (choice,) = _boxes(page.page)
+    choice.event_generate("<MouseWheel>", delta=-120)  # the page moves, not the choice
+    root.update()
+    assert app.file_format.get() == before
+    assert page._view.yview()[0] > 0
     root.withdraw()
 
 
@@ -1590,6 +1609,48 @@ def test_settings_changed_during_a_run(make_app: Callable[..., App]) -> None:
     assert "disabled" not in app.recording_button.state()
 
 
+def test_settings_changed_while_a_playlist_is_looked_up(playlist_app: App) -> None:
+    app, used = playlist_app, []
+    factory = app._make_services
+
+    def noting(settings: Settings) -> Services:
+        used.append(settings.use_google_translate)
+        return factory(settings)
+
+    app._make_services = noting
+    type_links(app, LIST_LINK)
+    app.start()
+    press(app, settings_page.OPTIONS["use_google"][0])
+    assert app.choices.message.get() == settings_page.NEXT_RUN
+    wait_until(app, lambda: app.picker is not None)
+    assert app.picker is not None
+    app.picker.accept()
+    assert app.about_english.get() == gui.WITH_GOOGLE
+    wait_until(app, done(app))
+    assert used == [True, True]  # as it began, and as both pages say
+    assert app.about_english.get() == gui.WITHOUT_GOOGLE
+
+
+@pytest.mark.parametrize(("top", "expected"), [(100, 160), (500, 210), (900, 960), (-700, -640)])
+def test_place_of_a_dialog(
+    make_app: Callable[..., App], root: tk.Toplevel, top: int, expected: int
+) -> None:
+    """It stays on a low screen, and with its window if that is on another one."""
+    app = make_app()
+    dialog = recording_window.RecordingDialog(
+        root, app.ui, app.settings, [Path("a.mp3")], lambda _choice: None
+    )
+    window: Any = dialog.window
+    placed: list[str] = []
+    dialog.ui = replace(app.ui, scale=1.0)
+    window.winfo_screenheight, window.winfo_reqheight = lambda: 800, lambda: 500
+    window.geometry, window.deiconify = placed.append, lambda: None
+    root.winfo_rooty = lambda: top  # type: ignore[method-assign]
+    dialog.show(dialog.language_list)
+    assert placed[0].split("+")[-1] == str(expected)
+    dialog.cancel()
+
+
 def test_only_a_download_that_was_shown_is_done(
     make_app: Callable[..., App], recordings: list[Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1619,6 +1680,9 @@ def test_a_settings_file_that_is_damaged_later(
     press(app, "Clean text")
     assert load_settings(stored)[0].text_style == "clean"
     assert "7,," in (tmp_path / "config.json.bak").read_text("utf-8")
+    assert app.choices.message.get() == settings_page.REPLACED
+    press(app, "Clean text")
+    assert app.choices.message.get() == ""
     monkeypatch.setattr(gui, "load_settings", lambda _path: (Settings(), f"x {UNREADABLE}"))
     before = stored.read_bytes()
     press(app, "Clean text")

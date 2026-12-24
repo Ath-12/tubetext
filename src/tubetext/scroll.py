@@ -5,7 +5,7 @@ from tkinter import ttk
 
 from tubetext.look import Ui
 
-OWN_WHEEL = {"Treeview", "Text", "TCombobox", "Listbox"}  # these use the mouse wheel themselves
+OWN_WHEEL = {"Treeview", "Text", "Listbox"}  # these use the mouse wheel themselves
 
 
 class ScrollPage:

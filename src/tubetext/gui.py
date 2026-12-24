@@ -58,7 +58,7 @@ from tubetext.recording_window import (
     transcribe_work,
 )
 from tubetext.scroll import ScrollPage
-from tubetext.settings_page import SettingsPage
+from tubetext.settings_page import NOT_STORED, REPLACED, SettingsPage
 from tubetext.words import left_over
 
 _log = logging.getLogger("tubetext.gui")
@@ -389,8 +389,10 @@ class App:
         self._tell_about_english()
         return row + 2
 
-    def _tell_about_english(self) -> None:
-        self.about_english.set(WITH_GOOGLE if self.use_google.get() else WITHOUT_GOOGLE)
+    def _tell_about_english(self, with_google: bool | None = None) -> None:  # noqa: FBT001
+        if with_google is None:
+            with_google = self.use_google.get()
+        self.about_english.set(WITH_GOOGLE if with_google else WITHOUT_GOOGLE)
 
     def _format_chosen(self, choice: ttk.Combobox) -> None:
         self.file_format.set(list(FORMAT_NAMES)[choice.current()])
@@ -512,7 +514,8 @@ class App:
         self._links = parsed
         self._remember_choices()
         # Kept for the whole run: the user may change something while a playlist is looked up.
-        self._options = self._save_options()
+        self._options, self._services = self._save_options(), self.open_services()
+        self._with_google = self.settings.use_google_translate
         if parsed.playlist_ids:
             self._look_up_playlists()
         else:
@@ -529,7 +532,7 @@ class App:
 
     def _look_up_playlists(self) -> None:
         self._listed = None
-        work = _look_up(self._links, self._options, self.open_services(), self.state_folder)
+        work = _look_up(self._links, self._options, self._services, self.state_folder)
         self._run(work, "Looking up the playlist…")
 
     def _choose_videos(self, listed: _Listed) -> None:
@@ -560,6 +563,7 @@ class App:
 
     def _save(self, links: Links, plans: tuple[Plan, ...]) -> None:
         """Start saving the pasted videos and the chosen videos of the playlists."""
+        self._tell_about_english(self._with_google)  # it may have been changed since the start
         jobs, left = first_jobs(links, plans, self.settings.max_batch)
         self._left, self._halted, self._recordings_run = left, False, False
         titles = {video.video_id: video.title for plan in plans for video in plan.playlist.videos}
@@ -570,7 +574,7 @@ class App:
             folders.pop() if len(folders) == 1 else options.folder,
         )
         listed = bool(self._links.playlist_ids)
-        work = _save_videos(jobs, options, self.open_services(), self.state_folder, listed)
+        work = _save_videos(jobs, options, self._services, self.state_folder, listed)
         self._run(work, "")
 
     def _run(self, work: Work, message: str) -> None:
@@ -615,6 +619,7 @@ class App:
             self._remember_choices(**model)
 
     def _finish(self, outcome: Outcome) -> None:
+        self._model = {}  # not accepted if it is still there
         self.busy(None)
         if self._closing:
             return
@@ -635,8 +640,8 @@ class App:
             left = left_over(self._left, again, limit, halted=self._halted, force=force)
             self.message.set(reason + left)
 
-    def _remember_choices(self, **more: object) -> bool:
-        """Store what the user chose, on any page. Returns False if that didn't work."""
+    def _remember_choices(self, **more: object) -> str:
+        """Store what the user chose, on any page. Returns what the user should know about it."""
         changes: dict[str, object] = {
             **more,
             "format": self.file_format.get(),
@@ -650,30 +655,32 @@ class App:
             changes["default_folder"] = self.folder.get()
         changes = {key: new for key, new in changes.items() if getattr(self.settings, key) != new}
         self.settings = replace(self.settings, **changes)  # type: ignore[arg-type]
+        notice = ""
         if not self._may_save:
-            return False
+            return NOT_STORED
         self._unsaved |= changes
         if self.make_default.get() and Path(self.folder.get()).is_absolute():
             # Also if it is no change here: another TubeText may have stored something else.
             self._unsaved["default_folder"] = self.folder.get()
         if self._unsaved or self._must_save:
-            to_store = self._to_store()
+            to_store, notice = self._to_store()
             if to_store is None or not save_settings(to_store, self._settings_file):
-                return False
+                return NOT_STORED
             self._unsaved, self._must_save = {}, False
-        return True
+        return notice
 
-    def _to_store(self) -> Settings | None:
+    def _to_store(self) -> tuple[Settings | None, str]:
         """Return what the file should hold. What another program changed there is kept.
 
-        None means that the file can't be read now, so it must not be replaced.
+        None means that the file can't be read now, so it must not be replaced. The text says
+        that the file was damaged.
         """
         if self._must_save or not self._settings_file.exists():
-            return self.settings
+            return self.settings, ""
         stored, notice = load_settings(self._settings_file)  # keeps a copy of a damaged file
         if notice is None:
-            return replace(stored, **self._unsaved)  # type: ignore[arg-type]
-        return None if notice.endswith(UNREADABLE) else self.settings
+            return replace(stored, **self._unsaved), ""  # type: ignore[arg-type]
+        return (None, "") if notice.endswith(UNREADABLE) else (self.settings, REPLACED)
 
     # ---- what the other pages use
 
@@ -682,13 +689,13 @@ class App:
         self._remember_choices()
         return services.saved_options(self.settings, self.demo)
 
-    def remember(self) -> bool:
-        """Store the choices of the Settings page."""
+    def remember(self) -> str:
+        """Store the choices of the Settings page. Returns what the user should know about it."""
         if not self.running:  # otherwise when the run is over: it goes on as it began
             self._tell_about_english()
         return self._remember_choices()
 
-    def set_default_folder(self, folder: Path) -> bool:
+    def set_default_folder(self, folder: Path) -> str:
         """Remember another default folder. The Save page follows if it showed the old one."""
         if self.folder.get() == self.settings.default_folder:
             self.folder.set(str(folder))

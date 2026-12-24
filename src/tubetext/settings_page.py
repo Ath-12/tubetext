@@ -12,6 +12,10 @@ from tubetext.look import Ui
 INTRO = "These choices are remembered, and count for the Save and the Inbox page."
 NEXT_RUN = "This counts from the next run. The one that is running goes on as it began."
 NOT_STORED = "This counts until you close the window. The settings file could not be written."
+REPLACED = (
+    "The settings file was damaged. It was written again with the settings of this window, and a "
+    "copy of the damaged one was kept."
+)
 OPTIONS = {
     "timestamps": (
         "Include timestamps",
@@ -46,12 +50,12 @@ class Host(Protocol):
         """Whether something is being fetched."""
         ...
 
-    def set_default_folder(self, folder: Path) -> bool:
-        """Remember another default folder. Returns False if that isn't possible."""
+    def set_default_folder(self, folder: Path) -> str:
+        """Remember another default folder. Returns what the user should know, or nothing."""
         ...
 
-    def remember(self) -> bool:
-        """Store all choices. Returns False if that isn't possible."""
+    def remember(self) -> str:
+        """Store all choices. Returns what the user should know, or nothing."""
         ...
 
 
@@ -136,7 +140,6 @@ class SettingsPage:
     def _store(self) -> None:
         self._told(self._host.remember())
 
-    def _told(self, stored: bool) -> None:  # noqa: FBT001
+    def _told(self, notice: str) -> None:
         self.refresh()
-        texts = [NEXT_RUN] * self._host.running + [NOT_STORED] * (not stored)
-        self.message.set(" ".join(texts))
+        self.message.set(f"{NEXT_RUN if self._host.running else ''} {notice}".strip())

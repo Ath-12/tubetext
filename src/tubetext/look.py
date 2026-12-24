@@ -222,7 +222,12 @@ def _themes(root: tk.Tk) -> tuple[str, ...]:
 
 
 def easy_keys(window: tk.Misc) -> None:
-    """Let Return press the button that has the keyboard, as everywhere in Windows."""
+    """Let Return press the button that has the keyboard, as everywhere in Windows.
+
+    The mouse wheel no longer changes the choice of a closed list: that happened unnoticed while
+    a page was scrolled.
+    """
+    window.unbind_class("TCombobox", "<MouseWheel>")
     for kind in ("TButton", "TMenubutton"):
         window.bind_class(kind, "<Return>", "event generate %W <space>")
 

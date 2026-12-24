@@ -321,7 +321,7 @@ def test_forgetting(shelf: Shelf) -> None:
 def test_stopped_halfway(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
     for number in range(8):
         save(shelf.folder, f"video{number:06}")
-    monkeypatch.setattr(library_module, "_BATCH_SECONDS", 0.0)
+    monkeypatch.setattr(library_module, "_BATCH_SECONDS", -1.0)
     done: list[tuple[int, int]] = []
     with Library(shelf.state, shelf.folder) as library:
         changes = library.update(lambda *at: done.append(at), lambda: len(done) >= 11)
@@ -371,7 +371,7 @@ def test_a_new_beginning_during_an_update(shelf: Shelf, monkeypatch: pytest.Monk
     names = ("alpha", "beta", "gamma", "delta")
     for number, name in enumerate(names):
         save(shelf.folder, f"video00000{number}", name, title=name)
-    monkeypatch.setattr(library_module, "_BATCH_SECONDS", 0.0)
+    monkeypatch.setattr(library_module, "_BATCH_SECONDS", -1.0)
     calls = 0
 
     def begin_anew(_done: int, _count: int) -> None:
