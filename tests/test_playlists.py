@@ -34,7 +34,7 @@ from tubetext.core.models import (
     VideoFinished,
     VideoJob,
 )
-from tubetext.core.pipeline import BatchOptions, Services, process_video
+from tubetext.core.pipeline import STOPPED_MESSAGE, BatchOptions, Services, process_video
 from tubetext.core.playlists import (
     Links,
     Plan,
@@ -818,3 +818,38 @@ def test_a_playlist_inside_a_course_is_found_again(tmp_path: Path) -> None:
     assert playlist_folder(tmp_path, playlist) == folder
     plan = make_plan(playlist, BatchOptions(tmp_path), History(tmp_path / "state"))
     assert plan.jobs == ()
+
+
+def test_an_archive_does_not_win_over_the_folder_in_use(tmp_path: Path) -> None:
+    services = Services(
+        make_meta,
+        (FakeEngine([make_track("en", "English")]),),
+        lambda: NOW,
+        wait=lambda *_: None,
+    )
+    place = PlaylistPlace(LIST, "Lectures", 1)
+    playlist = Playlist(LIST, "Lectures", (ListedVideo(video_id(9), "Nine", 1),))
+    archive, current = tmp_path / "Archive" / "Lectures", tmp_path / "Lectures"
+    for number, folder in [(1, archive), (2, archive), (3, archive), (9, current)]:
+        process_video(VideoJob(video_id(number), folder, place), BatchOptions(tmp_path), services)
+    assert playlist_folder(tmp_path, playlist) == current
+
+
+def test_stop_during_the_pause_before_the_first_video_asks_for_nothing(tmp_path: Path) -> None:
+    engine, stop, events = FakeEngine([make_track("en", "English")]), threading.Event(), []
+    stops = [False, True]
+
+    def wait(_stop: threading.Event, _seconds: float) -> None:
+        if stops.pop():
+            stop.set()
+
+    services = Services(make_meta, (engine,), lambda: NOW, wait=wait)
+    options = BatchOptions(tmp_path / "out", delay_seconds=(50, 60))
+    run_batch([video_id(1)], options, services, events.append, tmp_path)
+    events.clear()
+    videos = [video_id(1), video_id(2), video_id(3)]
+    batch = run_batch(videos, options, services, events.append, tmp_path, stop)
+    assert engine.calls == [video_id(1)]  # from the first run
+    assert [result.status for result in batch.results] == [Status.SKIPPED]
+    assert batch.not_processed == (video_id(2), video_id(3))
+    assert events[-1] == BatchStopped(STOPPED_MESSAGE, batch.not_processed)

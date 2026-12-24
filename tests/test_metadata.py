@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 import requests
+from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import HTTPError, TransportError
 from yt_dlp.utils import DownloadError
 
@@ -299,3 +300,34 @@ def test_captions_from_another_address_are_not_used(url: str, kind: ErrorKind) -
     with pytest.raises(FetchError) as error:
         client.read_subtitle("https://www.youtube.com/api/timedtext?v=x")
     assert error.value.kind is kind
+
+
+@pytest.mark.parametrize(
+    ("came_from", "kind"),
+    [
+        ("https://www.youtube.com/watch?v=x", None),
+        ("https://consent.youtube.com/m", None),
+        ("https://rr1.googlevideo.com/x", None),
+        ("https://evil.com/", ErrorKind.UNKNOWN),
+        ("https://notyoutube.com/", ErrorKind.UNKNOWN),
+        ("http://m.youtube.com/", ErrorKind.UNKNOWN),
+        ("http://127.0.0.1/", ErrorKind.UNKNOWN),
+        ("https://www.google.com/sorry/index", ErrorKind.BLOCKED),
+    ],
+)
+def test_a_video_page_is_not_led_away(
+    monkeypatch: pytest.MonkeyPatch, came_from: str, kind: ErrorKind | None
+) -> None:
+    answer = FakeResponse()
+    answer.url = came_from
+    monkeypatch.setattr(ytdlp_module.yt_dlp.YoutubeDL, "urlopen", lambda *_: answer)
+    ydl = YtDlpClient()._client()
+    for request in ("https://www.youtube.com/watch?v=x", Request("https://www.youtube.com/x")):
+        if kind is None:
+            assert ydl.urlopen(request) is answer
+        else:
+            with pytest.raises(FetchError) as error:
+                ydl.urlopen(request)
+            assert error.value.kind is kind
+    answer.url = "https://i.ytimg.com/x"  # asked for by yt-dlp itself, and not redirected
+    assert ydl.urlopen("https://i.ytimg.com/x") is answer

@@ -1771,6 +1771,7 @@ def test_a_sync_tells_about_a_damaged_settings_file(inbox_app: App, tmp_path: Pa
     (tmp_path / "config.json").write_text("{", "utf-8")
     app.timestamps.set(False)
     app.inbox.start()
+    assert app.set_default_folder(tmp_path / "other") == ""  # has nothing to tell itself
     wait_until(app, sync_done(app))
     assert settings_page.REPLACED in app.inbox.panel.message.get()
     assert app._notice == ""

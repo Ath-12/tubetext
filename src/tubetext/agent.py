@@ -321,7 +321,8 @@ class Agent:
             places.append((Path(self._settings().default_folder), "the library folder"))
         for path, name in places:
             for spelling in {str(path), str(path.resolve())}:
-                text = re.sub(rf"{re.escape(spelling)}(?:[\\/][^\n]*)?", name, text)
+                start = re.escape(spelling.rstrip("\\/"))  # the top of a drive ends with one
+                text = re.sub(rf"{start}(?:[\\/][^\n]*)?", name, text)
         with suppress(RuntimeError):  # Windows doesn't know the user's folder
             text = text.replace(str(Path.home()), "~")
         return _FOLDER.sub("(a folder)", text)  # one that was the library earlier, for example

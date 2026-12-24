@@ -152,6 +152,10 @@ def default_services(settings: Settings) -> Services:
     )
 
 
+class NotAskedError(Exception):
+    """The run was stopped before YouTube was asked for this video."""
+
+
 def process_batch(
     videos: Sequence[str | VideoJob],
     options: BatchOptions,
@@ -173,7 +177,12 @@ def process_batch(
     total = len(jobs)
     for index, job in enumerate(jobs, start=1):
         on_event(VideoStarted(index, total, job.video_id))
-        result = process_video(job, options, services)
+        try:
+            result = process_video(job, options, services)
+        except NotAskedError:
+            left = tuple(job.video_id for job in jobs[index - 1 :])
+            on_event(BatchStopped(STOPPED_MESSAGE, left))
+            return BatchResult(tuple(results), left)
         results.append(result)
         on_event(VideoFinished(index, total, result))
         if result.english_refused:
@@ -229,6 +238,8 @@ def process_video(video: str | VideoJob, options: BatchOptions, services: Servic
         # Without the message: the folder in it can be the name of a playlist.
         _log.warning("%s: can't be saved: %s", video_id, reason(error.__cause__))
         result = Result(video_id, Status.FAILED, message=str(error))
+    except NotAskedError:
+        raise
     except Exception:
         _log.exception("%s: unexpected error", video_id)
         message = FetchError(ErrorKind.UNKNOWN).message

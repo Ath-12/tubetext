@@ -22,6 +22,7 @@ Enforce it this way:
 - `urls.py` accepts only the hosts listed in SPEC.md §5 and extracts the video ID with a strict regex.
 - The engines only ever receive the **rebuilt canonical URL** `https://www.youtube.com/watch?v=<ID>` or the bare ID. User-typed URLs are never passed through. (yt-dlp supports 1,000+ sites and a "generic" extractor; passing raw input could make it fetch arbitrary URLs.)
 - yt-dlp options must include: `skip_download: True`, `noplaylist: True`, `allowed_extractors: ["youtube"]` (if supported by the installed version; otherwise check `info["extractor_key"] == "Youtube"` and reject anything else), no `exec`, no postprocessors except none, no `external_downloader`.
+- For a single video, yt-dlp follows redirects by itself. An answer that came from another host than the one asked is used only if it is HTTPS from `*.youtube.com`, `*.googlevideo.com` or `youtubei.googleapis.com`. Caption files are always checked.
 - yt-dlp plugins, JavaScript runtimes, remote components, its disk cache and `.netrc` must be turned off.
 
 ### S3. No code execution from input
@@ -66,7 +67,7 @@ Enforce it this way:
 - Releases to PyPI (later, by the user): use **PyPI Trusted Publishing** from GitHub Actions — no PyPI token stored anywhere.
 
 ### S8. Privacy
-- Logs contain no transcript text, no titles of videos and no folder of a recording. Errors are logged without the files they name. The name of an inbox playlist can be there if a sync fails. Logs and config stay on the user's machine.
+- Logs contain no transcript text, no titles of videos and no folder of a recording. Errors are logged without the files they name. The library folder can be there if a sync can't use it, because a scheduled sync has no other way to say so. The name of an inbox playlist can be there if a sync fails. Logs and config stay on the user's machine.
 - `history.json` remembers failures: IDs of videos and playlists, the kind of error and the time, no titles and no text. The doctor's report has none of the IDs.
 - The search index does contain the text of the saved transcripts. It lies next to the settings, never leaves the computer, and what is no longer in the folder is wiped from it at the next search (`secure_delete`).
 - TubeText never sends a recording or its text anywhere. An AI program that the user connects can read its transcript like any other, and the documentation says so. The speech library gets a local model folder and is told to stay offline. Of the recording, only the file name is saved, never its folder, and an ID made from its content.

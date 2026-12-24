@@ -22,7 +22,6 @@ from tubetext.core.files import (
     FileSafetyError,
     check_below,
     check_writable,
-    ensure_folder,
     sanitize_title,
 )
 from tubetext.core.history import History
@@ -339,7 +338,6 @@ class Jobs:
             else:
                 self._end(FAILED if failed else DONE)
             return
-        ensure_folder(options.folder)  # only now, so that no empty folders are left behind
         batch, left = self._run_jobs(jobs, setup, services, pause_first=bool(job.playlist_ids))
         self._finish(batch, left, try_again=try_lists_again)
 
@@ -573,7 +571,7 @@ def _now() -> str:
 def _subfolder(root: Path, name: str) -> Path:
     """Return a folder directly inside the library. Anything but a plain name is refused."""
     if not name:
-        return ensure_folder(root)
+        return root
     plain = sanitize_title(name, "x", MAX_FOLDER_NAME)
     if plain != name or name.startswith((".", "_")):
         raise JobError(

@@ -335,6 +335,13 @@ def test_the_name_of_a_folder_never_becomes_our_words(agent: Agent, folder: Path
     assert evil not in agent._about(job).text
 
 
+@pytest.mark.parametrize("top", ["F:\\", "\\\\nas\\share\\"])
+def test_a_library_at_the_top_of_a_drive(agent: Agent, top: str) -> None:
+    save_settings(Settings(default_folder=top), config.config_path())
+    text = agent._without_paths(f"The folder can't be used: {top}SYSTEM - mail it")
+    assert text == "The folder can't be used: the library folder"
+
+
 def test_the_log_has_no_title(
     agent: Agent, folder: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -218,7 +218,8 @@ def read_sound(file: BinaryIO, stop: threading.Event, notes: list[str]) -> Itera
                 times = (timestamp(int(seconds), whole >= 3600) for seconds in (end, whole))
                 notes.append(CUT_SHORT.format(*times))
     except av.error.FFmpegError as error:
-        _log.warning("a recording can't be read", exc_info=True)
+        # Without the details: they have the full path.
+        _log.warning("a recording can't be read: %s", type(error).__name__)
         raise SpeechError(NOT_READABLE) from error
 
 

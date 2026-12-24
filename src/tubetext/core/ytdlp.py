@@ -142,6 +142,7 @@ class YtDlpClient:
     def _client(self) -> Any:  # noqa: ANN401 - yt-dlp has no type hints
         if self._ydl is None:
             self._ydl = yt_dlp.YoutubeDL(options(self._logger))
+            self._ydl.urlopen = _not_led_away(self._ydl.urlopen)
         return self._ydl
 
     def _extract(self, video_id: str) -> Info:
@@ -203,6 +204,7 @@ def list_playlist(playlist_id: str) -> Info:
 
 
 _NEARLY_FULL_PAGE = 50
+_YOUTUBE_FAMILY = (".youtube.com", ".googlevideo.com")
 _INCOMPLETE = {ErrorKind.BLOCKED, ErrorKind.NETWORK}
 
 
@@ -217,6 +219,25 @@ def _playlist_problem(text: str) -> ErrorKind:
     if kind in {ErrorKind.UNKNOWN, ErrorKind.OUTDATED}:
         return kind
     return ErrorKind.NO_PLAYLIST
+
+
+def _not_led_away(send: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """Wrap yt-dlp's only way out: an answer from another host than the asked one is checked.
+
+    Only then, so that this can't stop a download that isn't redirected (S2).
+    """
+
+    def checked(request: Any) -> Any:  # noqa: ANN401 - yt-dlp has no type hints
+        response = send(request)
+        asked = urlsplit(request if isinstance(request, str) else request.url)
+        came = urlsplit(response.url or "")
+        same = (asked.scheme, asked.hostname) == (came.scheme, came.hostname)
+        own = came.scheme == "https" and f".{came.hostname}".endswith(_YOUTUBE_FAMILY)
+        if not same and not own:
+            check_url(response.url or "")  # says so if it is Google's block page
+        return response
+
+    return checked
 
 
 def _limited(send: Callable[[Any], Any]) -> Callable[[Any], Any]:

@@ -712,7 +712,8 @@ class App:
 
     def _told(self, notice: str) -> str:
         """The Settings page shows this notice, so the next run doesn't."""
-        self._notice = ""
+        if notice:
+            self._notice = ""
         return notice
 
     def take_notice(self) -> str:

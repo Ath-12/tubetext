@@ -188,6 +188,8 @@ class PlaylistFolders:
             for folder, found in self._found.items()
             if playlist.playlist_id in found and folder not in self._taken
         }
+        # A deeper one, which may be an archive, only counts if there is none directly in here.
+        counts = {f: count for f, count in counts.items() if f.parent == self._root} or counts
         if counts:
             return max(counts, key=lambda folder: counts[folder])
         for number in range(1, 100):

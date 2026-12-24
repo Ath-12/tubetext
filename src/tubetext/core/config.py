@@ -215,7 +215,7 @@ class _WithoutPaths(logging.Formatter):
 
 
 def _files_of(error: BaseException | None) -> set[str]:
-    """Return the files that an error and the ones before it name."""
+    """Return the files that an error and the ones before it name, also errors of libraries."""
     found: set[str] = set()
     seen: list[BaseException] = []
     waiting = [error]
@@ -224,8 +224,8 @@ def _files_of(error: BaseException | None) -> set[str]:
         if one is None or one in seen:
             continue
         seen.append(one)
-        if isinstance(one, OSError):
-            found |= {str(name) for name in (one.filename, one.filename2) if name}
+        names = (getattr(one, "filename", None), getattr(one, "filename2", None))
+        found |= {str(name) for name in names if name}
         waiting += [one.__cause__, one.__context__]
     return found
 

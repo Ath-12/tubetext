@@ -28,6 +28,7 @@ from tubetext.core.pipeline import (
     STOPPED_MESSAGE,
     BatchOptions,
     EventHandler,
+    NotAskedError,
     Services,
     as_job,
     pause_seconds,
@@ -159,13 +160,16 @@ def run_batch(
 
 def _keep_distance(
     services: Services, ledger: Ledger, delay_seconds: tuple[float, float], stop: threading.Event
-) -> None:
+) -> bool:
     """Wait if the last request of any run on this computer was only a moment ago.
 
     Many short runs, for example of an AI program, would otherwise go without pauses.
+    Returns whether there was a pause.
     """
-    if seconds := ledger.seconds_to_wait(pause_seconds(delay_seconds)):
+    seconds = ledger.seconds_to_wait(pause_seconds(delay_seconds))
+    if seconds:
         services.wait(stop, seconds)
+    return seconds > 0
 
 
 def _with_distance(
@@ -178,7 +182,8 @@ def _with_distance(
         nonlocal waited
         if not waited:
             waited = True
-            _keep_distance(services, ledger, delay_seconds, stop)
+            if _keep_distance(services, ledger, delay_seconds, stop) and stop.is_set():
+                raise NotAskedError
         return services.metadata(video_id)
 
     return replace(services, metadata=metadata)

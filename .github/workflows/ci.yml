@@ -49,8 +49,9 @@ jobs:
       - name: Tests (no network) and coverage of the core
         run: pytest -m "not network" --cov=tubetext.core --cov-fail-under=85
 
+      # The optional parts are checked too. They come last, so the tests run without them.
+      - name: Install the optional parts
+        run: python -m pip install -e ".[dev,speech]"
+
       - name: Known vulnerabilities in dependencies
-        run: |
-          # The optional parts are checked too. They come last, so the tests run without them.
-          python -m pip install -e ".[dev,speech]"
-          pip-audit --skip-editable
+        run: pip-audit --skip-editable

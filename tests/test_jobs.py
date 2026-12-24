@@ -593,10 +593,9 @@ def test_the_library_folder_changes_while_a_playlist_is_read(world: World) -> No
 
 def test_no_empty_folders_are_left_behind(world: World) -> None:
     world.failing[video_id(1)] = ErrorKind.NO_CAPTIONS
-    world.save(links(1), subfolder="First")
     for number in range(3):
-        world.save(links(1), subfolder=f"Again {number}")
-    assert not [path for path in world.folder.iterdir() if path.name.startswith("Again")]
+        world.save(links(1), subfolder=f"Course {number}")
+    assert not [path for path in world.folder.iterdir() if path.name.startswith("Course")]
     (world.folder / "Notes").write_text("mine")
     with pytest.raises(FileSafetyError, match="a file with the name"):
         world.jobs.save(links(2), subfolder="Notes")
