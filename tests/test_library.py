@@ -26,6 +26,7 @@ from tubetext.core.library import (
 from tubetext.core.models import Chapter, PlaylistPlace, Segment, Source, Transcript
 from tubetext.core.pack import PackOptions, choose_files, make_pack
 from tubetext.core.pairs import make_pairs
+from tubetext.core.reader import SavedText
 
 HINDI = "पानी का चक्र हिंदी में समझते हैं"
 
@@ -356,7 +357,7 @@ def test_a_changed_file_that_is_locked_is_still_found(
     file = save(shelf.folder)
     shelf.update()
     file.write_text(file.read_text("utf-8") + "\nplants eat shadow\n", "utf-8")
-    monkeypatch.setattr(library_module, "_identify", lambda _path: None)
+    monkeypatch.setattr(library_module, "_identify", lambda _path, **_more: None)
     assert shelf.ask("light").videos == 1
     assert shelf.update().unreadable == 1
     monkeypatch.undo()
@@ -505,3 +506,46 @@ def test_excerpts(shelf: Shelf) -> None:
     assert text.startswith("\u2026 before")
     assert text.endswith(" \u2026")
     assert excerpt(hit, 5000) == (hit.text, hit.words)
+
+
+def test_the_index_without_recordings_is_kept_up_to_date(shelf: Shelf) -> None:
+    """Removed text must be wiped from it too, also if no AI program asks any more."""
+    path = save(shelf.folder, "video000001", "a secret word")
+    shelf.update()
+    assert len(list((shelf.state / "index").iterdir())) == 1  # nobody needs the other one
+    with Library(shelf.state, shelf.folder, recordings=False) as library:
+        library.update()
+    first, second = sorted((shelf.state / "index").glob("*.db"))
+    path.unlink()
+    shelf.update()
+    for file in (first, second):
+        for part in file.parent.glob(f"{file.name}*"):
+            assert b"secret" not in part.read_bytes()
+    second.write_bytes(b"damaged" * 1000)
+    save(shelf.folder, "video000002", "other words")
+    assert shelf.update().complete
+    with Library(shelf.state, shelf.folder, recordings=False) as library:
+        assert library.search("other").videos == 1
+        assert library.root == shelf.folder.resolve()
+    with Library(shelf.state, shelf.folder) as library:
+        library.forget()
+    with Library(shelf.state, shelf.folder, recordings=False) as library:
+        assert library.search("other").videos == 0
+
+
+def test_a_file_that_becomes_a_recording_while_it_is_read(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save(shelf.folder, "video000001", "a secret word")
+    read = library_module.read_saved
+
+    def changed(path: Path) -> SavedText | None:
+        saved = read(path)
+        assert saved is not None
+        return replace(saved, header={**saved.header, "recording_id": "rec-0123456789ab"})
+
+    monkeypatch.setattr(library_module, "read_saved", changed)
+    with Library(shelf.state, shelf.folder, recordings=False) as library:
+        assert library.update().videos == 0
+        assert library.search("secret").hits == ()
+        assert library.videos() == ([], 0)

@@ -24,9 +24,11 @@ from tubetext.core.config import (
     NOTICE,
     UNREADABLE,
     Settings,
+    SettingsError,
     config_path,
     load_settings,
     log_path,
+    read_settings,
     save_settings,
     start_logging,
 )
@@ -58,7 +60,14 @@ from tubetext.recording_window import (
     transcribe_work,
 )
 from tubetext.scroll import ScrollPage
-from tubetext.settings_page import DEMO_ONLY, NOT_STORED, REPLACED, SettingsPage
+from tubetext.settings_page import (
+    AI_IN_DEMO,
+    AI_NOT_STORED,
+    DEMO_ONLY,
+    NOT_STORED,
+    REPLACED,
+    SettingsPage,
+)
 from tubetext.words import left_over
 
 _log = logging.getLogger("tubetext.gui")
@@ -149,7 +158,7 @@ class App:
         self.force = tk.BooleanVar(value=False)
         self.whole_playlist = tk.BooleanVar(value=False)
         self.use_google = tk.BooleanVar(value=settings.use_google_translate)
-        self.ai_recordings = tk.BooleanVar(value=settings.ai_can_read_recordings)
+        self.ai_recordings = tk.BooleanVar(value=False)  # the page shows what the file says
 
         root.title(TITLE)
         root.iconphoto(True, *self.app_icons)
@@ -215,7 +224,7 @@ class App:
         # The window hears of everything that happens to the parts in it.
         self.root.bind("<Configure>", lambda _event: self._fit_soon(), add=True)
         self.root.bind("<MouseWheel>", lambda event: self._shown_page().wheel(event), add=True)
-        self.root.bind("<FocusIn>", lambda event: self._shown_page().show(event.widget), add=True)
+        self.root.bind("<FocusIn>", self._focused, add=True)
 
     def _add_page(self, name: str) -> ttk.Frame:
         scroll = ScrollPage(self.tabs, self.ui, (self._px(16), self._px(12)))
@@ -225,6 +234,11 @@ class App:
 
     def _shown_page(self) -> ScrollPage:
         return self.pages[self.tabs.index("current")]  # type: ignore[no-untyped-call]
+
+    def _focused(self, event: "tk.Event[tk.Misc]") -> None:
+        self._shown_page().show(event.widget)
+        if event.widget is self.root:  # back from another window, which may have changed it
+            self.choices.show_ai_choice()
 
     def _page_changed(self) -> None:
         self._fit_soon()
@@ -656,7 +670,6 @@ class App:
             "text_style": CLEAN if self.clean.get() else STANDARD,
             "save_english": self.save_english.get(),
             "use_google_translate": self.use_google.get(),
-            "ai_can_read_recordings": self.ai_recordings.get(),
         }
         if self.make_default.get() and Path(self.folder.get()).is_absolute():
             changes["default_folder"] = self.folder.get()
@@ -683,14 +696,15 @@ class App:
         """Return what the file should hold. What another program changed there is kept.
 
         None means that the file can't be read now, so it must not be replaced. The text says
-        that the file was damaged.
+        that the file was damaged. Then nobody knows what AI programs may read, so they may not.
         """
+        own = replace(self.settings, ai_can_read_recordings=False)
         if self._must_save or not self._settings_file.exists():
-            return self.settings, ""
+            return own, ""
         stored, notice = load_settings(self._settings_file)  # keeps a copy of a damaged file
         if notice is None:
             return replace(stored, **self._unsaved), ""  # type: ignore[arg-type]
-        return (None, "") if notice.endswith(UNREADABLE) else (self.settings, REPLACED)
+        return (None, "") if notice.endswith(UNREADABLE) else (own, REPLACED)
 
     # ---- what the other pages use
 
@@ -704,6 +718,28 @@ class App:
         if not self.running:  # otherwise when the run is over: it goes on as it began
             self._tell_about_english()
         return self._told(self._remember_choices())
+
+    def ai_may_read_recordings(self) -> bool:
+        """Return what counts for AI programs: what the settings file says now."""
+        try:
+            return read_settings(self._settings_file).ai_can_read_recordings
+        except SettingsError:
+            return False  # the server answers nothing then
+
+    def let_ai_read_recordings(self, allowed: bool) -> str:
+        """Store what AI programs may read. Returns what the user should know about it.
+
+        Nothing is kept for later: only the file counts for them, and the page shows it.
+        """
+        if self.demo:
+            return AI_IN_DEMO
+        to_store, notice = self._to_store() if self._may_save else (None, "")
+        if to_store is None or not save_settings(
+            replace(to_store, ai_can_read_recordings=allowed), self._settings_file
+        ):
+            return AI_NOT_STORED
+        self._unsaved, self._must_save = {}, False
+        return self._told(notice)
 
     def set_default_folder(self, folder: Path) -> str:
         """Remember another default folder. The Save page follows if it showed the old one."""

@@ -440,7 +440,7 @@ def test_only_the_settings_show_recordings_to_ai_programs() -> None:
     assert ast.unparse(tree).count("allowed = self._settings().ai_can_read_recordings") == 1
     assert ast.unparse(tree).count("allowed = settings.ai_can_read_recordings") == 1
     users = {p.name for p in _sources() if "ai_can_read_recordings" in p.read_text("utf-8")}
-    assert users == {"config.py", "agent.py", "gui.py"}
+    assert users == {"config.py", "agent.py", "gui.py"}  # the window stores it, the agent reads it
     assert Settings().ai_can_read_recordings is False
 
 

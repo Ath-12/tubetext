@@ -25,7 +25,7 @@ from tubetext.core.formatters import (
     unescape_markdown,
 )
 from tubetext.core.languages import ENGLISH_NAME
-from tubetext.core.models import Chapter, Paragraph, Section, Segment
+from tubetext.core.models import Chapter, Paragraph, Section, Segment, Source
 from tubetext.core.subtitles import (
     JSON_KIND,
     SRT_EDGE,
@@ -156,6 +156,39 @@ def read_header(content: str) -> Header | None:
     more keys, Windows line endings. Everything that can still be read is returned.
     ``content`` can be the whole file or its ``read_edge``.
     """
+    header = _any_header(content)
+    if header is None:
+        return None
+    recording = header.get("recording_id") or ""
+    if is_recording_id(recording):
+        header["video_id"] = recording
+    elif not is_video_id(header.get("video_id") or ""):
+        try:
+            header["video_id"] = parse_video_id(header.get("video_url") or "")
+        except LinkError:
+            return None
+    return header
+
+
+def names_recording(header: Header) -> bool:
+    """Tell whether a header has any sign of the user's own recording. One is enough."""
+    signs = ("recording_id", "recording_file", "speech_model")
+    return (
+        any(header.get(sign) for sign in signs)
+        or header.get("transcript_source") == Source.SPEECH.value
+        or is_recording_id(header.get("video_id") or "")
+    )
+
+
+def is_recording(path: Path) -> bool:
+    """Tell whether a saved file is about a recording, whatever its name says.
+
+    Raises OSError or UnicodeError if it can't be read.
+    """
+    return names_recording(_any_header(read_edge(path)) or {})
+
+
+def _any_header(content: str) -> Header | None:
     lines = content.removeprefix("\ufeff").splitlines()
     if lines and lines[0].rstrip() == "---":
         header = _front_matter(lines[1:])
@@ -169,16 +202,6 @@ def read_header(content: str) -> Header | None:
         header = _text_header(content.split("\n"))
     else:
         return None
-    if header is None:
-        return None
-    recording = header.get("recording_id") or ""
-    if is_recording_id(recording):
-        header["video_id"] = recording
-    elif not is_video_id(header.get("video_id") or ""):
-        try:
-            header["video_id"] = parse_video_id(header.get("video_url") or "")
-        except LinkError:
-            return None
     return header
 
 
@@ -463,9 +486,18 @@ def _is_link(path: Path) -> bool:
 
 
 def identify(path: Path) -> SavedFile | None:
-    """Say which video and language a file belongs to: by its name, else by its header."""
+    """Say which video and language a file belongs to: by its name, else by its header.
+
+    A renamed recording can look like a video: "Interview [Anna-Miller].en.md". So the header
+    has the last word on that.
+    """
     parts = parse_name(path.name)
-    if parts is not None and _LANGUAGE_CODE.fullmatch(parts.language) and made_here(path):
+    if (
+        parts is not None
+        and _LANGUAGE_CODE.fullmatch(parts.language)
+        and made_here(path)
+        and (is_recording_id(parts.video_id) or not _surely_recording(path))
+    ):
         return SavedFile(parts.video_id, parts.language, path, parts.is_clean_copy, parts.copy)
     try:
         start = read_edge(path)
@@ -485,6 +517,13 @@ def identify(path: Path) -> SavedFile | None:
         is_copy,
         parts.copy if parts else 1,
     )
+
+
+def _surely_recording(path: Path) -> bool:
+    try:
+        return is_recording(path)
+    except (OSError, UnicodeError):
+        return False
 
 
 def _is_transcript(header: Header, start: str) -> bool:

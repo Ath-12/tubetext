@@ -29,7 +29,14 @@ from tubetext import (
     settings_page,
 )
 from tubetext.background import CRASH_MESSAGE
-from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings, save_settings
+from tubetext.core.config import (
+    NOTICE,
+    UNREADABLE,
+    Settings,
+    load_settings,
+    read_settings,
+    save_settings,
+)
 from tubetext.core.doctor import Check, Place, State
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError
@@ -1777,27 +1784,92 @@ def test_a_sync_tells_about_a_damaged_settings_file(inbox_app: App, tmp_path: Pa
     assert app._notice == ""
 
 
+AI_CHOICE = settings_page.OPTIONS["ai_recordings"][0]
+
+
+def ai_may_read(stored: Path) -> bool:
+    return read_settings(stored).ai_can_read_recordings
+
+
 def test_what_ai_programs_may_read(
     make_app: Callable[..., App], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, stored = make_app(), tmp_path / "config.json"
-    text = settings_page.OPTIONS["ai_recordings"][0]
+    app.tabs.select(3)
+    app.root.update()
     assert app.ai_recordings.get() is False
-    press(app, text)
-    assert load_settings(stored)[0].ai_can_read_recordings is True
+    press(app, AI_CHOICE)
+    assert ai_may_read(stored) is True
     assert app.choices.message.get() == ""
+    press(app, "Clean text")  # leaves it alone
+    assert ai_may_read(stored) is True
     with monkeypatch.context() as patch:
         patch.setattr(gui, "save_settings", lambda *_: False)
-        press(app, text)
+        press(app, AI_CHOICE)
         assert app.choices.message.get() == settings_page.AI_NOT_STORED
-    press(app, "Clean text")  # stored with the next choice
-    assert load_settings(stored)[0].ai_can_read_recordings is False
+        assert app.ai_recordings.get() is True  # what still counts
+    press(app, "Clean text")  # and it isn't changed behind the user's back
+    assert ai_may_read(stored) is True
+    press(app, AI_CHOICE)
+    assert ai_may_read(stored) is False
+
+
+def test_two_windows_show_what_ai_programs_may_read(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app, stored = make_app(ai_can_read_recordings=True), tmp_path / "config.json"
+    save_settings(Settings(ai_can_read_recordings=False), stored)  # by another window
+    app.choices.refresh()
+    assert app.ai_recordings.get() is False
+    save_settings(Settings(ai_can_read_recordings=True), stored)
+    app._focused(focus_on(app.root))
+    assert app.ai_recordings.get() is True
+    press(app, AI_CHOICE)
+    assert ai_may_read(stored) is False
+
+
+def focus_on(widget: tk.Misc) -> "tk.Event[tk.Misc]":
+    event: tk.Event[tk.Misc] = tk.Event()
+    event.widget = widget
+    return event
+
+
+@pytest.mark.parametrize("damage", ["damaged", "gone"])
+def test_a_lost_settings_file_never_allows_recordings(
+    make_app: Callable[..., App], tmp_path: Path, damage: str
+) -> None:
+    app, stored = make_app(ai_can_read_recordings=True), tmp_path / "config.json"
+    if damage == "damaged":
+        stored.write_text("{", "utf-8")
+    press(app, "Clean text")
+    assert ai_may_read(stored) is False
+    assert app.ai_recordings.get() is False
+    if damage == "damaged":
+        stored.write_text("{", "utf-8")
+        assert app.ai_may_read_recordings() is False
+        press(app, AI_CHOICE)  # now the user asks for it
+        assert ai_may_read(stored) is True
+        assert app.choices.message.get() == settings_page.REPLACED
+
+
+def test_a_window_that_could_not_read_the_settings(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app, stored = make_app(), tmp_path / "config.json"
+    app._may_save = False
+    save_settings(Settings(ai_can_read_recordings=True), stored)
+    app.choices.refresh()
+    assert app.ai_recordings.get() is True
+    press(app, AI_CHOICE)
+    assert (app.ai_recordings.get(), ai_may_read(stored)) == (True, True)
+    assert app.choices.message.get() == settings_page.AI_NOT_STORED
 
 
 def test_the_demo_changes_nothing_for_ai_programs(
     make_app: Callable[..., App], tmp_path: Path
 ) -> None:
     app = make_app(demo=True)
-    press(app, settings_page.OPTIONS["ai_recordings"][0])
+    press(app, AI_CHOICE)
     assert app.choices.message.get() == settings_page.AI_IN_DEMO
+    assert app.ai_recordings.get() is False
     assert not (tmp_path / "config.json").exists()

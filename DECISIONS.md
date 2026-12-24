@@ -112,8 +112,10 @@
 | D108 | A run goes on with the Google setting it began with, also while a playlist is looked up, and both pages say so | The captions go where the window said at the start. Stop ends it at once. |
 | D109 | The mouse wheel never changes the choice of a closed list | It happened unnoticed while a page was scrolled, and the wrong format was then remembered. |
 | D110 | AI programs don't see transcripts of the user's own recordings, unless the user turns on `ai_can_read_recordings` | Atharva's decision, 2026-12-24. Recordings can be private talks, and what an AI reads leaves the computer. An AI pack still contains them, because the user makes it and hands it over. |
-| D111 | The library itself leaves recordings out, in the questions to the index, not the server afterwards | Otherwise they would still show in counts, in the order of pages, and in the choice between "all words" and "some words". |
+| D111 | AI programs get a search index of their own, without recordings. It is only made if an AI program asks | In a common index, recordings would still count for the order of the results, which could tell that a word was said in one. It costs disk space and some seconds once. |
 | D112 | Opening a search result in the browser waits for 0.3, only for YouTube links that TubeText built itself | Accepted by Atharva, 2026-12-24. It needs a change of SECURITY S3. Until then there is **Copy link**. |
+| D113 | The header of a file has the last word on whether it is a recording, not its name; one sign is enough | A renamed transcript such as `Interview [Anna-Miller].md` looks like the file of a video. |
+| D114 | The window never stores what AI programs may read together with other choices, and shows what the settings file says | Only the file counts for the server. A window that was open longer could otherwise show or bring back an old choice. If the settings are lost, recordings are hidden again. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

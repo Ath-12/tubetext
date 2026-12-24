@@ -19,7 +19,8 @@ NOT_STORED = "This counts until you close the window. The settings file could no
 DEMO_ONLY = "Demo mode: this counts until you close the window. Your real settings don't change."
 # AI programs ask TubeText's server, and it goes by the settings file, not by this window.
 AI_NOT_STORED = (
-    "The settings file could not be written, so nothing has changed for AI programs yet."
+    "The settings file can't be changed right now, so nothing has changed for AI programs. Close "
+    "TubeText, open it again and try once more."
 )
 AI_IN_DEMO = "Demo mode: your real settings don't change, so nothing changes for AI programs."
 REPLACED = (
@@ -76,6 +77,14 @@ class Host(Protocol):
 
     def remember(self) -> str:
         """Store all choices. Returns what the user should know, or nothing."""
+        ...
+
+    def ai_may_read_recordings(self) -> bool:
+        """Return what the settings file says now."""
+        ...
+
+    def let_ai_read_recordings(self, allowed: bool) -> str:
+        """Store this choice at once. Returns what the user should know, or nothing."""
         ...
 
 
@@ -152,8 +161,9 @@ class SettingsPage:
         return row + 2
 
     def refresh(self) -> None:
-        """Show the folder that is remembered."""
+        """Show the folder that is remembered, and what AI programs may read."""
         self.folder.set(self._host.settings.default_folder)
+        self.show_ai_choice()
         self.message.set("")
 
     def change(self) -> None:
@@ -169,9 +179,13 @@ class SettingsPage:
 
     def _store_for_ai(self) -> None:
         """Store the choice for AI programs, which counts at once, also during a run."""
-        notice = self._host.remember()
+        notice = self._host.let_ai_read_recordings(self._host.ai_recordings.get())
         self.refresh()
-        self.message.set({NOT_STORED: AI_NOT_STORED, DEMO_ONLY: AI_IN_DEMO}.get(notice, notice))
+        self.message.set(notice)
+
+    def show_ai_choice(self) -> None:
+        """Show what counts for AI programs. Another window may have changed it."""
+        self._host.ai_recordings.set(self._host.ai_may_read_recordings())
 
     def _told(self, notice: str) -> None:
         self.refresh()

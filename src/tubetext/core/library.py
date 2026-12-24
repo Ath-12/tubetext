@@ -23,6 +23,8 @@ from tubetext.core.reader import (
     SavedFile,
     SavedText,
     identify,
+    is_recording,
+    names_recording,
     plain_name,
     position_in,
     read_saved,
@@ -30,12 +32,12 @@ from tubetext.core.reader import (
 )
 from tubetext.core.subtitles import split_text
 from tubetext.core.text import single_line
-from tubetext.core.urls import moment_link, page_link
+from tubetext.core.urls import is_recording_id, moment_link, page_link
 
 _log = logging.getLogger("tubetext.library")
 
 INDEX_FOLDER = "index"
-VERSION = 2  # another number: every index is made again
+VERSION = 3  # another number: every index is made again
 LONGEST_PASSAGE = 1500  # characters
 MOST_WORDS = 32
 PER_VIDEO = 5  # passages of one video in a list of results
@@ -66,9 +68,6 @@ _FACTS = (
     "file.video, file.path, file.language, file.language_name, file.title, file.channel, "
     "file.playlist, file.position, file.uploaded, file.duration, file.saved"
 )
-
-# Asked in every question. Only the ID of a video has 11 characters, so nothing else slips through.
-_ALLOWED = "(? OR length(file.video) = 11)"
 
 _Item = TypeVar("_Item")
 Progress = Callable[[int, int], None]
@@ -151,12 +150,14 @@ class Library:
         """Open the index of ``root``, or begin a new one. Raises LibraryError.
 
         Without ``recordings``, all answers are as if the user's own recordings weren't there.
+        That takes an index of its own: in a common one, they would still count for the order of
+        the results.
         """
         self.root = root.resolve()
-        self._recordings = recordings
+        self._state, self._recordings = state, recordings
         if not self.root.is_dir():
             raise LibraryError(f"There is no such folder: {root}")
-        self._file = index_file(state, self.root)
+        self._file = index_file(state, self.root, recordings=recordings)
         with _plainly():
             self._file.parent.mkdir(parents=True, exist_ok=True)
             try:
@@ -232,6 +233,22 @@ class Library:
                 "The search index is damaged and in use. Close all TubeText windows and try again."
             ) from error
 
+    def _with_the_other(self, action: Callable[["Library"], object]) -> None:
+        """Do the same with the index without recordings, if an AI program has made one.
+
+        So removed text is wiped from both. A problem with it can wait until it is needed.
+        """
+        if (
+            not self._recordings
+            or not index_file(self._state, self.root, recordings=False).exists()
+        ):
+            return
+        with (
+            contextlib.suppress(LibraryError),
+            Library(self._state, self.root, recordings=False) as other,
+        ):
+            action(other)
+
     def forget(self) -> None:
         """Begin a new index, so that the next update reads every file again."""
         with _plainly():
@@ -242,6 +259,7 @@ class Library:
                 if not _is_damaged(error):
                     raise
                 self._renew()
+        self._with_the_other(Library.forget)
 
     def _renew(self) -> None:
         self._base.close()
@@ -279,6 +297,7 @@ class Library:
                 self._renew()
                 changes = self._bring_up_to_date(progress, stop)
         self._remove_old()
+        self._with_the_other(lambda other: other.update(progress, stop))
         return changes
 
     def _bring_up_to_date(self, progress: Progress, stop: Callable[[], bool]) -> Changes:
@@ -326,7 +345,7 @@ class Library:
 
         def note(item: tuple[Path, str, int, int]) -> None:
             path, name, modified, size = item
-            if (saved := _identify(path)) is None:
+            if (saved := _identify(path, recordings=self._recordings)) is None:
                 self._locked += 1
                 return  # can't be opened now, so what is known stays until the next time
             self._forget_file(name)
@@ -428,6 +447,9 @@ class Library:
             _log.exception("a file can't be read")
             text = None
         header = text.header if text else {}
+        if not self._recordings and names_recording(header):  # it was another file a moment ago
+            self._base.execute("UPDATE file SET video = NULL WHERE id = ?", (number,))
+            return
         facts = {
             "title": single_line(header.get("title") or "") or saved.path.stem,
             "channel": plain_name(header.get("channel")),
@@ -491,9 +513,9 @@ class Library:
         source = (
             "FROM words JOIN passage ON passage.id = words.rowid "
             "JOIN file ON file.id = passage.file "
-            f"WHERE words MATCH ? AND (? IS NULL OR file.video = ?) AND {_ALLOWED}"
+            "WHERE words MATCH ? AND (? IS NULL OR file.video = ?)"
         )
-        about = (query, video_id, video_id, self._recordings)
+        about = (query, video_id, video_id)
         passages, videos = self._base.execute(
             f"SELECT count(*), count(DISTINCT file.video) {source}",  # noqa: S608
             about,
@@ -528,9 +550,9 @@ class Library:
         groups: dict[str, list[Entry]] = {}
         with self._reading():
             for facts in self._base.execute(
-                f"SELECT {_FACTS} FROM file WHERE state = ? AND {_ALLOWED} "  # noqa: S608
+                f"SELECT {_FACTS} FROM file WHERE state = ? "  # noqa: S608
                 "ORDER BY substr(saved, 1, 19) DESC, modified DESC, playlist, position, path",
-                (_INDEXED, self._recordings),
+                (_INDEXED,),
             ):
                 entry = self._entry(facts)
                 groups.setdefault(entry.video_id, []).append(entry)
@@ -545,10 +567,9 @@ class Library:
         """Return the saved languages of a video, the original first."""
         with self._reading():
             rows = self._base.execute(
-                f"SELECT {_FACTS} FROM file "  # noqa: S608
-                f"WHERE state = ? AND video = ? AND {_ALLOWED} "
+                f"SELECT {_FACTS} FROM file WHERE state = ? AND video = ? "  # noqa: S608
                 "ORDER BY language = 'en', language",
-                (_INDEXED, video_id, self._recordings),
+                (_INDEXED, video_id),
             ).fetchall()
         return [self._entry(facts) for facts in rows]
 
@@ -572,10 +593,11 @@ class Library:
         )
 
 
-def index_file(state: Path, root: Path) -> Path:
-    """Return where the index of a folder is."""
+def index_file(state: Path, root: Path, *, recordings: bool = True) -> Path:
+    """Return where the index of a folder is, with or without the user's own recordings."""
     name = hashlib.sha256(os.path.normcase(root.resolve()).encode("utf-8", "replace"))
-    return state / INDEX_FOLDER / f"{name.hexdigest()[:16]}.db"
+    ending = "" if recordings else "-videos"
+    return state / INDEX_FOLDER / f"{name.hexdigest()[:16]}{ending}.db"
 
 
 def check_index(state: Path, root: Path) -> int | None:
@@ -631,11 +653,13 @@ def question_words(question: str) -> list[str]:
     return list(dict.fromkeys(filter(None, found)))
 
 
-def _identify(path: Path) -> tuple[str | None, str | None, bool, int] | None:
+def _identify(path: Path, *, recordings: bool) -> tuple[str | None, str | None, bool, int] | None:
     """Say which video a file is about, if any. Returns None if it can't be opened."""
     try:
         path.open("rb").close()
         saved = identify(path)
+        if not recordings and saved and (is_recording_id(saved.video_id) or is_recording(path)):
+            saved = None
     except OSError:
         return None
     except Exception:
