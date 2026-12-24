@@ -12,7 +12,7 @@ import pytest
 
 from tests.conftest import FakeEngine, make_meta, make_track
 from tubetext.core.errors import ErrorKind, FetchError
-from tubetext.core.files import FileSafetyError, find_saved
+from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import (
     Inbox,
     InboxError,
@@ -36,6 +36,7 @@ from tubetext.core.models import (
     VideoFinished,
 )
 from tubetext.core.pipeline import BatchOptions, Services
+from tubetext.core.reader import find_saved
 from tubetext.core.urls import LinkError
 
 LIST = "PLaaaaaaaaaaaaaaaa"

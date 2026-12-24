@@ -73,15 +73,6 @@ def file_language(code: str) -> str:
     return short_code(code) if _LANGUAGE.fullmatch(code) else UNKNOWN_LANGUAGE
 
 
-def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
-    """Return the files already saved for a video, by language.
-
-    The title is ignored, because it can change. Of several copies, the one
-    with the lowest number counts, and a clean copy only if there is nothing else.
-    """
-    return find_all_saved(folder, extension).get(video_id, {})
-
-
 @dataclass(frozen=True)
 class SavedName:
     """What the name of a saved file says. A clean copy was made from another saved file."""
@@ -134,27 +125,6 @@ def made_here(path: Path) -> bool:
         return pattern.search(read_edge(path)) is not None
     except (OSError, UnicodeError):
         return False
-
-
-def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
-    """Return the saved files of every video in a folder: video ID, then language."""
-    found: dict[str, dict[str, tuple[tuple[bool, int], Path]]] = {}
-    try:
-        paths = sorted(path for path in folder.iterdir() if path.is_file())
-    except OSError:
-        return {}
-    for path in paths:
-        name = parse_name(path.name)
-        if name is not None and name.extension == extension:
-            files = found.setdefault(name.video_id, {})
-            rank = (name.is_clean_copy, name.copy)
-            better = name.language not in files or rank < files[name.language][0]
-            if better and made_here(path):
-                files[name.language] = (rank, path)
-    return {
-        video_id: {language: path for language, (_rank, path) in files.items()}
-        for video_id, files in found.items()
-    }
 
 
 def build_path(

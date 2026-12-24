@@ -16,13 +16,12 @@ from tubetext.core.files import (
     FileSafetyError,
     build_path,
     check_writable,
-    find_saved,
     reason,
     write_files,
 )
 from tubetext.core.models import Result, Source, Status, Transcript, VideoMeta
 from tubetext.core.pipeline import BatchOptions
-from tubetext.core.reader import list_saved
+from tubetext.core.reader import find_saved, list_saved
 from tubetext.core.speech import LANGUAGES, Progress, Recognizer
 from tubetext.core.speech_models import SpeechError, StoppedError
 from tubetext.core.text import single_line

@@ -12,7 +12,6 @@ from pathlib import Path
 
 from tubetext.core.files import (
     FileSafetyError,
-    find_all_saved,
     parse_name,
     read_edge,
     sanitize_title,
@@ -21,7 +20,7 @@ from tubetext.core.formatters import playlist_of
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, PlaylistPlace, VideoJob
 from tubetext.core.pipeline import BatchOptions, is_complete
-from tubetext.core.reader import folders_in
+from tubetext.core.reader import find_all_saved, folders_in
 from tubetext.core.text import single_line
 
 MAX_FOLDER_NAME = 60

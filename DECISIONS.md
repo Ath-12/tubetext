@@ -114,7 +114,7 @@
 | D110 | AI programs don't see transcripts of the user's own recordings, unless the user turns on `ai_can_read_recordings` | Atharva's decision, 2026-12-24. Recordings can be private talks, and what an AI reads leaves the computer. An AI pack still contains them, because the user makes it and hands it over. |
 | D111 | AI programs get a search index of their own, without recordings. It is only made if an AI program asks | In a common index, recordings would still count for the order of the results, which could tell that a word was said in one. It costs disk space and some seconds once. |
 | D112 | Opening a search result in the browser waits for 0.3, only for YouTube links that TubeText built itself | Accepted by Atharva, 2026-12-24. It needs a change of SECURITY S3. Until then there is **Copy link**. |
-| D113 | The header of a file has the last word on whether it is a recording, not its name; one sign is enough | A renamed transcript such as `Interview [Anna-Miller].md` looks like the file of a video. |
+| D113 | The header of a file has the last word on whether it is a recording, not its name; one sign is enough. AI programs see only files whose header can be read | A renamed transcript such as `Interview [Anna-Miller].en.md` looks like the file of a video. |
 | D114 | The window never stores what AI programs may read together with other choices, and shows what the settings file says | Only the file counts for the server. A window that was open longer could otherwise show or bring back an old choice. If the settings are lost, recordings are hidden again. |
 
 ## Open questions for Atharva

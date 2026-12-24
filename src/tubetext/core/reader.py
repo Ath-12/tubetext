@@ -12,6 +12,7 @@ from tubetext.core.clean import sections
 from tubetext.core.files import (
     MAX_FILE_BYTES,
     UNKNOWN_LANGUAGE,
+    SavedName,
     file_language,
     made_here,
     parse_name,
@@ -20,6 +21,7 @@ from tubetext.core.files import (
 from tubetext.core.formatters import (
     CLEAN,
     HEADING,
+    SPEECH_NOTE,
     TEXT_RULE,
     escape_markdown,
     unescape_markdown,
@@ -176,16 +178,18 @@ def names_recording(header: Header) -> bool:
     return (
         any(header.get(sign) for sign in signs)
         or header.get("transcript_source") == Source.SPEECH.value
+        or header.get("language_note") == SPEECH_NOTE  # in text files
         or is_recording_id(header.get("video_id") or "")
     )
 
 
-def is_recording(path: Path) -> bool:
-    """Tell whether a saved file is about a recording, whatever its name says.
+def is_surely_video(path: Path) -> bool:
+    """Tell whether the header of a saved file is there and has no sign of a recording.
 
     Raises OSError or UnicodeError if it can't be read.
     """
-    return names_recording(_any_header(read_edge(path)) or {})
+    header = _any_header(read_edge(path))
+    return header is not None and not names_recording(header)
 
 
 def _any_header(content: str) -> Header | None:
@@ -486,17 +490,12 @@ def _is_link(path: Path) -> bool:
 
 
 def identify(path: Path) -> SavedFile | None:
-    """Say which video and language a file belongs to: by its name, else by its header.
-
-    A renamed recording can look like a video: "Interview [Anna-Miller].en.md". So the header
-    has the last word on that.
-    """
+    """Say which video and language a file belongs to: by its name, else by its header."""
     parts = parse_name(path.name)
     if (
         parts is not None
         and _LANGUAGE_CODE.fullmatch(parts.language)
-        and made_here(path)
-        and (is_recording_id(parts.video_id) or not _surely_recording(path))
+        and _is_what_it_says(path, parts)
     ):
         return SavedFile(parts.video_id, parts.language, path, parts.is_clean_copy, parts.copy)
     try:
@@ -519,11 +518,20 @@ def identify(path: Path) -> SavedFile | None:
     )
 
 
-def _surely_recording(path: Path) -> bool:
-    try:
-        return is_recording(path)
-    except (OSError, UnicodeError):
+def _is_what_it_says(path: Path, name: SavedName) -> bool:
+    """Tell whether a file is ours and its name is right.
+
+    A renamed recording can look like a video: "Interview [Anna-Miller].en.md". So the header
+    has the last word on that.
+    """
+    if not made_here(path):
         return False
+    if is_recording_id(name.video_id):
+        return True
+    try:
+        return not names_recording(_any_header(read_edge(path)) or {})
+    except (OSError, UnicodeError):
+        return True  # in use right now; the name is all there is
 
 
 def _is_transcript(header: Header, start: str) -> bool:
@@ -538,6 +546,43 @@ def _is_transcript(header: Header, start: str) -> bool:
     by_us = (header.get("tool") or "").startswith("tubetext")
     has_heading = any(line.rstrip() == HEADING for line in start.splitlines())
     return bool(source and by_us) or (bool(source or by_us) and has_heading)
+
+
+def find_saved(folder: Path, video_id: str, extension: str) -> dict[str, Path]:
+    """Return the files already saved for a video, by language.
+
+    The title is ignored, because it can change. Of several copies, the one
+    with the lowest number counts, and a clean copy only if there is nothing else.
+    """
+    return _find_all_saved(folder, extension, video_id).get(video_id, {})
+
+
+def find_all_saved(folder: Path, extension: str) -> dict[str, dict[str, Path]]:
+    """Return the saved files of every video in a folder: video ID, then language."""
+    return _find_all_saved(folder, extension, None)
+
+
+def _find_all_saved(
+    folder: Path, extension: str, video_id: str | None
+) -> dict[str, dict[str, Path]]:
+    found: dict[str, dict[str, tuple[tuple[bool, int], Path]]] = {}
+    try:
+        paths = sorted(path for path in folder.iterdir() if path.is_file())
+    except OSError:
+        return {}
+    for path in paths:
+        name = parse_name(path.name)
+        if name is None or name.extension != extension or video_id not in {None, name.video_id}:
+            continue
+        files = found.setdefault(name.video_id, {})
+        rank = (name.is_clean_copy, name.copy)
+        better = name.language not in files or rank < files[name.language][0]
+        if better and _is_what_it_says(path, name):
+            files[name.language] = (rank, path)
+    return {
+        video_id: {language: path for language, (_rank, path) in files.items()}
+        for video_id, files in found.items()
+    }
 
 
 def list_saved(root: Path) -> list[SavedFile]:

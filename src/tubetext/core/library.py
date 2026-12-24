@@ -23,7 +23,7 @@ from tubetext.core.reader import (
     SavedFile,
     SavedText,
     identify,
-    is_recording,
+    is_surely_video,
     names_recording,
     plain_name,
     position_in,
@@ -32,7 +32,7 @@ from tubetext.core.reader import (
 )
 from tubetext.core.subtitles import split_text
 from tubetext.core.text import single_line
-from tubetext.core.urls import is_recording_id, moment_link, page_link
+from tubetext.core.urls import moment_link, page_link
 
 _log = logging.getLogger("tubetext.library")
 
@@ -658,7 +658,7 @@ def _identify(path: Path, *, recordings: bool) -> tuple[str | None, str | None, 
     try:
         path.open("rb").close()
         saved = identify(path)
-        if not recordings and saved and (is_recording_id(saved.video_id) or is_recording(path)):
+        if saved and not recordings and not is_surely_video(path):
             saved = None
     except OSError:
         return None

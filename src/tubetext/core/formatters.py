@@ -29,6 +29,7 @@ from tubetext.core.urls import moment_link, page_link, playlist_url
 
 FORMATS = ("md", "txt", "srt", "vtt", "json")
 STANDARD, CLEAN = "standard", "clean"
+SPEECH_NOTE = "speech recognition on this computer, may have mistakes"
 STYLES = (STANDARD, CLEAN)
 SIDE_BY_SIDE = "side-by-side"  # not a style to choose, but a file of its own
 TOOL = f"tubetext {__version__}"
@@ -425,6 +426,6 @@ def _language_label(transcript: Transcript) -> str:
         Source.MACHINE_TRANSLATED: (
             f"translated by Google Translate from {_original_name(transcript)}"
         ),
-        Source.SPEECH: "speech recognition on this computer, may have mistakes",
+        Source.SPEECH: SPEECH_NOTE,
     }
     return f"{single_line(transcript.language_name)} ({notes[transcript.source]})"

@@ -27,7 +27,6 @@ from tubetext.core.files import (
     FileSafetyError,
     check_below,
     file_language,
-    find_saved,
     read_edge,
     reason,
     write_files,
@@ -60,6 +59,7 @@ from tubetext.core.models import (
 )
 from tubetext.core.network import YouTubeSession
 from tubetext.core.pairs import make_pair, pair_file
+from tubetext.core.reader import find_saved
 from tubetext.core.ytdlp import YtDlpClient, list_playlist
 
 _log = logging.getLogger("tubetext.pipeline")
