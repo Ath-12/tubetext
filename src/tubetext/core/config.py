@@ -139,9 +139,9 @@ def load_settings(path: Path) -> tuple[Settings, str | None]:
         return Settings(), f"{error} {UNREADABLE}"
 
 
-def save_settings(settings: Settings, path: Path) -> None:
-    """Write the settings. A problem is logged, never fatal."""
-    write_json(path, asdict(settings))
+def save_settings(settings: Settings, path: Path) -> bool:
+    """Write the settings. A problem is logged, never fatal. Tells whether it worked."""
+    return write_json(path, asdict(settings))
 
 
 def patiently(action: Callable[[], _Answer]) -> _Answer:

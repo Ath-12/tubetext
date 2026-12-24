@@ -3,6 +3,7 @@
 import contextlib
 import gc
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -16,19 +17,33 @@ from tkinter import ttk
 import pytest
 
 from tests.conftest import NOW, FakeEngine, make_meta, make_track
-from tubetext import check_window, gui, inbox_page, library_page, look, services
+from tubetext import (
+    check_window,
+    gui,
+    inbox_page,
+    library_page,
+    look,
+    recording_window,
+    services,
+    settings_page,
+)
 from tubetext.background import CRASH_MESSAGE
-from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings
+from tubetext.core.config import NOTICE, UNREADABLE, Settings, load_settings, save_settings
 from tubetext.core.doctor import Check, Place, State
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError
 from tubetext.core.files import FileSafetyError
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, Result, Status, Track
+from tubetext.core.pack import PackOptions
 from tubetext.core.pipeline import Services
+from tubetext.core.recordings import CONSENT
 from tubetext.core.runner import fetch_lock
+from tubetext.core.speech_models import SpeechError, SpeechModel, StoppedError
+from tubetext.dialog import jump
 from tubetext.gui import HINT, App
 from tubetext.panel import describe
 from tubetext.picker import PlaylistPicker
+from tubetext.services import DemoRecognizer
 from tubetext.words import when
 
 VIDEO_IDS = [f"video{number:06}" for number in range(3)]
@@ -321,7 +336,7 @@ def test_window_title_and_icons(make_app: Callable[..., App], root: tk.Toplevel)
     assert not hasattr(app, "banner")
     size = round(16 * look.ui_scale(root))
     assert {icon.width() for icon in app.ui.icons.values()} == {size}
-    assert [icon.width() for icon in app.app_icons] == [64, 32, 16]
+    assert [icon.width() for icon in app.app_icons] == [64, 48, 32, 24, 16]
     assert str(app.run_button.cget("style")) == "Accent.TButton"
 
 
@@ -423,15 +438,23 @@ def test_other_theme_errors_are_not_hidden(
 def test_google_checkbox_is_remembered(make_app: Callable[..., App], tmp_path: Path) -> None:
     app = make_app()
     assert app.use_google.get() is True
-    checkbox_texts = [str(child.cget("text")) for child in _all_children(app.root)]
-    assert gui.GOOGLE_OPTION in checkbox_texts
-    assert "sends the captions to Google" in gui.GOOGLE_OPTION
-    app.use_google.set(False)
-    type_links(app, VIDEO_IDS[0])
-    app.start()
-    wait_until(app, lambda: not app.running and app.run_button.cget("text") != "Stop")
+    texts = [str(child.cget("text")) for child in _all_children(app.root)]
+    name, about = settings_page.OPTIONS["use_google"]
+    assert "sends the captions of the video to Google" in about
+    assert {name, about} <= set(texts)
+    assert app.about_english.get() == gui.WITH_GOOGLE  # said where the videos are saved, too
+    assert "sent to Google" in gui.WITH_GOOGLE
+    press(app, name)
+    assert app.about_english.get() == gui.WITHOUT_GOOGLE
     saved, _notice = load_settings(tmp_path / "config.json")
     assert saved.use_google_translate is False
+    assert app.open_services().args[0].use_google_translate is False
+
+
+def press(app: App, text: str, window: tk.Misc | None = None) -> None:
+    """Click the button or checkbox with this text."""
+    (widget,) = [w for w in _all_children(window or app.root) if w.cget("text") == text]
+    widget.invoke()
 
 
 def _all_children(widget: tk.Misc) -> list[tk.Misc]:
@@ -881,12 +904,10 @@ def test_format_list(make_app: Callable[..., App], tmp_path: Path) -> None:
     app = make_app()
     (choice,) = [w for w in _widgets(app.root) if isinstance(w, ttk.Combobox)]
     assert choice.get() == "Markdown (.md)"
-    assert "disabled" not in app.timestamps_button.state()
     choice.current(2)
     choice.event_generate("<<ComboboxSelected>>")
     app.root.update()
     assert app.file_format.get() == "srt"
-    assert "disabled" in app.timestamps_button.state()  # subtitles always have times
     app.side_by_side.set(True)
     app.options()
     saved, _notice = load_settings(tmp_path / "config.json")
@@ -1005,6 +1026,9 @@ def test_tools_for_a_folder(
         library_page.filedialog, "askdirectory", lambda **_options: str(tmp_path / "out")
     )
     app.library.make(tool)
+    if tool is library_page.make_one:
+        assert app.library.dialog is not None
+        app.library.dialog.accept()
     library_done(app)
     assert app.library.message.get().startswith(message)
     assert len(list((tmp_path / "out").iterdir())) == count
@@ -1179,3 +1203,291 @@ def test_check_window_while_fetching_and_in_the_demo(
     wait_until(app, lambda: not checks.background.running)
     assert "nothing was sent" in checks.text.get("1.0", "end")
     checks.close()
+
+
+# ---- settings, dialogs, recordings, keys
+
+
+def test_settings_page(
+    make_app: Callable[..., App], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, stored = make_app(), tmp_path / "config.json"
+    page = app.choices
+    app.tabs.select(3)
+    for name in ("timestamps", "clean", "side_by_side"):
+        press(app, settings_page.OPTIONS[name][0])
+    saved, _notice = load_settings(stored)
+    assert (saved.timestamps, saved.text_style, saved.side_by_side) == (False, "clean", True)
+    monkeypatch.setattr(settings_page.filedialog, "askdirectory", lambda **_options: "")
+    page.change()
+    app.make_default.set(True)
+    monkeypatch.setattr(
+        settings_page.filedialog, "askdirectory", lambda **_options: str(tmp_path / "नया")
+    )
+    page.change()
+    assert load_settings(stored)[0].default_folder == str(tmp_path / "नया")
+    assert page.folder.get() == app.folder.get() == str(tmp_path / "नया")
+    assert app.make_default.get() is False
+    app.folder.set(str(tmp_path / "once"))  # chosen for this run, so it stays
+    monkeypatch.setattr(
+        settings_page.filedialog, "askdirectory", lambda **_options: str(tmp_path / "third")
+    )
+    page.change()
+    assert (page.folder.get(), app.folder.get()) == (
+        str(tmp_path / "third"),
+        str(tmp_path / "once"),
+    )
+    assert page.message.get() == ""
+
+
+def test_settings_that_cannot_be_stored(
+    make_app: Callable[..., App], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, stored = make_app(), tmp_path / "config.json"
+    with monkeypatch.context() as patch:
+        patch.setattr(gui, "save_settings", lambda *_: False)
+        press(app, "Clean text")
+    assert app.choices.message.get() == settings_page.NOT_STORED
+    assert app.options().style == "clean"  # but it counts
+    assert load_settings(stored)[0].text_style == "clean"  # stored as soon as it works
+    press(app, "Include timestamps")
+    assert app.choices.message.get() == ""
+
+
+def test_what_another_program_stored_is_kept(make_app: Callable[..., App], tmp_path: Path) -> None:
+    app, stored = make_app(), tmp_path / "config.json"
+    save_settings(replace(Settings(), speech_model="base", max_batch=7), stored)
+    press(app, "Clean text")
+    saved, _notice = load_settings(stored)
+    assert (saved.speech_model, saved.max_batch, saved.text_style) == ("base", 7, "clean")
+    stored.write_text("{", "utf-8")
+    press(app, "Clean text")
+    assert load_settings(stored)[0] == app.settings
+
+
+def test_pack_dialog(library_app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, out = library_app, tmp_path / "out"
+    app.root.deiconify()  # a hidden window's dialogs get no keys
+    monkeypatch.setattr(library_page.filedialog, "askdirectory", lambda **_options: str(out))
+    app.library.make(library_page.make_one)
+    dialog = app.library.dialog
+    assert dialog is not None
+    dialog.window.focus_force()
+    dialog.window.update()
+    dialog.window.event_generate("<Escape>")
+    assert app.library.dialog is None
+    assert len(list(out.iterdir())) == 3  # nothing was made
+    app.library.make(library_page.make_one)
+    dialog = app.library.dialog
+    assert dialog is not None
+    jump(dialog.size_list, "e")
+    assert dialog.size.get() == "Everything in one file"
+    dialog.language.set("Both")
+    assert dialog.answer() == PackOptions("out", 0, "both")
+    app.library.background.worker = threading.current_thread()  # it began meanwhile
+    dialog.accept()
+    app.library.background.worker = None
+    assert "Try again" in app.library.message.get()
+
+
+@pytest.fixture
+def recordings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Two recordings that the user picks in the file dialog. The second is gone by then."""
+    files = [tmp_path / "मुलाखत.m4a", tmp_path / "gone.mp3"]
+    files[0].write_bytes(b"made up")
+    monkeypatch.setattr(gui, "is_installed", lambda: True)
+    monkeypatch.setattr(
+        gui.filedialog, "askopenfilenames", lambda **_options: tuple(map(str, files))
+    )
+    return files
+
+
+def chosen_recordings(app: App) -> recording_window.RecordingDialog:
+    app.choose_recordings()
+    assert app.recording_dialog is not None
+    return app.recording_dialog
+
+
+def done(app: App) -> Callable[[], bool]:
+    return lambda: not app.running and app.run_button.cget("text") == "Get transcripts"
+
+
+def test_recordings_in_the_demo(
+    make_app: Callable[..., App],
+    recordings: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TUBETEXT_FAKE_ENGINE", "1")
+    app = make_app(demo=True)
+    dialog = chosen_recordings(app)
+    assert not dialog.missing
+    texts = " ".join(str(child.cget("text")) for child in _all_children(dialog.window))
+    assert CONSENT in texts
+    assert "मुलाखत.m4a, gone.mp3" in texts
+    dialog.language.set("Marathi")
+    dialog.accept()
+    assert app.running
+    app.choose_recordings()
+    assert app.recording_dialog is None  # one thing after another
+    wait_until(app, done(app))
+    (name, text), (gone, failed) = rows(app)
+    assert (name, gone) == ("मुलाखत.m4a", "gone.mp3")
+    assert text.startswith("Saved: मुलाखत [rec-")
+    assert failed == "Failed: This file can't be read."
+    (saved,) = (tmp_path / "out" / "_demo").glob("*.md")
+    assert saved.name.endswith(".mr.md")
+    assert app.counter.get() == "2 of 2"
+
+
+def test_a_model_is_downloaded_only_after_a_yes(
+    make_app: Callable[..., App],
+    recordings: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[tuple[Path, str]] = []
+
+    def loading(
+        root: Path, model: SpeechModel, _session: object, report: Callable[..., None], *_: object
+    ) -> None:
+        asked.append((root, model.name))
+        report(1_000_000, 145_000_000)
+
+    monkeypatch.setattr(recording_window, "download", loading)
+    monkeypatch.setattr(services, "make_recognizer", lambda _settings: DemoRecognizer())
+    app = make_app()
+    chosen_recordings(app).cancel()
+    assert (app.recording_dialog, app.running, asked) == (None, False, [])
+    dialog = chosen_recordings(app)
+    jump(dialog.model_list, "b")
+    monkeypatch.setattr(
+        recording_window.filedialog, "askdirectory", lambda **_options: str(tmp_path / "models")
+    )
+    dialog.choose_folder()
+    about = dialog.about.get()
+    assert "148 MB will be downloaded once" in about
+    assert "huggingface.co/Systran/faster-whisper-base" in about
+    assert str(tmp_path / "models" / "whisper-base") in about
+    assert dialog.accept_button.cget("text") == "Download and transcribe"
+    seen: list[str] = []
+    app.message.trace_add("write", lambda *_: seen.append(app.message.get()))
+    dialog.accept()
+    wait_until(app, done(app))
+    assert asked == [(tmp_path / "models", "base")]
+    assert "Downloading the speech model: 1 MB of 145 MB" in seen
+    assert rows(app)[0][1].startswith("Saved: ")
+    saved, _notice = load_settings(tmp_path / "config.json")
+    assert (saved.speech_model, saved.speech_model_folder) == ("base", str(tmp_path / "models"))
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (SpeechError("Not enough space."), "Not enough space."),
+        (StoppedError(), recording_window.STOPPED_LOADING),
+    ],
+)
+def test_a_download_that_does_not_end(
+    make_app: Callable[..., App],
+    recordings: list[Path],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    message: str,
+) -> None:
+    def fails(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(recording_window, "download", fails)
+    app = make_app()
+    chosen_recordings(app).accept()
+    wait_until(app, done(app))
+    assert app.message.get() == message
+    assert [text for _name, text in rows(app)] == ["Not processed", "Not processed"]
+    assert not app._settings_file.exists()  # a refused folder is not remembered
+
+
+def test_recordings_without_the_optional_part(
+    make_app: Callable[..., App], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gui, "is_installed", lambda: False)
+    app = make_app()
+    app.choose_recordings()
+    assert "tubetext[speech]" in app.message.get()
+    monkeypatch.setattr(gui, "is_installed", lambda: True)
+    monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **_options: "")
+    app.choose_recordings()
+    assert app.recording_dialog is None
+
+
+@pytest.mark.parametrize(
+    ("done_seconds", "whole", "text", "share"),
+    [
+        (30, 120, "Listening: 00:30 of 02:00", 1.25),
+        (3700, 7200, "Listening: 1:01:40 of 2:00:00", 1 + 3700 / 7200),
+        (130, 120, "Listening: 02:10 of 02:10", 2),  # the file said something wrong
+        (30, None, "Listening: 00:30", 1),
+        (0, 0.0, "Listening: 00:00", 1),
+    ],
+)
+def test_how_far_a_recording_is(
+    done_seconds: float, whole: float | None, text: str, share: float
+) -> None:
+    told = recording_window.heard(recording_window.Listening(2, "x", done_seconds, whole))
+    assert told == (text, pytest.approx(share))
+
+
+def test_keys(make_app: Callable[..., App], root: tk.Toplevel) -> None:
+    app = make_app()
+    root.deiconify()
+    app.links.focus_force()
+    app.root.update()
+    app.links.event_generate("<Tab>")
+    app.root.update()
+    assert app.root.focus_get() is not app.links
+    assert "\t" not in app.links.get("1.0", "end")
+    app.links.focus_force()
+    app.root.update()
+    app.links.event_generate("<Control-Return>")
+    app.root.update()
+    assert app.message.get() == "Paste at least one YouTube video link."
+    app.message.set("")
+    app.run_button.focus_force()
+    app.root.update()
+    app.run_button.event_generate("<Return>")
+    app.root.update()
+    assert app.message.get() == "Paste at least one YouTube video link."
+    root.withdraw()
+
+
+def test_the_icon_is_the_logo() -> None:
+    """The numbers in the code are those of the logo file."""
+    logo = (Path(__file__).parent.parent / "docs" / "assets" / "logo.svg").read_text("utf-8")
+    boxes = re.findall(
+        r'<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" rx="(\d+)" fill="(.*?)"', logo
+    )
+    lines = [(tuple(map(int, numbers)), color.lower()) for *numbers, color in boxes]
+    assert lines == [(look.LOGO_TILE, look.LOGO_BLUE), *look.LOGO_LINES]
+    assert 'd="M38 30h52a12 12 0 0 1 12 12v32a12 12 0 0 1-12 12H58l-16 14v-14h-4a' in logo
+    assert look.logo_color(1, 1) is None
+    assert look.logo_color(12, 64) == look.LOGO_BLUE
+    assert look.logo_color(45, 92) == "#ffffff"
+    assert look.logo_color(45, 47) == "#f59e0b"
+
+
+def test_grey_text_is_grey(make_app: Callable[..., App]) -> None:
+    """The theme gives labels a colour of its own, which would win over a style."""
+    app = make_app()
+    app.root.update()
+    texts = {str(w.cget("text")): w for w in _all_children(app.root) if isinstance(w, ttk.Label)}
+    for text in (gui.SUBTITLE, inbox_page.INTRO, settings_page.INTRO):
+        assert str(texts[text].cget("foreground")) == app.palette.subtle
+
+
+def test_the_window_fits_on_the_screen(make_app: Callable[..., App], root: tk.Toplevel) -> None:
+    app = make_app()
+    app.show()
+    root.update()
+    assert root.winfo_height() <= root.winfo_screenheight()
+    assert root.minsize()[1] <= root.winfo_screenheight()
+    root.withdraw()

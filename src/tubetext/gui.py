@@ -24,9 +24,11 @@ from tubetext.core.config import (
     NOTICE,
     UNREADABLE,
     Settings,
+    SettingsError,
     config_path,
     load_settings,
     log_path,
+    read_settings,
     save_settings,
     start_logging,
 )
@@ -41,11 +43,23 @@ from tubetext.core.models import (
 from tubetext.core.pipeline import BatchOptions, Services
 from tubetext.core.playlists import Links, Plan, first_jobs, plan_run
 from tubetext.core.runner import list_playlists, run_batch
+from tubetext.core.speech import NOT_INSTALLED, is_installed
+from tubetext.core.speech_models import megabytes
 from tubetext.core.urls import ParsedLinks, parse_links
 from tubetext.inbox_page import InboxPage
 from tubetext.library_page import LibraryPage
 from tubetext.panel import RunPanel
 from tubetext.picker import PlaylistPicker
+from tubetext.recording_window import (
+    FILE_TYPES,
+    Choice,
+    Listening,
+    Loading,
+    RecordingDialog,
+    heard,
+    transcribe_work,
+)
+from tubetext.settings_page import SettingsPage
 from tubetext.words import left_over
 
 _log = logging.getLogger("tubetext.gui")
@@ -54,8 +68,7 @@ TITLE = "TubeText"
 HINT = "Paste links to YouTube videos or playlists, one per line"
 WHOLE_PLAYLIST = "A link is part of a playlist. Get the whole playlist"
 DEMO_BANNER = (
-    "DEMO MODE  ·  Made-up videos, nothing is downloaded. "
-    f'Files go to a "{services.DEMO_FOLDER}" folder inside the folder below.'
+    f'DEMO MODE  ·  Made-up videos. Files go to a "{services.DEMO_FOLDER}" folder in your folder.'
 )
 FORMAT_NAMES = {
     "md": "Markdown (.md)",
@@ -64,7 +77,10 @@ FORMAT_NAMES = {
     "vtt": "Web subtitles (.vtt)",
     "json": "Data for programs (.json)",
 }
-GOOGLE_OPTION = "Use Google Translate if YouTube refuses (sends the captions to Google)"
+SUBTITLE = "Transcripts as files that you can read, search and give to an AI"
+WITH_GOOGLE = "If YouTube has none, the captions are sent to Google Translate. See Settings."
+WITHOUT_GOOGLE = "Only if YouTube has one: Google Translate is turned off in Settings."
+LOADING = "Downloading the speech model"
 GAP = 16  # space between sections, in pixels at 100 %
 
 ServicesFactory = Callable[[Settings], Services]
@@ -103,15 +119,19 @@ class App:
         # After a failed read the file may be fine, so it is not overwritten with the defaults.
         self._may_save = not (notice or "").endswith(UNREADABLE)
         self._must_save = notice == NOTICE
+        self._unsaved: dict[str, object] = {}
         self.background = Background(root)
         self._closing = False
         self._links: ParsedLinks = ParsedLinks((), ())
         self.picker: PlaylistPicker | None = None
         self.checks: CheckWindow | None = None
+        self.recording_dialog: RecordingDialog | None = None
         self._hint_shown = False
         self._listed: _Listed | None = None
         self._left = 0
         self._halted = False
+        self._recordings_run = False
+        self._model: dict[str, object] = {}
         self.state_folder = state_folder or services.state_folder(self.demo)
 
         main_window: tk.Tk = root.nametowidget(".")
@@ -133,7 +153,7 @@ class App:
         root.title(TITLE)
         root.iconphoto(True, *self.app_icons)
         root.configure(background=self.palette.background)
-        root.minsize(self._px(660), self._px(640))
+        root.minsize(*self._fitting(660, 640))
         if isinstance(root, tk.Tk):
             root.report_callback_exception = self._report_crash
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -146,13 +166,28 @@ class App:
         """Return a size in pixels for this screen, from a size at 100 %."""
         return self.ui.px(pixels)
 
+    def _fitting(self, width: int, height: int) -> tuple[int, int]:
+        """Return a size for this screen that leaves room for the task bar and the title."""
+        root = self.root
+        return (
+            min(self._px(width), root.winfo_screenwidth()),
+            min(self._px(height), root.winfo_screenheight() - self._px(80)),
+        )
+
+    def show(self) -> None:
+        """Show the window, all of it on the screen."""
+        width, height = self._fitting(720, 820)
+        left = max((self.root.winfo_screenwidth() - width) // 2, 0)
+        top = max((self.root.winfo_screenheight() - self._px(80) - height) // 2, 0)
+        self.root.geometry(f"{width}x{height}+{left}+{top}")
+        self.root.deiconify()
+
     # ---- layout
 
     def _build(self) -> None:
         style = ttk.Style(self.root)
         style.configure("Section.TLabel", font="SunValleyBodyStrongFont")
         style.configure("Title.TLabel", font="SunValleySubtitleFont")
-        style.configure("Subtle.TLabel", foreground=self.palette.subtle)
         style.configure("Treeview", rowheight=self._px(30))
 
         window = ttk.Frame(self.root, padding=(self._px(20), self._px(16)))
@@ -172,6 +207,10 @@ class App:
         self.inbox = InboxPage(self._inbox_page, self.ui, self)
         self._library_page = self._add_page("Library")
         self.library = LibraryPage(self._library_page, self.root, self.ui, self)
+        self._settings_page = self._add_page("Settings")
+        self.choices = SettingsPage(self._settings_page, self.ui, self)
+        self.tabs.enable_traversal()
+        look.easy_keys(self.root)
         self.tabs.bind("<<NotebookTabChanged>>", lambda _event: self._page_changed())
 
     def _add_page(self, name: str) -> ttk.Frame:
@@ -186,6 +225,8 @@ class App:
             self.inbox.refresh()
         elif shown == str(self._library_page):
             self.library.refresh()
+        elif shown == str(self._settings_page):
+            self.choices.refresh()
 
     def _build_save_page(self, page: ttk.Frame) -> None:
         row = self._build_links(page, 0)
@@ -200,7 +241,8 @@ class App:
     def _section(self, parent: ttk.Frame, row: int, number: int, text: str) -> ttk.Frame:
         """Add a numbered step heading and return the frame below it."""
         heading = ttk.Frame(parent)
-        heading.grid(row=row, column=0, sticky="ew", pady=(self._px(GAP), self._px(6)))
+        above = 0 if number == 1 else self._px(GAP)
+        heading.grid(row=row, column=0, sticky="ew", pady=(above, self._px(6)))
         heading.columnconfigure(1, weight=1)
         ttk.Label(heading, text=f"{number}   {text}", style="Section.TLabel").grid(
             row=0, column=0, sticky="w"
@@ -214,14 +256,11 @@ class App:
     def _build_header(self, page: ttk.Frame) -> int:
         header = ttk.Frame(page)
         header.grid(row=0, column=0, sticky="ew")
-        logo = self.app_icons[1 if self.ui.scale < 1.5 else 0]
+        # The smallest one that is big enough for this screen.
+        logo = min(self.app_icons, key=lambda icon: abs(icon.width() - self._px(32)))
         ttk.Label(header, image=logo).grid(row=0, column=0, rowspan=2, padx=(0, self._px(12)))
         ttk.Label(header, text=TITLE, style="Title.TLabel").grid(row=0, column=1, sticky="w")
-        ttk.Label(
-            header,
-            text="Save YouTube transcripts as Markdown or text files",
-            style="Subtle.TLabel",
-        ).grid(row=1, column=1, sticky="w")
+        look.note(header, self.ui, text=SUBTITLE).grid(row=1, column=1, sticky="ew")
         header.columnconfigure(1, weight=1)
         self.check_button = ttk.Button(header, text="Check", command=self.check)
         self.check_button.grid(row=0, column=2, rowspan=2, sticky="e")
@@ -236,20 +275,24 @@ class App:
             font="SunValleyBodyStrongFont",
             anchor="w",
             justify="left",
-            wraplength=self._px(600),
             padx=self._px(12),
             pady=self._px(8),
         )
+        look.wrapping(self.banner)
         self.banner.grid(row=row, column=0, sticky="ew", pady=(self._px(GAP), 0))
         return row + 1
 
     def _build_links(self, page: ttk.Frame, row: int) -> int:
         body = self._section(page, row, 1, "Paste YouTube links")
         self.paste_button = ttk.Button(self._heading, text="Paste", command=self.paste)
-        self.paste_button.grid(row=0, column=2, sticky="e")
+        self.paste_button.grid(row=0, column=3, sticky="e")
+        self.recording_button = ttk.Button(
+            self._heading, text="Use a recording\u2026", command=self.choose_recordings
+        )
+        self.recording_button.grid(row=0, column=2, sticky="e", padx=(0, self._px(8)))
         self.links = tk.Text(
             body,
-            height=5,
+            height=3,
             wrap="none",
             undo=True,
             font="SunValleyBodyFont",
@@ -267,11 +310,18 @@ class App:
             pady=self._px(8),
         )
         self.links.grid(row=0, column=0, sticky="nsew")
+        # The box grows with the window, and the list of results grows faster.
+        body.rowconfigure(0, weight=1)
+        page.rowconfigure(row + 1, weight=1)
         scroll = ttk.Scrollbar(body, orient="vertical", command=self.links.yview)
         scroll.grid(row=0, column=1, sticky="ns", padx=(self._px(4), 0))
         self.links.configure(yscrollcommand=scroll.set)
         self.links.bind("<FocusIn>", lambda _event: self._hide_hint())
         self.links.bind("<FocusOut>", lambda _event: self._show_hint())
+        # Tab goes on to the next field; links never contain one.
+        self.links.bind("<Tab>", lambda _event: _move_on(self.links.tk_focusNext()))
+        self.links.bind("<Shift-Tab>", lambda _event: _move_on(self.links.tk_focusPrev()))
+        self.links.bind("<Control-Return>", lambda _event: self._start_by_key())
         self.links.bind("<<Modified>>", lambda _event: self._links_changed())
         self.offer = ttk.Checkbutton(body, text=WHOLE_PLAYLIST, variable=self.whole_playlist)
         self.offer.grid(row=1, column=0, sticky="w", pady=(self._px(6), 0))
@@ -285,9 +335,9 @@ class App:
         )
         self.browse_button = ttk.Button(body, text="Browse…", command=self.browse)
         self.browse_button.grid(row=0, column=1, sticky="e", padx=(self._px(8), 0))
-        ttk.Checkbutton(body, text="Make this my default", variable=self.make_default).grid(
-            row=1, column=0, sticky="w", pady=(self._px(6), 0)
-        )
+        ttk.Checkbutton(
+            self._heading, text="Make this my default", variable=self.make_default
+        ).grid(row=0, column=2, sticky="e")
         return row + 2
 
     def _build_format(self, page: ttk.Frame, row: int) -> int:
@@ -304,33 +354,27 @@ class App:
         )
         choice.grid(row=0, column=0, sticky="w")
         choice.bind("<<ComboboxSelected>>", lambda _event: self._format_chosen(choice))
-        options = [
-            ("Include timestamps", self.timestamps),
-            ("Clean text: chapters as headings, longer paragraphs", self.clean),
-            ("Also save an English version when the video is not in English", self.save_english),
-            (GOOGLE_OPTION, self.use_google),
-            ("Also save original and English side by side", self.side_by_side),
-            ("Save again even if it exists", self.force),
-        ]
-        for number, (text, variable) in enumerate(options, start=1):
-            button = ttk.Checkbutton(body, text=text, variable=variable)
-            button.grid(
-                row=number, column=0, sticky="w", pady=(self._px(8 if number == 1 else 2), 0)
-            )
-            if variable is self.timestamps:
-                self.timestamps_button = button
-        self._format_changed()
+        ttk.Checkbutton(formats, text="Save again even if it exists", variable=self.force).grid(
+            row=0, column=1, sticky="w", padx=(self._px(16), 0)
+        )
+        ttk.Checkbutton(
+            body,
+            text="Also save an English version when the video is not in English",
+            variable=self.save_english,
+        ).grid(row=1, column=0, sticky="w", pady=(self._px(8), 0))
+        self.about_english = tk.StringVar(master=page)
+        look.note(body, self.ui, textvariable=self.about_english).grid(
+            row=2, column=0, sticky="ew", padx=(self._px(24), 0)
+        )
+        self._tell_about_english()
         return row + 2
+
+    def _tell_about_english(self) -> None:
+        self.about_english.set(WITH_GOOGLE if self.use_google.get() else WITHOUT_GOOGLE)
 
     def _format_chosen(self, choice: ttk.Combobox) -> None:
         self.file_format.set(list(FORMAT_NAMES)[choice.current()])
         choice.selection_clear()
-        self._format_changed()
-
-    def _format_changed(self) -> None:
-        """Subtitles and data always have times."""
-        optional = self.file_format.get() in {"md", "txt"}
-        self.timestamps_button.state(["!disabled" if optional else "disabled"])
 
     # ---- links box
 
@@ -379,6 +423,46 @@ class App:
         )
         if chosen:
             self.folder.set(str(Path(chosen)))
+
+    # ---- recordings
+
+    def choose_recordings(self) -> None:
+        """Let the user choose sound or video files, and how to transcribe them."""
+        if self.running:
+            return
+        if not self.demo and not is_installed():
+            self.message.set(NOT_INSTALLED)
+            return
+        chosen = filedialog.askopenfilenames(
+            parent=self.root, title="Choose recordings", filetypes=FILE_TYPES
+        )
+        if not chosen:
+            return
+        self.recording_dialog = RecordingDialog(
+            self.root,
+            self.ui,
+            self.settings,
+            [Path(name) for name in chosen],
+            self._recordings_chosen,
+            demo=self.demo,
+        )
+        self.recording_dialog.show(self.recording_dialog.language_list)
+
+    def _recordings_chosen(self, choice: Choice | None) -> None:
+        self.recording_dialog = None
+        if choice is None or self.running:
+            return
+        self.panel.clear()
+        self._left, self._recordings_run = 0, True
+        self._model = {
+            "speech_model": choice.settings.speech_model,
+            "speech_model_folder": choice.settings.speech_model_folder,
+        }
+        self._options = self._save_options()
+        files = [(str(path), path.name) for path in choice.files]
+        self.panel.expect(files, self._options.folder)
+        work = transcribe_work(choice, self._options, services.make_recognizer)
+        self._run(work, f"{LOADING}\u2026" if choice.download else "")
 
     # ---- running a batch
 
@@ -457,7 +541,7 @@ class App:
     def _save(self, links: Links, plans: tuple[Plan, ...]) -> None:
         """Start saving the pasted videos and the chosen videos of the playlists."""
         jobs, left = first_jobs(links, plans, self.settings.max_batch)
-        self._left, self._halted = left, False
+        self._left, self._halted, self._recordings_run = left, False, False
         titles = {video.video_id: video.title for plan in plans for video in plan.playlist.videos}
         options = self._options
         folders = {job.folder or options.folder for job in jobs}
@@ -475,6 +559,11 @@ class App:
         self.background.start(work, self._show, self._finish)
         self.busy(self)
 
+    def _start_by_key(self) -> str:
+        if not self.running:
+            self.start()
+        return "break"
+
     def stop(self) -> None:
         """Ask the batch to stop after the current video."""
         self.background.stop.set()
@@ -484,10 +573,20 @@ class App:
         if isinstance(event, _Listed):
             self._listed = event
         elif isinstance(event, VideoStarted | VideoFinished | BatchStopped):
-            if isinstance(event, BatchStopped):
+            if isinstance(event, BatchStopped) and not self._recordings_run:
                 self._left += len(event.not_processed)
                 self._halted = True
+            if self.message.get().startswith(LOADING):
+                self.message.set("")
             self.panel.show(event)
+            if isinstance(event, VideoStarted) and self._recordings_run:
+                self._remember_choices(**self._model)
+        elif isinstance(event, Loading):
+            self._remember_choices(**self._model)  # its folder was accepted
+            done, whole = megabytes(event.done), megabytes(event.whole)
+            self.message.set(f"{LOADING}: {done} of {whole}")
+        elif isinstance(event, Listening):
+            self.panel.progressed(event.key, *heard(event))
 
     def _finish(self, outcome: Outcome) -> None:
         self.busy(None)
@@ -510,8 +609,10 @@ class App:
             left = left_over(self._left, again, limit, halted=self._halted, force=force)
             self.message.set(reason + left)
 
-    def _remember_choices(self) -> None:
+    def _remember_choices(self, **more: object) -> bool:
+        """Store what the user chose, on any page. Returns False if that didn't work."""
         changes: dict[str, object] = {
+            **more,
             "format": self.file_format.get(),
             "timestamps": self.timestamps.get(),
             "side_by_side": self.side_by_side.get(),
@@ -521,12 +622,25 @@ class App:
         }
         if self.make_default.get() and Path(self.folder.get()).is_absolute():
             changes["default_folder"] = self.folder.get()
-        updated = replace(self.settings, **changes)  # type: ignore[arg-type]
-        changed = updated != self.settings
-        self.settings = updated
-        if self._may_save and (changed or self._must_save):
-            save_settings(updated, self._settings_file)
-            self._must_save = False
+        changes = {key: new for key, new in changes.items() if getattr(self.settings, key) != new}
+        self.settings = replace(self.settings, **changes)  # type: ignore[arg-type]
+        if not self._may_save:
+            return False
+        self._unsaved |= changes
+        if self._unsaved or self._must_save:
+            if not save_settings(self._to_store(), self._settings_file):
+                return False
+            self._unsaved, self._must_save = {}, False
+        return True
+
+    def _to_store(self) -> Settings:
+        """Return what the file should hold. What another program changed there is kept."""
+        if self._must_save or not self._settings_file.exists():
+            return self.settings
+        try:
+            return replace(read_settings(self._settings_file), **self._unsaved)  # type: ignore[arg-type]
+        except SettingsError:
+            return self.settings
 
     # ---- what the other pages use
 
@@ -534,6 +648,18 @@ class App:
         """Remember the choices and return them, with the user's default folder."""
         self._remember_choices()
         return services.saved_options(self.settings, self.demo)
+
+    def remember(self) -> bool:
+        """Store the choices of the Settings page."""
+        self._tell_about_english()
+        return self._remember_choices()
+
+    def set_default_folder(self, folder: Path) -> bool:
+        """Remember another default folder. The Save page follows if it showed the old one."""
+        if self.folder.get() == self.settings.default_folder:
+            self.folder.set(str(folder))
+        self.make_default.set(False)  # the newer choice counts
+        return self._remember_choices(default_folder=str(folder))
 
     def open_services(self) -> Callable[[], Services]:
         """Return a function that makes the services. It holds no reference to the window."""
@@ -592,6 +718,12 @@ class App:
     def _report_crash(self, *_details: object) -> None:
         _log.error("error in the window", exc_info=sys.exc_info())
         self.message.set(CRASH_MESSAGE)
+
+
+def _move_on(widget: tk.Misc | None) -> str:
+    if widget is not None:
+        widget.focus_set()
+    return "break"
 
 
 def _save_videos(
@@ -655,7 +787,6 @@ def main() -> int:
         return 1
     root.withdraw()  # build first, then show, so the window doesn't flicker
     app = App(root, settings, notice)
-    root.geometry(f"{app._px(720)}x{app._px(820)}")
-    root.deiconify()
+    app.show()
     root.mainloop()
     return 0

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import ttk
 
+from tubetext import look
 from tubetext.core.models import (
     BatchStopped,
     Event,
@@ -68,7 +69,7 @@ class RunPanel:
         self.message = tk.StringVar(master=page, value="")
         self._build_run(page, row, command)
         self._build_results(page, row + 1, video_width)
-        page.rowconfigure(row + 1, weight=1)
+        page.rowconfigure(row + 1, weight=3)
         self._build_footer(page, row + 2)
 
     def _build_run(self, page: ttk.Frame, row: int, command: Callable[[], None]) -> None:
@@ -82,9 +83,7 @@ class RunPanel:
         self.button.grid(row=0, column=0, sticky="w", ipady=px(2))
         self.progress = ttk.Progressbar(run, mode="determinate")
         self.progress.grid(row=0, column=1, sticky="ew", padx=px(16))
-        ttk.Label(run, textvariable=self.counter, style="Subtle.TLabel", width=8).grid(
-            row=0, column=2, sticky="e"
-        )
+        ttk.Label(run, textvariable=self.counter, width=8).grid(row=0, column=2, sticky="e")
 
     def _build_results(self, page: ttk.Frame, row: int, video_width: int) -> None:
         px = self._ui.px
@@ -93,7 +92,7 @@ class RunPanel:
         table.columnconfigure(0, weight=1)
         table.rowconfigure(0, weight=1)
         self.results = ttk.Treeview(
-            table, columns=("video", "result"), show="tree headings", height=5
+            table, columns=("video", "result"), show="tree headings", height=3
         )
         self.results.heading("#0", text="")
         self.results.heading("video", text="Video", anchor="w")
@@ -112,9 +111,9 @@ class RunPanel:
         bottom = ttk.Frame(page)
         bottom.grid(row=row, column=0, sticky="ew", pady=(px(12), 0))
         bottom.columnconfigure(0, weight=1)
-        ttk.Label(bottom, textvariable=self.message, wraplength=px(500), justify="left").grid(
-            row=0, column=0, sticky="w"
-        )
+        message = ttk.Label(bottom, textvariable=self.message, justify="left")
+        message.grid(row=0, column=0, sticky="ew")
+        look.wrapping(message)
         self.open_button = ttk.Button(bottom, text="Open folder", command=self.open_folder)
         self.open_button.grid(row=0, column=1, sticky="e", padx=(px(12), 0))
         self.open_button.state(["disabled"])
@@ -175,6 +174,11 @@ class RunPanel:
             for video_id in event.not_processed:
                 self._set_row(video_id, "waiting", "Not processed")
             self.message.set(event.message)
+
+    def progressed(self, video_id: str, text: str, done: float) -> None:
+        """Show how far one line is. ``done`` counts whole lines and a part of this one."""
+        self._set_row(video_id, "working", text)
+        self.progress.configure(value=done)
 
     def _set_row(self, video_id: str, kind: str, text: str) -> None:
         row = self._rows.get(video_id)

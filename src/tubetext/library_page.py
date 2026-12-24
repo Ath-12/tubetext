@@ -9,6 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 from typing import Protocol
 
+from tubetext import look
 from tubetext.background import Background, Outcome, Put, Work
 from tubetext.core.convert import Converted, clean_copies
 from tubetext.core.formatters import timestamp
@@ -25,6 +26,7 @@ from tubetext.core.pack import PackOptions, choose_files, make_pack
 from tubetext.core.pairs import Paired, make_pairs
 from tubetext.core.tokens import about
 from tubetext.look import ACCENT, Ui
+from tubetext.pack_window import PackDialog
 from tubetext.panel import CANNOT_OPEN, open_folder
 from tubetext.words import BEING_UPDATED, answer, files, videos, when
 
@@ -101,6 +103,7 @@ class LibraryPage:
         self._kept = ""  # what a tool made: it stays when the page is shown again after it
         self._made_in: Path | None = None
         self._shown: dict[str, _Row] = {}
+        self.dialog: PackDialog | None = None
         self.question = tk.StringVar(master=page)
         self.message = tk.StringVar(master=page)
         page.columnconfigure(0, weight=1)
@@ -135,7 +138,7 @@ class LibraryPage:
         table.rowconfigure(0, weight=1)
         page.rowconfigure(2, weight=1)
         self.list = ttk.Treeview(
-            table, columns=("video", "time", "text"), show="headings", selectmode="browse", height=6
+            table, columns=("video", "time", "text"), show="headings", selectmode="browse", height=4
         )
         self.list.heading("video", text="Video", anchor="w")
         self.list.heading("time", text="Time", anchor="w")
@@ -153,7 +156,7 @@ class LibraryPage:
         px, palette = self._ui.px, self._ui.palette
         self.passage = tk.Text(
             page,
-            height=6,
+            height=5,
             wrap="word",
             font="SunValleyBodyFont",
             background=palette.field,
@@ -191,9 +194,9 @@ class LibraryPage:
             self.menu.add_command(label=f"{label}\u2026", command=partial(self.make, tool))
         self.tools.configure(menu=self.menu)
         self.tools.grid(row=0, column=3)
-        ttk.Label(page, textvariable=self.message, wraplength=px(620), justify="left").grid(
-            row=5, column=0, sticky="w", pady=(px(10), 0)
-        )
+        message = ttk.Label(page, textvariable=self.message, justify="left")
+        message.grid(row=5, column=0, sticky="ew", pady=(px(10), 0))
+        look.wrapping(message)
 
     # ---- searching
 
@@ -328,12 +331,29 @@ class LibraryPage:
             initialdir=str(home if home.is_dir() else Path.home()),
             mustexist=True,
         )
-        if not chosen or self.background.running:
+        if not chosen:
+            return
+        if tool is make_one:
+            self.dialog = PackDialog(
+                self._page, self._ui, Path(chosen), partial(self._pack_chosen, Path(chosen))
+            )
+            self.dialog.show(self.dialog.size_list)
+            return
+        self._work_in(Path(chosen), tool)
+
+    def _pack_chosen(self, folder: Path, options: PackOptions | None) -> None:
+        self.dialog = None
+        if options is not None:
+            self._work_in(folder, partial(make_one, options=options))
+
+    def _work_in(self, folder: Path, tool: Tool) -> None:
+        if self.background.running:  # it began while the user was choosing
+            self.message.set("Still reading your files. Try again in a moment.")
             return
         self.tools.state(["disabled"])
         self._tool_runs = True
         self.message.set("Working\u2026")
-        self.background.start(_tool_work(tool, Path(chosen)), self._event, self._finish)
+        self.background.start(_tool_work(tool, folder), self._event, self._finish)
 
 
 def _hit_row(hit: Hit) -> tuple[tuple[str, str, str], _Row]:
@@ -374,11 +394,11 @@ def _tool_work(tool: Tool, folder: Path) -> Work:
     return work
 
 
-def make_one(folder: Path) -> str:
+def make_one(folder: Path, options: PackOptions | None = None) -> str:
     """Make an AI pack from a folder, and say what was made."""
-    options = PackOptions(folder.name or "Transcripts")
+    options = options or PackOptions(folder.name or "Transcripts")
     try:
-        pack = make_pack(choose_files([folder]), folder, options)
+        pack = make_pack(choose_files([folder], options.language), folder, options)
     except ValueError:
         return NOTHING_THERE
     count = "1 transcript" if pack.transcripts == 1 else f"{pack.transcripts} transcripts"

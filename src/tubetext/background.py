@@ -17,6 +17,7 @@ from tubetext.core.files import FileSafetyError
 from tubetext.core.inbox import InboxError
 from tubetext.core.library import LibraryError
 from tubetext.core.runner import BusyError
+from tubetext.core.speech_models import SpeechError
 
 _log = logging.getLogger("tubetext.background")
 POLL_MS = 100
@@ -96,7 +97,7 @@ def _guarded(work: Work, put: Put, stop: threading.Event) -> None:
     message = ""
     try:
         work(put, stop)
-    except (BusyError, FileSafetyError, InboxError, LibraryError) as error:
+    except (BusyError, FileSafetyError, InboxError, LibraryError, SpeechError) as error:
         message = str(error)
     except Exception:
         _log.exception("the work crashed")

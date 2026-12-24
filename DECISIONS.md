@@ -102,10 +102,13 @@
 | D98 | The server makes no attempt to find "bad" text in transcripts | A filter would miss most of it and give a false feeling of safety. Marking and saying so is honest. |
 | D99 | Recordings are transcribed with `faster-whisper`, as an optional extra `speech`, on the processor only | The brief names it. Graphics cards need extra libraries and settings; a first version must just work. About 25 packages and 300 MB that most users don't need. |
 | D100 | Our own small downloader for models, with fixed revisions and checksums, instead of the library's | Theirs keeps a cache on C:, uses links that need rights on Windows, follows settings from outside and sends its own details along. With a checksum it doesn't matter which server delivers the file. |
-| D101 | Our own decoding of the sound (30 lines on PyAV) | The function in faster-whisper 1.2.1 fails with the current PyAV 19, and it loads the whole recording into memory. Ours reads parts and accepts only a list of formats, so a disguised playlist can't open other files or addresses. |
+| D101 | Our own decoding of the sound, on top of PyAV | The function in faster-whisper 1.2.1 fails with the current PyAV 19, and it loads the whole recording into memory. Ours reads parts and accepts only a list of formats, so a disguised playlist can't open other files or addresses. |
 | D102 | The ID of a recording comes from its content | The name can change, and a path would tell something about the user. |
 | D103 | A model is downloaded only after `y` or `yes`, or with `--download-model`; no answer means no | It is up to 1.6 GB. Nobody should get that by accident or from a script. |
 | D104 | No English version of a recording | Google Translate would get private speech. Whisper can translate by itself, but that takes a second run and its quality is unknown to us. |
+| D105 | Timestamps, clean text, side by side and Google Translate are on a Settings page. The Save page keeps links, folder, format and English | Six checkboxes hid the three steps. Those four are chosen once. What sends data to Google is still said on the Save page, because the user should see it where it happens. |
+| D106 | The window stores only the settings that were changed in it | Another TubeText program can store something meanwhile, such as the speech model. |
+| D107 | The dialogs offer what the command line offers, and no more | One place for the rules (the core), and nobody has to use a terminal. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

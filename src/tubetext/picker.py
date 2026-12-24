@@ -100,9 +100,9 @@ class PlaylistPicker:
         ttk.Label(
             head, text=name, style="Title.TLabel", wraplength=self._px(590), justify="left"
         ).grid(sticky="w")
-        ttk.Label(head, text=self._about(), style="Subtle.TLabel", wraplength=self._px(590)).grid(
-            sticky="w"
-        )
+        ttk.Label(
+            head, text=self._about(), foreground=palette.subtle, wraplength=self._px(590)
+        ).grid(sticky="w")
         self.list = ttk.Treeview(
             page, columns=("title", "length", "state"), show="tree headings", selectmode="browse"
         )

@@ -20,23 +20,24 @@ No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
 One shared core engine, two front-ends:
 
 ### 4.1 Desktop window (main way to use it)
-Launched with `tubetext` (no arguments) or from a desktop shortcut. The **Check** button at the top opens the doctor (§10.1). One window with three pages: **Save**, **Inbox** (§5.3) and **Library** (§7.9). The Save page, top to bottom:
+Launched with `tubetext` (no arguments) or from a desktop shortcut. The **Check** button at the top opens the doctor (§10.1). One window with four pages: **Save**, **Inbox** (§5.3), **Library** (§7.9) and **Settings**. The Save page, top to bottom:
 
-1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). Lines starting with `#` are ignored, as in `--file`. A **Paste** button next to it pastes from the clipboard.
-2. **Save to** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
-3. **Format** — a list: **Markdown (.md)** (default), **Text (.txt)**, **Subtitles (.srt)**, **Web subtitles (.vtt)**, **Data for programs (.json)**.
-4. **Options** (checkboxes, remembered between runs):
-   - Include timestamps — default ON; only a choice for Markdown and text
-   - Also save an English version when the video is not in English — default ON
-   - Use Google Translate if YouTube refuses (sends the captions to Google) — default ON
-   - Save again even if it exists — default OFF, not remembered between runs
-5. **Get transcripts** button. Disabled while running; becomes **Stop** during a run.
-6. **Progress area** — one line per video: ⏳ working / ✅ saved (file name) / ✅ already saved / ⚠️ saved original only (reason) / ❌ failed (plain-English reason). A progress bar "3 of 7".
-7. **Open folder** button — opens the output folder in Explorer when done.
+1. **YouTube links** — multi-line text box. One link per line (also accept links separated by spaces or commas). Lines starting with `#` are ignored, as in `--file`. A **Paste** button pastes from the clipboard. **Use a recording…** opens a file dialog and then the dialog for recordings (below).
+2. **Where to save** — a read-only path field showing the default folder, a **Browse…** button (native Windows folder picker), and a **Make this my default** checkbox.
+3. **Format** — a list: **Markdown (.md)** (default), **Text (.txt)**, **Subtitles (.srt)**, **Web subtitles (.vtt)**, **Data for programs (.json)**. Next to it **Save again even if it exists**: default OFF, not remembered between runs. Below it **Also save an English version when the video is not in English**: default ON, remembered. A line under it says whether captions are sent to Google Translate.
+4. **Get transcripts** button. Becomes **Stop** during a run.
+5. **Progress area** — one line per video: working / saved (file name) / already saved / saved original only (reason) / failed (plain-English reason). A progress bar "3 of 7". Choosing a line shows all of its text.
+6. **Open folder** button — opens the output folder in Explorer when done.
+
+**Settings page**, for choices that are made once. They count for the Save and the Inbox page and are stored at once: the default folder; Include timestamps (default ON; only for Markdown and text); Clean text (OFF); Also save original and English side by side (OFF); Use Google Translate if YouTube has no English (ON, says that captions are sent to Google). If the settings file can't be written, the page says so. The window stores only what was changed in it, and keeps what another TubeText program stored meanwhile.
+
+**Dialog for recordings** (§10.3): the names, the reminder about consent, the language, the model and where models are kept. If the model is missing, it shows size, source and place, and the button says **Download and transcribe**. **Dialog for an AI pack** (§7.8), from the Library page: size of a part and language.
 
 The window must never freeze: work runs in a background thread and sends updates to the UI through a `queue.Queue` polled with `after()`.
 
-Look: Windows 11 style with the `sv-ttk` (Sun Valley) theme, light or dark as Windows is set, dark title bar in dark mode. Segoe UI Variable, 10 pt body text, sizes scaled for the screen (per-monitor DPI aware). One accent button ("Get transcripts"), three numbered steps, a status list with coloured round icons, a drawn app icon, window title "TubeText". Resizable, minimum ~660×640 at 100 %. No splash screens, no extra settings screens.
+Look: Windows 11 style with the `sv-ttk` (Sun Valley) theme, light or dark as Windows is set, dark title bar in dark mode. Segoe UI Variable, 10 pt body text, sizes scaled for the screen (per-monitor DPI aware). One accent button, three numbered steps, a status list with coloured round icons, window title "TubeText". The icon is drawn from the numbers of `docs/assets/logo.svg`. Resizable, minimum 660×640 at 100 %, or as much as the screen has room for. No splash screens.
+
+Keyboard: Tab goes through everything (also out of the links box), Return presses the button that has the focus, Ctrl+Return starts from the links box, Ctrl+Tab changes the page, Escape closes a dialog, a letter jumps to an entry in the lists of a dialog.
 
 **Demo mode** (`TUBETEXT_FAKE_ENGINE=1`): a "DEMO MODE" banner at the top, made-up videos, nothing sent over the network, and files only go to a `_demo` subfolder of the chosen folder. The command line prints the same warning.
 
@@ -143,7 +144,7 @@ Definitions:
   1. a manual English track (`en`, `en-US`, `en-GB`, …)
   2. YouTube's built-in translation of the original track to `en` (engine A `.translate('en')`, or engine B's auto-translated `en` track). In practice YouTube refused every such request so far, so treat it as unreliable.
   3. YouTube's English auto-dub: an auto-generated English track next to a non-English original can only be the captions of the English dub. `transcript_source: "auto-dubbed"`, `translated_from` = the original language, and the note says it is the captions of a machine-translated dub.
-  4. Google Translate (on by default; off with the window's checkbox or `--no-google`): our own small client for Google's public, unofficial endpoint `translate.googleapis.com/translate_a/single`. Text in the request body (POST), whole ~30 s paragraphs, at most 4,500 characters and a 1 s pause per request, the locked session (20 s timeout, only that host). `transcript_source: "machine-translated"`, `translated_by: "google"`. If Google refuses or answers in a new format: warn, save the original, and don't ask Google again in this batch.
+  4. Google Translate (on by default; off on the Settings page or with `--no-google`): our own small client for Google's public, unofficial endpoint `translate.googleapis.com/translate_a/single`. Text in the request body (POST), whole ~30 s paragraphs, at most 4,500 characters and a 1 s pause per request, the locked session (20 s timeout, only that host). `transcript_source: "machine-translated"`, `translated_by: "google"`. If Google refuses or answers in a new format: warn, save the original, and don't ask Google again in this batch.
   5. otherwise: save the original only, mark ⚠️ "English translation not available for this video".
 
 If the original is English, save one file only.
@@ -225,7 +226,7 @@ Fetched: 2026-11-25 14:03 by tubetext 0.1.0
 ```
 
 ### 7.4 Clean style
-Chosen with the window's checkbox or `--style clean`, remembered as `text_style` in the settings. The default stays `standard` (7.2, 7.3).
+Chosen on the Settings page or with `--style clean`, remembered as `text_style` in the settings. The default stays `standard` (7.2, 7.3).
 - **Chapters** of the video become headings: `### Title` in Markdown, `=== Title ===` in text files. A caption line belongs to the chapter in which most of it is spoken.
 - **Paragraphs** end at the first end of a sentence after 500 characters, at the latest after 1,000 to 1,500. In text without punctuation a pause of 1.2 seconds counts instead. A silence of 30 seconds always ends one; in a saved file, which doesn't say how long a line lasts, slow speech is assumed. Chinese and Japanese characters count three times, and are joined without spaces.
 - **Rolling captions:** if at least 70 % of the lines of a track start with the end of the line before, and at least 8 of them have dropped the start of that line, the repeats are removed. Any other track stays as it is: songs, language lessons, and also short rolling tracks and captions that only grow word by word. The same line twice is only a repeat if one of the two lasts 0.1 seconds or less. In a rolling track, a phrase that was really said again at the start of the next line can't be told from a repeat and is lost. One word in common isn't counted as a repeat and stays.
@@ -239,7 +240,7 @@ Chosen with the window's checkbox or `--style clean`, remembered as `text_style`
 UTF-8 **with** BOM for `.txt` (so old Notepad shows Hindi correctly), UTF-8 **without** BOM for all others. Windows line endings are not required; use `\n`.
 
 ### 7.6 Side by side
-Off by default: window checkbox **Also save original and English side by side**, `--side-by-side`, remembered as `side_by_side`.
+Off by default. Settings page: **Also save original and English side by side**, `--side-by-side`, remembered as `side_by_side`.
 - One extra file next to the two: `<name of the original>+en.md`, for example `… [id].hi+en.md`. It is a table with time, original and English. If text files are chosen, it is a `.txt` with the two languages below each other. With the other formats it is Markdown.
 - **Matching is by time.** A row takes 8 to 25 seconds and ends where neither language is in the middle of a line, and preferably at the end of a sentence. A line belongs to the row in which its middle is spoken. If one language has nothing in a row, its cell is empty. Every line is in exactly one row.
 - Where a line is longer than 12 seconds, as in translations, the times of its sentences are estimated, so a sentence can be one row off. The file says so, and how the English was made.
@@ -331,7 +332,7 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 
 ### 10.3 Recordings
 `tubetext transcribe FILE …` (optional extra `tubetext[speech]`) turns a sound or video file on the user's disk into a transcript, with a Whisper model that runs on the processor of this computer. TubeText sends neither sound nor text anywhere. (An AI program that you connect to the library can read these transcripts like all others, §10.2.)
-- **Options:** `-l/--language` (a code or an English name; otherwise it is found out from the first part with speech, and counts for the whole recording), `-o/--out`, `--model`, `--model-folder`, `--download-model`. Format, style and timestamps are those of the window. The last model and folder are remembered.
+- **Options:** `-l/--language` (a code or an English name; otherwise it is found out from the first part with speech, and counts for the whole recording), `-o/--out`, `--model`, `--model-folder`, `--download-model`, `--force` (again, for example with another model). Format, style and timestamps are those of the window. The last model and folder are remembered.
 - **Models** (in the form for faster-whisper): `base` 148 MB, `small` 486 MB (default), `medium` 1.5 GB, `turbo` 1.6 GB. A missing one is only downloaded after the user was shown its size, address and folder and typed `y` or `yes`, or gave `--download-model`. Anything else, or nobody there to answer, means no. A download that was cut off goes on where it stopped. A folder with other files of the same names is left alone, with an error. There must be 200 MB left on the drive afterwards.
 - **What it reads:** usual sound and video formats, by content and not by name. No playlists, and nothing that names other files or addresses.
 - **Long recordings** are read in parts of about 10 minutes, cut at the quietest moment of the last 30 seconds, so that memory use doesn't grow with the length. Times come from the file, so they stay right after gaps in the sound. A gap counts only if the times of the next seconds agree with it, so that one wrong time doesn't move everything after it. Damaged places are left out and the rest is read. The result says if parts were damaged, and if the sound ends well before the file does.

@@ -506,6 +506,9 @@ def _describe_transcribe(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--download-model", action="store_true", help="download the model without asking"
     )
+    parser.add_argument(
+        "--force", action="store_true", help="transcribe again even if the file already exists"
+    )
 
 
 def _language(text: str) -> str:
@@ -538,7 +541,7 @@ def _transcribe(arguments: argparse.Namespace, session: Session) -> int:
         return _refuse(error, EXIT_BAD_INPUT)
     print(CONSENT)
     recognizer = services.make_recognizer(settings)
-    options = session.options
+    options = replace(session.options, force=arguments.force)
     if arguments.out:
         options = replace(
             options, folder=services.output_folder(arguments.out, services.demo_enabled())

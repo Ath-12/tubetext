@@ -4,7 +4,7 @@
 
 # TubeText
 
-**Paste YouTube links, pick a folder, get clean transcript files.**
+**Paste YouTube links, pick a folder, get transcripts that you can read, search and give to an AI.**
 
 [![CI](https://github.com/Ath-12/tubetext/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Ath-12/tubetext/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Ath-12/tubetext/blob/main/LICENSE)
@@ -16,7 +16,7 @@
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/demo.gif" alt="Animated demo: links are pasted into the TubeText window, a folder and format are chosen, and Hindi and English Markdown files appear (made-up demo data)" width="800">
+  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/demo.gif" alt="Animated demo: three links are pasted into the TubeText window, the transcripts are saved one after another, and a search on the Library page finds a word in all three (made-up demo data)" width="640">
 </p>
 
 TubeText saves the transcript of any YouTube video that has captions as a **Markdown** or **Text** file, in the folder you choose. If the video isn't in English, you get **two files**: the original language and an English version, linked to each other.
@@ -46,7 +46,7 @@ tubetext-gui
 Paste links, pick a folder and format, click **Get transcripts**.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/screenshot-window.png" alt="The TubeText window after a run: three pasted links, a chosen folder, Markdown selected, and a green saved status for each video (made-up demo data)" width="500">
+  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/screenshot-window.png" alt="The Save page after a run: three pasted links, a chosen folder, Markdown selected, and a green saved status for each video (made-up demo data)" width="500">
 </p>
 
 Or from the command line:
@@ -72,7 +72,7 @@ py -m venv .venv
 
 | Feature | Details |
 |---|---|
-| Window | Windows 11 look (light and dark, follows Windows). Paste links, choose a folder, choose a format. A status line per video, **Stop**, **Open folder**. |
+| Window | Windows 11 look (light and dark, follows Windows). Four pages: **Save** (paste links, choose a folder, choose a format), **Inbox**, **Library** and **Settings**. A status line per video, **Stop**, **Open folder**. |
 | Command line | `tubetext URL …`, `--file`, `-o/--out`, `-f md\|txt\|srt\|vtt\|json`, `--style clean`, `--side-by-side`, `--no-timestamps`, `--no-english`, `--no-google`, `--force`, `--playlist`, `--preview`, `--items`, `--version`. With no arguments it opens the window. More commands: `tubetext sync`, `tubetext inbox`, `tubetext clean`, `tubetext pair`, `tubetext pack`, `tubetext search`, `tubetext transcribe`, `tubetext doctor`. |
 | Formats | Markdown or text, with a header (title, channel, link, date, length, language, source). Also subtitles (SRT, WebVTT) and JSON for programs. |
 | Side by side | Optional: one more file with the original and the English version next to each other, matched by time. |
@@ -167,7 +167,7 @@ No window opens. The result is in the log and in the Inbox page ("Last sync"). O
 
 ## Clean text
 
-Tick **Clean text** in the window (it is remembered), or add `--style clean`. For files you saved earlier:
+Tick **Clean text** on the **Settings** page (it is remembered), or add `--style clean`. For files you saved earlier:
 
 ```powershell
 tubetext clean "C:\path\to\your\transcripts"
@@ -179,7 +179,7 @@ The words and their order don't change, apart from the repeats of rolling captio
 
 ## Original and English side by side
 
-Tick **Also save original and English side by side**, or add `--side-by-side`. Next to the two files you get a third, `….hi+en.md`: a table with the time, the original and the English. It helps to check a translation or to learn a language. For videos you saved earlier:
+Tick **Also save original and English side by side** on the **Settings** page, or add `--side-by-side`. Next to the two files you get a third, `….hi+en.md`: a table with the time, the original and the English. It helps to check a translation or to learn a language. For videos you saved earlier:
 
 ```powershell
 tubetext pair "C:\path\to\your\transcripts"
@@ -195,11 +195,17 @@ Open the **Library** page, or:
 tubetext search water cycle
 ```
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ath-12/tubetext/main/docs/assets/screenshot-library.png" alt="The Library page: a search for the word water shows three videos, and the chosen passage is shown below with the word marked (made-up demo data)" width="500">
+</p>
+
 You get the passages with these words, each with a link that starts the video at that moment. `plant` also finds `plants`; words in quotes must follow each other: `tubetext search "water cycle"`. All files in your folder and its subfolders are searched, also those from older versions and ones you renamed or moved.
 
 The first search reads all files, which takes about 15 seconds for 1,000 videos of 45 minutes. After that only changes are read. The index is a file next to TubeText's settings and holds the text of your transcripts. You can delete it at any time (`%LOCALAPPDATA%\tubetext\index`).
 
 ## One file for an AI
+
+In the window: **Library** → **Make files from a folder** → **One file for an AI**. Or:
 
 ```powershell
 tubetext pack "C:\path\to\your\transcripts\My playlist"
@@ -224,22 +230,27 @@ How to connect it, the limits, and what to be careful about: [docs/MCP.md](https
 
 ```powershell
 pipx install --force "tubetext[speech]"
+```
+
+In the window: **Save** → **Use a recording…**. Or:
+
+```powershell
 tubetext transcribe "D:\Recordings\seminar.m4a" --language Marathi
 ```
 
 This turns a sound or video file on your disk (m4a, mp3, wav, mp4, mkv and other usual formats) into a transcript in your library, with a speech recognition model called Whisper that runs on your computer. The recording is never uploaded. **Only record and transcribe people who have agreed to it.**
 
-- **The first time, a model has to be downloaded.** You see its size and folder and are asked before. `--model base` is 148 MB, `small` 486 MB (the default), `medium` 1.5 GB, `turbo` 1.6 GB. `--model-folder "E:\Models"` puts it on another drive.
-- **It takes time.** It uses only the processor, so a long recording can take as long as it plays, or longer. You see how far it is and can stop with Ctrl+C.
+- **The first time, a model has to be downloaded.** You see its size and folder and are asked before. In the window you choose the model and its place in the dialog; on the command line `--model base` is 148 MB, `small` 486 MB (the default), `medium` 1.5 GB, `turbo` 1.6 GB. `--model-folder "E:\Models"` puts it on another drive.
+- **It takes time.** It uses only the processor, so a long recording can take as long as it plays, or longer. You see how far it is and can stop. To do a recording again, for example with a better model, use **Save again even if it exists** or `--force`.
 - **Expect mistakes,** more in Hindi and Marathi than in English. We haven't measured how many. Check names, numbers and quotes against the recording. Whisper sometimes writes words that nobody said, mostly in noise or silence.
-- If you connect an AI program to your library ([above](#let-your-ai-use-the-library)), it can read these transcripts too, and what it reads goes to the company that runs it. Use `-o` with another folder for recordings that must stay private.
+- If you connect an AI program to your library ([above](#let-your-ai-use-the-library)), it can read these transcripts too, and what it reads goes to the company that runs it. Save recordings that must stay private to another folder.
 - If a file has several sound tracks, only the first one is used. One language per recording; there is no English version of it.
 
 To have both this and the server for AI programs: `pipx install --force "tubetext[mcp,speech]"`.
 
 ## Google Translate
 
-YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint: no account or key, but Google may limit or stop it at any time. Turn it off with **Use Google Translate if YouTube refuses** in the window (remembered), or `--no-google`.
+YouTube often refuses to translate, so by default TubeText then asks Google Translate. **When this is on, the caption text is sent to Google.** It uses Google's public but unofficial web endpoint: no account or key, but Google may limit or stop it at any time. Turn it off with **Use Google Translate if YouTube has no English** on the **Settings** page (remembered), or `--no-google`.
 
 ## How much can I fetch?
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from tkinter import ttk
 from typing import Protocol
 
+from tubetext import look
 from tubetext.background import Background, Outcome, Put, Work
 from tubetext.core.inbox import Inbox, InboxError, SyncPlan, SyncReport, summary, sync
 from tubetext.core.models import BatchStopped, Event, VideoFinished, VideoStarted
@@ -68,9 +69,7 @@ class InboxPage:
         self.link = tk.StringVar(master=page)
         self.saves_to = tk.StringVar(master=page)
         page.columnconfigure(0, weight=1)
-        ttk.Label(page, text=INTRO, style="Subtle.TLabel", wraplength=ui.px(620)).grid(
-            row=0, column=0, sticky="w", pady=(0, ui.px(12))
-        )
+        look.note(page, ui, text=INTRO).grid(row=0, column=0, sticky="ew", pady=(0, ui.px(12)))
         self._build_add(page)
         self._build_list(page)
         self.panel = RunPanel(page, 4, ui, "Sync now", self.start, video_width=220)
@@ -93,20 +92,22 @@ class InboxPage:
     def _build_list(self, page: ttk.Frame) -> None:
         px = self._ui.px
         box = ttk.Frame(page)
-        box.grid(row=3, column=0, sticky="ew", pady=(px(12), 0))
+        box.grid(row=3, column=0, sticky="nsew", pady=(px(12), 0))
         box.columnconfigure(0, weight=1)
+        box.rowconfigure(0, weight=1)
+        page.rowconfigure(3, weight=1)
         self.list = ttk.Treeview(
-            box, columns=("name", "synced"), show="headings", height=4, selectmode="browse"
+            box, columns=("name", "synced"), show="headings", height=2, selectmode="browse"
         )
         self.list.heading("name", text="Playlist", anchor="w")
         self.list.heading("synced", text="Last sync", anchor="w")
-        self.list.column("name", width=px(400))
-        self.list.column("synced", width=px(140), stretch=False)
-        self.list.grid(row=0, column=0, sticky="ew")
+        self.list.column("name", width=px(320))
+        self.list.column("synced", width=px(160), stretch=False)
+        self.list.grid(row=0, column=0, sticky="nsew")
         self.list.bind("<Delete>", lambda _event: self.remove())
         self.list.bind("<<TreeviewSelect>>", lambda _event: self._selection_changed())
-        ttk.Label(box, textvariable=self.saves_to, style="Subtle.TLabel", wraplength=px(600)).grid(
-            row=1, column=0, columnspan=2, sticky="w", pady=(px(6), 0)
+        look.note(box, self._ui, textvariable=self.saves_to).grid(
+            row=1, column=0, columnspan=2, sticky="ew", pady=(px(6), 0)
         )
         self.remove_button = ttk.Button(box, text="Remove", command=self.remove)
         self.remove_button.grid(row=0, column=1, sticky="n", padx=(px(8), 0))

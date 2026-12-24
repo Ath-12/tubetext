@@ -30,7 +30,7 @@ CONSENT = "Only record and transcribe people who have agreed to it."
 NO_SPEECH = "No speech was found in this recording."
 SAVED_BEFORE = (
     "This recording was transcribed before. To do it again, for example with another model, "
-    "move or delete that file first."
+    'choose "Save again even if it exists", or --force on the command line.'
 )
 CANNOT_READ = "This file can't be read."
 _BLOCK = 1 << 20
@@ -64,7 +64,9 @@ def transcribe(
     source_id = ""
     try:
         source_id = recording_id(path, stop := stop or threading.Event())
-        saved = find_saved(options.folder, source_id, options.file_format)
+        saved = {}
+        if not options.force:
+            saved = find_saved(options.folder, source_id, options.file_format)
         files = tuple(path for code, path in saved.items() if language in {None, code})
         if files:
             return Result(source_id, Status.SKIPPED, files, SAVED_BEFORE, used_network=False)

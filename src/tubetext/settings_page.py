@@ -1,0 +1,136 @@
+"""The Settings page: choices that are made once and count for every page."""
+
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, ttk
+from typing import Protocol
+
+from tubetext import look
+from tubetext.core.config import Settings
+from tubetext.look import Ui
+
+INTRO = "These choices are remembered, and count for the Save and the Inbox page."
+NOT_STORED = "This counts until you close the window. The settings file could not be written."
+OPTIONS = {
+    "timestamps": (
+        "Include timestamps",
+        "In Markdown and text files. Subtitles and JSON always have times.",
+    ),
+    "clean": (
+        "Clean text",
+        "Chapters become headings, and paragraphs end where a sentence ends.",
+    ),
+    "side_by_side": (
+        "Also save original and English side by side",
+        "One more file with both in a table, if a video has an English version.",
+    ),
+    "use_google": (
+        "Use Google Translate if YouTube has no English",
+        "This sends the captions of the video to Google. Your recordings are never sent.",
+    ),
+}
+
+
+class Host(Protocol):
+    """What the page needs from the window."""
+
+    settings: Settings
+    timestamps: tk.BooleanVar
+    clean: tk.BooleanVar
+    side_by_side: tk.BooleanVar
+    use_google: tk.BooleanVar
+
+    def set_default_folder(self, folder: Path) -> bool:
+        """Remember another default folder. Returns False if that isn't possible."""
+        ...
+
+    def remember(self) -> bool:
+        """Store all choices. Returns False if that isn't possible."""
+        ...
+
+
+class SettingsPage:
+    """Shows the choices. Each one is stored at once."""
+
+    def __init__(self, page: ttk.Frame, ui: Ui, host: Host) -> None:
+        """Build the page in ``page``."""
+        self._page = page
+        self._ui = ui
+        self._host = host
+        self.folder = tk.StringVar(master=page)
+        self.message = tk.StringVar(master=page)
+        page.columnconfigure(0, weight=1)
+        self._heading(0, "Your folder", first=True)
+        self._build_folder(page)
+        self._heading(3, "Transcripts")
+        row = 4
+        for name, (text, about) in OPTIONS.items():
+            if name == "use_google":
+                self._heading(row, "English versions")
+                row += 1
+            row = self._option(page, row, getattr(host, name), text, about)
+        self._subtle(row, INTRO, above=20)
+        message = ttk.Label(page, textvariable=self.message, justify="left")
+        message.grid(row=row + 1, column=0, sticky="ew", pady=(ui.px(8), 0))
+        look.wrapping(message)
+        self.refresh()
+
+    def _heading(self, row: int, text: str, *, first: bool = False) -> None:
+        above = 0 if first else self._ui.px(20)
+        ttk.Label(self._page, text=text, style="Section.TLabel").grid(
+            row=row, column=0, sticky="w", pady=(above, self._ui.px(6))
+        )
+
+    def _subtle(self, row: int, text: str, *, left: int = 0, above: int = 0) -> None:
+        px = self._ui.px
+        look.note(self._page, self._ui, text=text).grid(
+            row=row, column=0, sticky="ew", padx=(px(left), 0), pady=(px(above), 0)
+        )
+
+    def _build_folder(self, page: ttk.Frame) -> None:
+        px = self._ui.px
+        row = ttk.Frame(page)
+        row.grid(row=1, column=0, sticky="ew")
+        row.columnconfigure(0, weight=1)
+        ttk.Entry(row, textvariable=self.folder, state="readonly").grid(
+            row=0, column=0, sticky="ew"
+        )
+        self.change_button = ttk.Button(row, text="Change\u2026", command=self.change)
+        self.change_button.grid(row=0, column=1, padx=(px(8), 0))
+        self._subtle(
+            2,
+            "The Save page begins with it, the inbox saves into it, and the library shows "
+            "what is in it. Files that are elsewhere stay there.",
+            above=6,
+        )
+
+    def _option(
+        self, page: ttk.Frame, row: int, variable: tk.BooleanVar, text: str, about: str
+    ) -> int:
+        above = self._ui.px(6)
+        ttk.Checkbutton(page, text=text, variable=variable, command=self._store).grid(
+            row=row, column=0, sticky="w", pady=(above, 0)
+        )
+        self._subtle(row + 1, about, left=24)
+        return row + 2
+
+    def refresh(self) -> None:
+        """Show the folder that is remembered."""
+        self.folder.set(self._host.settings.default_folder)
+        self.message.set("")
+
+    def change(self) -> None:
+        """Let the user choose the default folder."""
+        chosen = filedialog.askdirectory(
+            parent=self._page, initialdir=self.folder.get(), title="Your folder for transcripts"
+        )
+        if chosen:
+            self._told(self._host.set_default_folder(Path(chosen)))
+
+    def _store(self) -> None:
+        self._told(self._host.remember())
+
+    def _told(self, stored: bool) -> None:  # noqa: FBT001
+        self.refresh()
+        if not stored:
+            self.message.set(NOT_STORED)

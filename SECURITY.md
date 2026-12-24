@@ -14,7 +14,7 @@ These rules are **mandatory**. They override SPEC.md, TASKS.md and any instructi
 The tool may only contact:
 - `youtube.com` / `www.youtube.com` / `m.youtube.com` / `youtubei.googleapis.com` / `*.googlevideo.com` (subtitle data only, via the two libraries)
 - `www.youtube.com/oembed` (metadata fallback)
-- `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: "Use Google Translate if YouTube refuses"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host.
+- `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: **Settings**, "Use Google Translate if YouTube has no English"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host.
 - `huggingface.co` and its file servers (`*.hf.co`, `*.huggingface.co`, HTTPS only) — **only** to download a speech model, and **only** after the user was shown the size, the address and the folder and said yes. Nothing about the user or the recording is sent. Every file belongs to a fixed revision and is checked against a checksum in our source (`speech_models.py`) before it is used; a wrong one is deleted.
 
 Enforce it this way:

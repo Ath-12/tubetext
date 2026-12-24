@@ -12,7 +12,8 @@ import sys
 import tkinter as tk
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from tkinter import font
+from tkinter import font, ttk
+from typing import Any
 
 import sv_ttk
 
@@ -80,6 +81,21 @@ FONTS = {
     "SunValleyTitleFont": ("Segoe UI Variable Display Semibold", 20),
 }
 FALLBACK_FAMILY = "Segoe UI"
+
+# The logo, with the numbers of docs/assets/logo.svg: boxes are x, y, width, height, radius.
+Box = tuple[float, float, float, float, float]
+LOGO_SIZE, LOGO_EDGE = 128, 6
+LOGO_BLUE = "#1d4ed8"
+LOGO_TILE: Box = (6, 6, 116, 116, 28)
+LOGO_BUBBLE: Box = (26, 30, 76, 56, 12)
+LOGO_TAIL = (((42, 84), (42, 100), (58, 86)), ((42, 84), (58, 86), (58, 84)))
+LOGO_LINES: tuple[tuple[Box, str], ...] = (
+    ((38, 43, 15, 8, 4), "#f59e0b"),
+    ((58, 43, 32, 8, 4), LOGO_BLUE),
+    ((38, 56, 52, 8, 4), LOGO_BLUE),
+    ((38, 69, 34, 8, 4), LOGO_BLUE),
+)
+APP_ICON_SIZES = (64, 48, 32, 24, 16)
 
 # Status icons: (stroke paths, dots), in a circle of radius 0.5 around (0.5, 0.5).
 GLYPHS: dict[str, tuple[tuple[Stroke, ...], tuple[Point, ...]]] = {
@@ -205,6 +221,30 @@ def _themes(root: tk.Tk) -> tuple[str, ...]:
     return tuple(root.tk.splitlist(root.tk.call("ttk::style", "theme", "names")))
 
 
+def easy_keys(window: tk.Misc) -> None:
+    """Let Return press the button that has the keyboard, as everywhere in Windows."""
+    for kind in ("TButton", "TMenubutton"):
+        window.bind_class(kind, "<Return>", "event generate %W <space>")
+
+
+def wrapping(label: ttk.Label | tk.Label) -> None:
+    """Break the lines of a label where its place ends. It must fill its cell."""
+
+    def fit(event: "tk.Event[tk.Misc]") -> None:
+        if event.width > 1:
+            label.configure(wraplength=event.width)
+
+    label.bind("<Configure>", fit)
+
+
+def note(parent: tk.Misc, ui: Ui, **options: Any) -> ttk.Label:  # noqa: ANN401
+    """Return a label for something less important: grey, with lines that break by themselves."""
+    # The colour is given here, because the theme sets one that wins over a style.
+    label = ttk.Label(parent, foreground=ui.palette.subtle, justify="left", **options)
+    wrapping(label)
+    return label
+
+
 def dark_title_bar(window: tk.Misc, dark: bool) -> None:
     """Ask Windows to draw the title bar dark too (Windows 10 2004 and later)."""
     windll = getattr(ctypes, "windll", None)
@@ -247,8 +287,8 @@ def check_icon(window: tk.Misc, ticked: bool, palette: Palette) -> tk.PhotoImage
 
 
 def app_icons(window: tk.Misc) -> list[tk.PhotoImage]:
-    """Draw the app icon (a blue tile with a play sign and text lines) in three sizes."""
-    return [_image(window, size, _app_pixels(size)) for size in (64, 32, 16)]
+    """Draw the app icon, the logo of TubeText, in the sizes that Windows uses."""
+    return [_image(window, size, _app_pixels(size)) for size in APP_ICON_SIZES]
 
 
 Pixels = tuple[str, tuple[tuple[int, int], ...]]
@@ -288,17 +328,23 @@ def _check_pixels(ticked: bool, color: str, mark: str, background: str, size: in
 
 @functools.cache
 def _app_pixels(size: int) -> Pixels:
-    lines = (((0.22, 0.66), (0.78, 0.66)), ((0.22, 0.8), (0.62, 0.8)))
-    play = ((0.30, 0.20), (0.30, 0.50), (0.56, 0.35))
+    # The empty edge of the logo is left out, so that the icon is as big as others.
+    scale = (LOGO_SIZE - 2 * LOGO_EDGE) / size
 
     def paint(x: float, y: float) -> str | None:
-        if not _in_rounded_square(x, y, 0.22):
-            return None
-        if _in_triangle((x, y), play) or _on_glyph(x, y, lines, (), 0.1):
-            return "#ffffff"
-        return ACCENT
+        return logo_color(LOGO_EDGE + x * size * scale, LOGO_EDGE + y * size * scale)
 
     return _pixels(size, paint, None)
+
+
+def logo_color(x: float, y: float) -> str | None:
+    """Return the colour at a place of ``docs/assets/logo.svg``, which is 128 units wide."""
+    for box, color in reversed(LOGO_LINES):
+        if _in_box(x, y, *box):
+            return color
+    if _in_box(x, y, *LOGO_BUBBLE) or any(_in_triangle((x, y), half) for half in LOGO_TAIL):
+        return "#ffffff"
+    return LOGO_BLUE if _in_box(x, y, *LOGO_TILE) else None
 
 
 def _image(window: tk.Misc, size: int, pixels: Pixels) -> tk.PhotoImage:
@@ -365,8 +411,15 @@ def _segment_distance(point: Point, start: Point, end: Point) -> float:
 
 
 def _in_rounded_square(x: float, y: float, radius: float) -> bool:
-    cx = min(max(x, radius), 1 - radius)
-    cy = min(max(y, radius), 1 - radius)
+    return _in_box(x, y, 0, 0, 1, 1, radius)
+
+
+def _in_box(  # noqa: PLR0913
+    x: float, y: float, left: float, top: float, width: float, height: float, radius: float
+) -> bool:
+    """Tell whether a point is in a box with round corners."""
+    cx = min(max(x, left + radius), left + width - radius)
+    cy = min(max(y, top + radius), top + height - radius)
     return math.hypot(x - cx, y - cy) <= radius
 
 

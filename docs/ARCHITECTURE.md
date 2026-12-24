@@ -1,12 +1,11 @@
 # Architecture
 
-How TubeText is built, and where the 0.2 features go. SPEC.md says what it does; SECURITY.md has the rules that win over everything here.
-
-## Today
+How TubeText is built. SPEC.md says what it does; SECURITY.md has the rules that win over everything here.
 
 ```
 cli.py   gui.py   mcp_server.py + agent.py      front-ends: read input, show results
-commands.py  inbox_page.py  library_page.py  check_window.py   the other commands and pages; panel.py and background.py are shared by all pages
+commands.py  inbox_page.py  library_page.py  settings_page.py  check_window.py   the other commands and pages; panel.py and background.py are shared by all pages
+recording_window.py  pack_window.py   the questions before a recording or an AI pack, both built on dialog.py
      \   /
    services.py                  real YouTube services, or the offline demo
        |
@@ -43,11 +42,3 @@ Rules that keep it simple:
 - **Files are the truth.** Anything TubeText keeps for itself can be lost without losing a transcript.
 
 A video in a batch is a `VideoJob`: an ID and, if it needs one, its own folder, which must be inside the chosen one. A bare ID is accepted too. A caption line is a `Segment`: start, text and, if known, duration.
-
-## Planned for 0.2
-
-Each step builds on the one before it. This section shrinks as the steps land.
-
-| Step | Where it goes |
-|---|---|
-| Window | One window for all of it. |
