@@ -1624,6 +1624,7 @@ def test_settings_changed_while_a_playlist_is_looked_up(playlist_app: App) -> No
     assert app.choices.message.get() == settings_page.NEXT_RUN
     wait_until(app, lambda: app.picker is not None)
     assert app.picker is not None
+    assert app.about_english.get() == gui.WITH_GOOGLE  # when the user decides
     app.picker.accept()
     assert app.about_english.get() == gui.WITH_GOOGLE
     wait_until(app, done(app))
@@ -1688,6 +1689,39 @@ def test_a_settings_file_that_is_damaged_later(
     press(app, "Clean text")
     assert stored.read_bytes() == before  # it may hold something else, so it is left alone
     assert app.choices.message.get() == settings_page.NOT_STORED
+
+
+def test_a_run_tells_about_a_damaged_settings_file(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    app = make_app()
+    (tmp_path / "config.json").write_text("{", "utf-8")
+    app.timestamps.set(False)
+    type_links(app, VIDEO_IDS[0])
+    app.start()
+    wait_until(app, done(app))
+    assert app.message.get() == settings_page.REPLACED
+    app.start()
+    wait_until(app, done(app))
+    assert app.message.get() == ""
+
+
+@pytest.mark.parametrize(("left", "expected"), [(-300, 0), (-1000, -950)])
+def test_a_dialog_at_the_left_edge(
+    make_app: Callable[..., App], root: tk.Toplevel, left: int, expected: int
+) -> None:
+    app = make_app()
+    dialog = recording_window.RecordingDialog(
+        root, app.ui, app.settings, [Path("a.mp3")], lambda _choice: None
+    )
+    window: Any = dialog.window
+    placed: list[str] = []
+    window.winfo_reqwidth, window.deiconify = lambda: 500, lambda: None
+    window.geometry = placed.append
+    root.winfo_rootx, root.winfo_width = lambda: left, lambda: 600  # type: ignore[method-assign]
+    dialog.show(dialog.language_list)
+    assert placed[0].split("+")[1] == str(expected)
+    dialog.cancel()
 
 
 def test_long_names_of_recordings(make_app: Callable[..., App], root: tk.Toplevel) -> None:

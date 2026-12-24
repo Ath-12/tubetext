@@ -109,6 +109,8 @@
 | D105 | Timestamps, clean text, side by side and Google Translate are on a Settings page. The Save page keeps links, folder, format and English | Six checkboxes hid the three steps. Those four are chosen once. What sends data to Google is still said on the Save page, because the user should see it where it happens. |
 | D106 | The window stores only the settings that were changed in it | Another TubeText program can store something meanwhile, such as the speech model. |
 | D107 | The dialogs offer what the command line offers, and no more | One place for the rules (the core), and nobody has to use a terminal. |
+| D108 | A run goes on with the Google setting it began with, also while a playlist is looked up, and both pages say so | The captions go where the window said at the start. Stop ends it at once. |
+| D109 | The mouse wheel never changes the choice of a closed list | It happened unnoticed while a page was scrolled, and the wrong format was then remembered. |
 
 ## Open questions for Atharva
 (Claude Code: add questions here instead of stopping, unless CLAUDE.md says to stop.)

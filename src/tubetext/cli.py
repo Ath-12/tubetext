@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Return the command-line argument parser."""
     parser = argparse.ArgumentParser(
         prog="tubetext",
-        description="Save YouTube transcripts as Markdown or text files.",
+        description="Save YouTube transcripts as files that you can read, search and give to AI.",
         epilog="Without any arguments, the window opens. More commands: "
         + ", ".join(f"tubetext {name}" for name in commands.COMMANDS)
         + " (add --help to any of them).",

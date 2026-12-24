@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] — not released yet
+
+TubeText was a downloader. Now it is a library: playlists, search, files for AI programs and your own recordings. Files and settings from 0.1.1 stay as they are.
 
 ### Added
 - **Playlists.** Paste a playlist link in the window or on the command line. You see the name and the videos first and can leave some out. The videos go into a folder named after the playlist, and each file says which playlist it came from and at which position. A run takes 50 videos; the next run goes on with the rest.
@@ -26,6 +28,10 @@
 ### Fixed
 - Captions that have only notes such as `[Music]` are no longer saved as an empty transcript.
 - The window opens even if its theme files can only be read halfway.
+
+### Good to know
+- This version was built and tested with made-up videos and saved answers. Real runs against YouTube, a real speech model and real AI programs still have to be tried.
+- If you go back to 0.1.1, your files stay as they are. But if SRT, WebVTT or JSON is the chosen format, 0.1.1 doesn't know it and starts with its default settings, where Google Translate is on. It says so and keeps a copy of yours.
 
 ## [0.1.1] — 2026-12-10
 

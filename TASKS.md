@@ -95,19 +95,39 @@ If that file is missing, build everything with mocks and leave network tests ski
 
 ---
 
-## v2 backlog (do NOT build in v0.1.0)
+## M10 — Version 0.2.0: from downloader to library
+Built on branches `night/01-groundwork` to `night/12-release-ready`, one on top of the other.
+- [x] Groundwork: a batch takes jobs with their own folder; captions keep their duration
+- [x] Playlists: look first, choose, save into a folder, go on in the next run (SPEC §5.1)
+- [x] Inbox: remembered playlists, `tubetext sync`, one fetch at a time (§5.3)
+- [x] Clean text and `tubetext clean` (§7.4)
+- [x] SRT, WebVTT, JSON (§7.7); original and English side by side, `tubetext pair` (§7.6)
+- [x] AI pack, `tubetext pack` (§7.8)
+- [x] Library search, `tubetext search` (§7.9)
+- [x] Doctor, `tubetext doctor` and **Check** (§10.1)
+- [x] MCP server for AI programs, extra `mcp` (§10.2, docs/MCP.md)
+- [x] Recordings, `tubetext transcribe`, extra `speech` (§10.3)
+- [x] Window with four pages, dialogs for recordings and packs, scrolling on small screens (§4.1)
+- [x] Version 0.2.0, documents, upgrade from 0.1.1, clean installs
+- [ ] **Atharva:** the first real runs: a playlist with `--preview`, a sync, a video with chapters in clean style, one Google translation, one recording with a speech model, Claude Desktop or Codex with the server
+- [ ] **Atharva:** pull requests into `dev`, then `dev → main`; CI runs only for `main`, or by hand
+- [ ] **Atharva:** release date in CHANGELOG, Release `v0.2.0`
+
+---
+
+## Backlog
 1. ~~Playlists~~ (done for 0.2). Channels are still open
-2. No-captions videos → local Whisper (`faster-whisper`, runs offline, free). Optional extra `[whisper]`. Downloads audio only, to temp, deleted after.
+2. Videos without captions. Recordings on the disk are done for 0.2, but TubeText never downloads the sound of a video (SPEC §3)
 3. Last-resort browser fallback (Playwright reading the transcript panel) — only if real-world failure rate is high
 4. Clipboard watcher: copy a YouTube link anywhere → auto-saved
 5. Per-video "save to" override in the batch list
-6. One combined file per batch option
+6. ~~One combined file per batch option~~ Done for 0.2: the AI pack
 7. Optional AI summary at the top of each file (user's own API key, off by default)
 8. Windows installer / single `.exe` (PyInstaller) so non-Python users can use it
 9. ~~Publish to PyPI via Trusted Publishing~~ Done: 0.1.1 published 2026-12-10 (D60)
 10. Warn when a track's language uses a non-Latin script but the text is almost all Latin letters (e.g. English text uploaded as Tamil)
 11. Offline translator option (e.g. Argos Translate) as a no-network fallback, so English never depends on Google
-12. Make the app icon (drawn in code, `look.py`) match the new logo in `docs/assets/logo.svg`
+12. ~~Make the app icon match the new logo~~ Done for 0.2
 
 ---
 
@@ -142,6 +162,17 @@ If that file is missing, build everything with mocks and leave network tests ski
 - 100 % and 150 % screen scaling, and switching Windows between light and dark while the app is open.
 - A stranger following the README quick start: I followed it in a fresh environment, but from the built wheel, not from a downloaded ZIP.
 - Installing on a computer without Python.
+
+## What was tested / what wasn't (v0.2.0)
+
+**Tested without the internet:** 1,600+ unit tests, ruff, mypy (as Windows and as Linux), pip-audit, all on Windows 11 with Python 3.13; the unit tests also with Python 3.12. The window in demo mode with screenshots (light and dark; 100, 125 and 200 %). The upgrade from an installed 0.1.1 with its settings and files, some of them renamed, edited and moved. Fresh installs from the wheel: base, `mcp` and `speech`. 65 runs killed at random moments: nothing damaged, nothing saved twice.
+
+**Not tested:**
+- Anything against the real YouTube or Google Translate. Playlists were built against one recorded answer and the source code of yt-dlp.
+- Accuracy of recordings: no speech model was downloaded, so real speech was never recognised. The decoding of sound was tested with made-up tones.
+- Claude Desktop, Codex and other AI programs: the server was only asked by the client of the MCP library.
+- SRT and WebVTT in a real video player, and an AI pack in a real AI.
+- Windows Task Scheduler itself; Python 3.11; Linux (types only); a screen reader; two screens with different scaling.
 
 ## Session log
 (Claude Code: one line per session — date · finished · next · problems)

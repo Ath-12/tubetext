@@ -233,8 +233,12 @@ def _describe_clean(parser: argparse.ArgumentParser) -> None:
 
 
 def _clean(arguments: argparse.Namespace, _session: Session) -> int:
-    made = passed = failed = 0
-    for result in clean_copies(arguments.paths, another=arguments.force):
+    paths = _existing(arguments.paths)
+    if not paths:
+        return EXIT_BAD_INPUT
+    made = passed = 0
+    failed = len(arguments.paths) - len(paths)
+    for result in clean_copies(paths, another=arguments.force):
         if result.copy is not None:
             made += 1
             print(f"Saved: {result.copy}")
@@ -270,8 +274,12 @@ def _describe_pair(parser: argparse.ArgumentParser) -> None:
 
 
 def _pair(arguments: argparse.Namespace, _session: Session) -> int:
-    made = passed = failed = 0
-    for result in make_pairs(arguments.folders, arguments.format, another=arguments.force):
+    folders = _existing(arguments.folders)
+    if not folders:
+        return EXIT_BAD_INPUT
+    made = passed = 0
+    failed = len(arguments.folders) - len(folders)
+    for result in make_pairs(folders, arguments.format, another=arguments.force):
         if result.file is not None:
             made += 1
             print(f"Saved: {result.file}")
@@ -330,11 +338,16 @@ def _pack_size(text: str) -> int:
     return size
 
 
+def _existing(paths: Sequence[Path]) -> list[Path]:
+    """Return the files and folders that exist, and tell the user about the others."""
+    for path in paths:
+        if not path.exists():
+            complain(f"{path}: There is no such file or folder.")
+    return [path for path in paths if path.exists()]
+
+
 def _pack(arguments: argparse.Namespace, _session: Session) -> int:
-    missing = [path for path in arguments.paths if not path.exists()]
-    for path in missing:
-        complain(f"{path}: There is no such file or folder.")
-    if missing:
+    if len(_existing(arguments.paths)) < len(arguments.paths):
         return EXIT_BAD_INPUT
     first: Path = arguments.paths[0].resolve()
     home = first if first.is_dir() else first.parent

@@ -18,7 +18,7 @@ Then ask where the program is. You need this path below:
 where.exe tubetext-mcp
 ```
 
-The path looks like `C:\Users\<you>\.local\bin\tubetext-mcp.exe`. Choose your library folder first: open TubeText, **Browse**, tick **Make this my default**, and save one video. The AI can't change that folder.
+The path looks like `C:\Users\<you>\.local\bin\tubetext-mcp.exe`. Choose your library folder first: open TubeText, then **Settings** → **Change…**. The AI can't change that folder.
 
 ## 2. Connect your AI program
 

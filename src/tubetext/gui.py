@@ -129,6 +129,7 @@ class App:
         self._listed: _Listed | None = None
         self._left = 0
         self._halted = False
+        self._notice = ""  # about the settings file, told when the run is over
         self._recordings_run = False
         self._model: dict[str, object] = {}
         self.state_folder = state_folder or services.state_folder(self.demo)
@@ -543,6 +544,7 @@ class App:
             if self._links.video_ids:
                 self._save(self._single_links(), ())
             return
+        self._tell_about_english(self._with_google)  # it may have been changed meanwhile
         self.picker = PlaylistPicker(
             self.root,
             listed.plans,
@@ -558,12 +560,13 @@ class App:
         self.picker = None
         if plans is None:
             self.message.set("Nothing was saved.")
+            self._tell_about_english()
             return
         self._save(links, plans)
 
     def _save(self, links: Links, plans: tuple[Plan, ...]) -> None:
         """Start saving the pasted videos and the chosen videos of the playlists."""
-        self._tell_about_english(self._with_google)  # it may have been changed since the start
+        self._tell_about_english(self._with_google)
         jobs, left = first_jobs(links, plans, self.settings.max_batch)
         self._left, self._halted, self._recordings_run = left, False, False
         titles = {video.video_id: video.title for plan in plans for video in plan.playlist.videos}
@@ -639,6 +642,9 @@ class App:
             limit, force = self.settings.max_batch, self._options.force
             left = left_over(self._left, again, limit, halted=self._halted, force=force)
             self.message.set(reason + left)
+        if self._notice and self.picker is None:
+            self.message.set(f"{self.message.get()} {self._notice}".strip())
+            self._notice = ""
 
     def _remember_choices(self, **more: object) -> str:
         """Store what the user chose, on any page. Returns what the user should know about it."""
@@ -667,6 +673,7 @@ class App:
             if to_store is None or not save_settings(to_store, self._settings_file):
                 return NOT_STORED
             self._unsaved, self._must_save = {}, False
+        self._notice = notice or self._notice
         return notice
 
     def _to_store(self) -> tuple[Settings | None, str]:
@@ -693,7 +700,8 @@ class App:
         """Store the choices of the Settings page. Returns what the user should know about it."""
         if not self.running:  # otherwise when the run is over: it goes on as it began
             self._tell_about_english()
-        return self._remember_choices()
+        notice, self._notice = self._remember_choices(), ""  # shown on the Settings page
+        return notice
 
     def set_default_folder(self, folder: Path) -> str:
         """Remember another default folder. The Save page follows if it showed the old one."""

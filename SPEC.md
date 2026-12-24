@@ -1,4 +1,4 @@
-# SPEC.md — TubeText v0.2 (in progress)
+# SPEC.md — TubeText v0.2
 
 ## 1. Problem
 Getting a YouTube transcript today means: open the video → open the transcript panel → copy → paste into a file → save in the right folder. If the captions are in Hindi (or any other language), translate it as well. This is repeated for every video.
@@ -6,10 +6,12 @@ Getting a YouTube transcript today means: open the video → open the transcript
 ## 2. Goal
 Paste one or many YouTube links → pick a folder (or use the default) → pick Markdown or Text → click one button → get one transcript file per video (plus an English file when the video is not in English), saved in that folder.
 
+Since 0.2 also: keep playlists up to date, find words in everything that was saved, hand it to an AI, and turn recordings on the disk into the same kind of file.
+
 No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
 
 ## 3. Non-goals for v0.1.0 (go in the v2 backlog, TASKS.md)
-- Playlists (added in 0.2, §5.1) and channels
+- Channels (playlists were added in 0.2, §5.1)
 - Transcribing videos with no captions. Recordings on your own disk: added in 0.2, §10.3. Sound from YouTube is never downloaded.
 - Driving a real browser (Playwright) as a last-resort fallback
 - PDF output
@@ -17,7 +19,7 @@ No API keys. No accounts. No cost. Runs on the user's own Windows laptop.
 - Hosting it on a server (YouTube blocks most cloud IPs; this tool is local by design)
 
 ## 4. Users and front-ends
-One shared core engine, two front-ends:
+One shared core engine and three front-ends: the window, the command line, and a server for AI programs (§10.2):
 
 ### 4.1 Desktop window (main way to use it)
 Launched with `tubetext` (no arguments) or from a desktop shortcut. The **Check** button at the top opens the doctor (§10.1). One window with four pages: **Save**, **Inbox** (§5.3), **Library** (§7.9) and **Settings**. The Save page, top to bottom:
@@ -184,7 +186,7 @@ transcript_source: "auto-generated"
 translated_from: null
 companion_file: "How Transformers Work [abc123DEF45].en.md"
 fetched_at: "2026-11-25T14:03:00+05:30"
-tool: "tubetext 0.1.0"
+tool: "tubetext 0.2.0"
 ---
 
 # How Transformers Work
@@ -217,7 +219,7 @@ Channel: Some Channel (https://www.youtube.com/@somechannel)
 Video: https://www.youtube.com/watch?v=abc123DEF45
 Uploaded: 2026-03-14   Length: 18:42
 Language: Hindi (auto-generated captions)
-Fetched: 2026-11-25 14:03 by tubetext 0.1.0
+Fetched: 2026-11-25 14:03 by tubetext 0.2.0
 ----------------------------------------
 
 [00:00] text …
@@ -344,34 +346,7 @@ Rotating log at `platformdirs.user_log_dir("tubetext", appauthor=False)/tubetext
 - Before every run the user is reminded to record and transcribe only people who have agreed to it.
 
 ## 11. Project layout
-```
-tubetext/
-├─ pyproject.toml
-├─ README.md  LICENSE  SECURITY.md  SPEC.md  TASKS.md  DECISIONS.md  CHANGELOG.md  CLAUDE.md
-├─ .gitignore
-├─ .github/workflows/ci.yml
-├─ .github/dependabot.yml
-├─ src/tubetext/
-│  ├─ __init__.py          # __version__
-│  ├─ __main__.py          # python -m tubetext
-│  ├─ cli.py               # argparse front-end; no args → launch GUI
-│  ├─ gui.py               # tkinter front-end
-│  └─ core/
-│     ├─ models.py         # dataclasses: VideoMeta, Segment, Transcript, Result
-│     ├─ urls.py           # parse/validate links → video IDs
-│     ├─ metadata.py       # yt-dlp info + oEmbed fallback
-│     ├─ engines.py        # engine A, engine B, common interface
-│     ├─ languages.py      # track selection + translation logic
-│     ├─ formatters.py     # markdown / text rendering
-│     ├─ files.py          # safe names, unique paths, atomic writes
-│     ├─ config.py         # load/save settings
-│     ├─ errors.py         # error types + plain-English messages
-│     └─ pipeline.py       # process_batch(): ties it all together, emits progress events
-└─ tests/
-   ├─ test_urls.py  test_files.py  test_formatters.py  test_languages.py
-   ├─ test_pipeline.py  test_config.py  test_security.py
-   └─ test_network.py      # @pytest.mark.network, real videos
-```
+`src/tubetext/core/` holds the engine and knows no front-end; the front-ends lie next to it; `tests/` has one file per part, and `test_security.py` checks the rules of SECURITY.md. What each file is for: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## 12. Quality bar
 - `ruff` clean, `mypy --strict` clean on `src/tubetext/core`.

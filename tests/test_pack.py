@@ -77,6 +77,18 @@ def test_everything_is_in_the_pack_in_order(tmp_path: Path, file_format: str) ->
     assert "[00:30]" in text or "[03:" in text
 
 
+def test_the_contents_tell_versions_of_a_video_apart(tmp_path: Path) -> None:
+    for number, language in ((1, "hi"), (1, "en"), (2, "en")):
+        save(tmp_path, number, language)
+    text = read(make_pack(choose_files([tmp_path], "both"), tmp_path, PackOptions("Both")))
+    contents = text[text.index("## Contents") : text.index("<transcript>\n")]
+    assert re.findall(r"^- .*$", contents, re.MULTILINE)[:3] == [
+        "- Transcript 1 of 3: Lesson 1 (EN)",
+        "- Transcript 2 of 3: Lesson 1 (HI)",
+        "- Transcript 3 of 3: Lesson 2",
+    ]
+
+
 def test_order_of_a_playlist(tmp_path: Path) -> None:
     for number, position in ((1, 12), (2, 3), (3, 1)):
         save(tmp_path, number, position=position, file_format="txt" if number == 2 else "md")

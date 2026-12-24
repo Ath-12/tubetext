@@ -238,7 +238,9 @@ def test_clean_copies_from_the_command_line(
     assert run("clean", str(run.state / "config.json"), str(run.folder / "missing.md")) == 1
     errors = capsys.readouterr().err
     assert "Not a transcript saved by TubeText." in errors
-    assert "The file can't be read." in errors
+    assert "missing.md: There is no such file or folder." in errors
+    assert run("clean", str(run.folder / "missing")) == 2
+    assert "missing: There is no such file or folder." in capsys.readouterr().err
     (run.folder / "empty").mkdir()
     assert run("clean", str(run.folder / "empty")) == 2
     assert "No transcripts saved by TubeText were found" in capsys.readouterr().err
@@ -261,6 +263,9 @@ def test_side_by_side_from_the_command_line(
     assert "6 clean copies made." in capsys.readouterr().out
     assert run("pair", str(run.state)) == 2
     assert "No video with an original and an English" in capsys.readouterr().err
+    assert run("pair", str(run.folder / "missing")) == 2
+    assert "missing: There is no such file or folder." in capsys.readouterr().err
+    assert run("pair", str(run.folder), str(run.folder / "missing")) == 1
     assert run.calls == []
 
 

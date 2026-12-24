@@ -6,7 +6,8 @@ The text of a video is quoted material that anybody can have written. It stands 
 
 import logging
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -69,6 +70,7 @@ class Pack:
 class _Video:
     number: int
     title: str
+    language: str
     facts: tuple[str, ...]
     blocks: tuple["_Block", ...]
     has_times: bool
@@ -234,6 +236,7 @@ def _video(number: int, saved: SavedText, options: PackOptions) -> _Video:
     return _Video(
         number,
         short(header.get("title")) or video_id,
+        short(header.get("language_name") or header.get("language")),
         tuple(map(escape_markdown, facts)),
         tuple(_blocks(saved, timestamps=has_times)),
         has_times,
@@ -301,7 +304,7 @@ def _divide(videos: Sequence[_Video], room: int | None) -> list[list[_Piece]]:
 def _size(piece: _Piece) -> int:
     # The title is in the list of contents too.
     title = escape_markdown(piece.video.title)
-    about_it = [title, title, *piece.video.facts]
+    about_it = [title, title, piece.video.language, *piece.video.facts]
     return estimate_tokens("\n".join(about_it)) + 100 + sum(block.tokens for block in piece.blocks)
 
 
@@ -386,7 +389,7 @@ def _render(
         *([_TIMES, ""] if any(piece.video.has_times for piece in pieces) else []),
         "## Contents",
         "",
-        *(f"- {_place(piece, count)}: {escape_markdown(piece.video.title)}" for piece in pieces),
+        *(f"- {_place(piece, count)}: {title}" for piece, title in _titles(pieces)),
         "",
         *_other_parts(parts, number),
     ]
@@ -406,6 +409,15 @@ def _render(
         ("tool", TOOL),
     ]
     return f"{front_matter(values)}\n{text}".rstrip("\n") + "\n"
+
+
+def _titles(pieces: Sequence[_Piece]) -> Iterator[tuple[_Piece, str]]:
+    """Return what the contents call each piece: with the language, if a title comes twice."""
+    names = Counter(title for title, _number in {(p.video.title, p.video.number) for p in pieces})
+    for piece in pieces:
+        video = piece.video
+        both = names[video.title] > 1 and video.language
+        yield piece, escape_markdown(f"{video.title} ({video.language})" if both else video.title)
 
 
 def _transcripts(count: int) -> str:

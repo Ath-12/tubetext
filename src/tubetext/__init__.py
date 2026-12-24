@@ -1,3 +1,3 @@
-"""TubeText: save YouTube transcripts as Markdown or text files."""
+"""TubeText: a library of transcripts from YouTube and your own recordings, as plain files."""
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
