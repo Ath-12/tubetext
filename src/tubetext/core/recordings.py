@@ -15,7 +15,7 @@ from tubetext.core import formatters
 from tubetext.core.files import (
     FileSafetyError,
     build_path,
-    ensure_folder,
+    check_writable,
     find_saved,
     write_files,
 )
@@ -69,7 +69,7 @@ def transcribe(
         if files:
             return Result(source_id, Status.SKIPPED, files, SAVED_BEFORE, used_network=False)
         # Before hours of work: can it be saved at all? The longest name counts.
-        root = ensure_folder(options.folder)
+        root = check_writable(options.folder)
         title = single_line(path.stem) or source_id
         build_path(root, title, source_id, "haw", options.file_format)
         speech = recognizer.recognize(path, language, on_progress, stop)

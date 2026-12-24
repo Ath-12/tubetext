@@ -190,16 +190,16 @@ def download(
     """
     try:
         folder = ensure_folder(model_folder(root, model))
-        missing = [file for file in model.files if not _has(folder / file.name, file, stop)]
-        needed = sum(file.size - _size(_part(folder, file)) for file in missing)
-        if shutil.disk_usage(folder).free < needed + _SPARE:
-            raise SpeechError(
-                f"There isn't enough space for the speech model in {folder}. "
-                f"It needs {megabytes(needed + _SPARE)}. Choose another place."
-            )
         with file_lock(folder / "download.lock") as free:
             if not free:
                 raise SpeechError("Another TubeText is downloading this speech model just now.")
+            missing = [file for file in model.files if not _has(folder / file.name, file, stop)]
+            needed = sum(file.size - _size(_part(folder, file)) for file in missing)
+            if shutil.disk_usage(folder).free < needed + _SPARE:
+                raise SpeechError(
+                    f"There isn't enough space for the speech model in {folder}. "
+                    f"It needs {megabytes(needed + _SPARE)}. Choose another place."
+                )
             done = model.size - sum(file.size for file in missing)
             for file in missing:
                 _get(folder, model, file, session, partial(_tell, progress, done, model.size), stop)

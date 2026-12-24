@@ -192,6 +192,20 @@ def ensure_folder(folder: Path) -> Path:
     return folder.resolve()
 
 
+def check_writable(folder: Path) -> Path:
+    """Create the folder if needed, and make sure that files can be made in it."""
+    root = ensure_folder(folder)
+    own = root / f".tubetext-{secrets.token_hex(8)}.tmp"
+    try:
+        own.open("xb").close()
+    except OSError as error:
+        raise FileSafetyError(f"No files can be saved in this folder: {folder}") from error
+    finally:
+        with contextlib.suppress(OSError):
+            own.unlink(missing_ok=True)
+    return root
+
+
 def write_files(
     folder: Path,
     title: str,

@@ -4,6 +4,7 @@ Without the optional part, the tests that need it are skipped.
 """
 
 import math
+import random
 import re
 import struct
 import threading
@@ -16,7 +17,7 @@ from typing import Any
 import pytest
 
 from tubetext.core import speech
-from tubetext.core.speech import LANGUAGES, RATE, Part, Whisper, language_code, read_sound
+from tubetext.core.speech import DAMAGED, LANGUAGES, RATE, Part, Whisper, language_code, read_sound
 from tubetext.core.speech_models import SpeechError, StoppedError
 
 
@@ -40,23 +41,25 @@ def sound(path: Path, notes: list[str] | None = None) -> list[Part]:
         return list(read_sound(file, threading.Event(), [] if notes is None else notes))
 
 
-def encode(path: Path, file_format: str, codec: str, *tracks: list[tuple[int, int]]) -> Path:
+def encode(
+    path: Path, file_format: str, codec: str, *tracks: list[tuple[int, int]], rate: int = 48000
+) -> Path:
     """Write tracks with a tone from one second to another, each with silence of its own around."""
     av, numpy = pytest.importorskip("av"), pytest.importorskip("numpy")
     with av.open(str(path), "w", format=file_format) as container:
-        streams = [container.add_stream(codec, rate=48000, layout="mono") for _ in tracks]
+        streams = [container.add_stream(codec, rate=rate, layout="mono") for _ in tracks]
         for stream, spans in zip(streams, tracks, strict=True):
             for start, end in spans:
-                tone = 9000 * numpy.sin(numpy.arange((end - start) * 48000) / 20)
+                tone = 9000 * numpy.sin(numpy.arange((end - start) * rate) / 20)
                 frame = av.AudioFrame.from_ndarray(
                     tone.astype("int16").reshape(1, -1), format="s16", layout="mono"
                 )
-                frame.rate, frame.pts = 48000, start * 48000
-                frame.time_base = Fraction(1, 48000)
+                frame.rate, frame.pts = rate, start * rate
+                frame.time_base = Fraction(1, rate)
                 for piece in av.AudioResampler(
                     format=stream.codec_context.format,
                     layout="mono",
-                    rate=48000,
+                    rate=rate,
                     frame_size=stream.codec_context.frame_size,
                 ).resample(frame):
                     container.mux(stream.encode(piece))
@@ -140,7 +143,104 @@ def test_a_file_that_ends_too_early_is_told(tmp_path: Path, file_format: str, co
     notes: list[str] = []
     (part,) = sound(path, notes)
     assert 25 < len(part.sound) / RATE < 35
-    assert re.fullmatch(r"Sound could be read up to 00:\d\d, but .* last 01:00\..*", notes[0])
+    assert re.fullmatch(r"The sound ends at 00:\d\d, but .* last 01:00\..*", notes[0])
+
+
+def ends(parts: list[Part]) -> float:
+    return parts[-1].start + len(parts[-1].sound) / RATE
+
+
+@pytest.mark.parametrize(
+    ("file_format", "codec"),
+    [("ac3", "ac3"), ("matroska", "aac"), ("mpegts", "aac"), ("ipod", "aac"), ("flv", "aac")],
+)
+def test_damage_anywhere_does_not_make_a_file_unreadable(
+    tmp_path: Path, file_format: str, codec: str
+) -> None:
+    """Damaged packets end in all kinds of errors, not only in "invalid data"."""
+    path = encode(tmp_path / "recording", file_format, codec, [(0, 60)])
+    good, noted, chance = path.read_bytes(), 0, random.Random(1)  # noqa: S311 - no secret
+    for number in range(16):
+        content = bytearray(good)
+        for _place in range(
+            400 if number % 4 == 0 else 40
+        ):  # not in the first or last part, where the structure is
+            content[chance.randrange(len(good) // 5, len(good) * 4 // 5)] = chance.randrange(256)
+        path.write_bytes(content)
+        notes: list[str] = []
+        end = ends(sound(path, notes))
+        assert end == pytest.approx(60, abs=4) or notes  # what is missing at the end is told
+        noted += DAMAGED in notes
+    assert noted
+
+
+def test_a_file_with_nothing_but_damage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("av")
+
+    def nothing(_av: object, _container: object, _stop: object, lost: list[int]) -> list[Any]:
+        lost[0] = 1
+        return []
+
+    monkeypatch.setattr(speech, "_pieces", nothing)
+    with pytest.raises(SpeechError, match="not a sound or video file"):
+        sound(write_wav(tmp_path / "a.wav", 1))
+
+
+def test_two_files_put_together(tmp_path: Path) -> None:
+    first = encode(tmp_path / "a.mp3", "mp3", "mp3", [(0, 10)])
+    second = encode(tmp_path / "b.mp3", "mp3", "mp3", [(0, 10)], rate=22050)
+    first.write_bytes(first.read_bytes() + second.read_bytes())
+    assert ends(sound(first)) == pytest.approx(20, abs=1)
+
+
+@pytest.mark.parametrize(
+    ("file_format", "codec", "spans"),
+    [
+        ("adts", "aac", [(0, 120)]),  # its length is only a guess
+        ("matroska", "aac", [(60, 70)]),  # counts from 0, and the sound starts at 60
+    ],
+)
+def test_no_false_alarm(
+    tmp_path: Path, file_format: str, codec: str, spans: list[tuple[int, int]]
+) -> None:
+    notes: list[str] = []
+    parts = sound(encode(tmp_path / "a", file_format, codec, spans), notes)
+    assert ends(parts) == pytest.approx(spans[-1][1] - spans[0][0], abs=0.3)
+    assert notes == []
+
+
+def in_time(times: list[float | None], whole: float | None = None) -> list[tuple[int, float]]:
+    """Give pieces of one second and return the seconds at which they are placed."""
+    placed, clock = [], 0.0
+    for number, (gap, piece) in enumerate(
+        speech._in_time(((time, range(RATE)) for time in times), whole)
+    ):
+        clock += gap / RATE
+        placed.append((number, clock))
+        clock += len(piece) / RATE
+    return placed
+
+
+@pytest.mark.parametrize(
+    ("times", "whole", "expected"),
+    [
+        ([0, 1, 2], None, [0, 1, 2]),
+        ([None, None], None, [0, 1]),
+        ([5400, 1, 2, 3], None, [0, 1, 2, 3]),  # one wrong time, at the start
+        ([0, 5400, 5401, 3, 4], None, [0, 1, 2, 3, 4]),  # wrong for a moment
+        ([0, 1, 20, 3, 4], None, [0, 1, 2, 3, 4]),
+        ([0, 100, 101, 102], None, [0, 100, 101, 102]),  # a real gap, up to the end
+        ([0, 100, 200, 300], None, [0, 100, 200, 300]),  # one after another
+        ([0, *range(100, 120)], None, [0, *range(100, 120)]),
+        ([0, *range(100, 120)], 21, [*range(21)]),  # later than the file is long
+        ([0, 1, 0, 0, 0], None, [0, 1, 2, 3, 4]),  # never back
+        ([-50, -49, 2], None, [0, 1, 2]),
+    ],
+)
+def test_wrong_times_do_not_move_the_rest(
+    times: list[float | None], whole: float | None, expected: list[float]
+) -> None:
+    assert [place for _number, place in in_time(times, whole)] == expected
 
 
 def test_gaps_keep_the_times_right(tmp_path: Path) -> None:

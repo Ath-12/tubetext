@@ -1,8 +1,10 @@
 """Tests for downloading speech models. Nothing is downloaded: Hugging Face is made up."""
 
+import contextlib
 import hashlib
 import threading
 from collections import namedtuple
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -247,3 +249,21 @@ def test_a_model_that_was_copied_is_checked_first(tmp_path: Path, server: Server
     get(tmp_path, server)
     assert is_there(tmp_path, MODEL)
     assert server.asked == []  # only checked
+
+
+def test_another_program_was_faster(
+    tmp_path: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is missing is looked up only when no other TubeText is loading the same."""
+    real = speech_models.file_lock
+
+    @contextlib.contextmanager
+    def late(path: Path) -> Iterator[bool]:
+        monkeypatch.setattr(speech_models, "file_lock", real)
+        get(tmp_path, server)
+        with real(path) as free:
+            yield free
+
+    monkeypatch.setattr(speech_models, "file_lock", late)
+    get(tmp_path, server)
+    assert len(server.asked) == 2

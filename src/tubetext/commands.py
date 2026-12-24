@@ -581,17 +581,20 @@ def _prepare_model(settings: Settings, *, sure: bool) -> None:
     )
     if not sure and not _says_yes("Download it now? [y/N] "):
         raise SpeechError("Nothing was downloaded. To agree beforehand, use --download-model.")
-    _remember_model(settings)  # also if the download is cut off: it goes on in the same place
-    last = time.monotonic()
+    last, remembered = time.monotonic(), False
 
     def report(done: int, whole: int) -> None:
-        nonlocal last
+        nonlocal last, remembered
+        if not remembered:  # the folder was accepted; after a break it goes on in the same place
+            _remember_model(settings)
+            remembered = True
         if time.monotonic() - last > PROGRESS_SECONDS:
             last = time.monotonic()
             print(f"  {megabytes(done)} of {megabytes(whole)}", flush=True)
 
     with ModelSession() as network:
         download(root, model, network, report, threading.Event())
+    _remember_model(settings)
     print("The speech model is ready.")
 
 

@@ -39,11 +39,15 @@ NOT_READABLE = "This is not a sound or video file that TubeText can read."
 NO_SOUND = "This file has no sound."
 MORE_TRACKS = "This file has {} sound tracks; only the first one was used."
 CUT_SHORT = (
-    "Sound could be read up to {}, but the file seems to last {}. It may be damaged, and the end "
-    "may be missing."
+    "The sound ends at {}, but the file seems to last {}. If more was said, the file is damaged "
+    "or incomplete."
 )
+DAMAGED = "Parts of this file are damaged, so some words may be missing."
 _GAP, _LONG_GAP = 0.3, 30  # seconds without sound, as the times in the file say
+_PROOF = 5  # seconds of sound that must agree with a gap before it is believed
 _MISSING_SECONDS, _MISSING_SHARE = 5, 0.05
+_ONLY_GUESSED = {"aac", "ac3", "eac3", "amr"}  # these files don't say how long they are
+_LOST_PACKETS = 3  # one or two at the start or end are usual where a file was cut
 
 _LANGUAGES = """
 af Afrikaans|am Amharic|ar Arabic|as Assamese|az Azerbaijani|ba Bashkir|be Belarusian|bg Bulgarian
@@ -198,11 +202,18 @@ def read_sound(file: BinaryIO, stop: threading.Event, notes: list[str]) -> Itera
             if len(tracks) > 1:
                 notes.append(MORE_TRACKS.format(len(tracks)))
             whole = _length(av, container)
-            end = 0.0
-            for part in _parts(numpy, _pieces(av, container, stop), whole):
+            sure = whole if container.format.name not in _ONLY_GUESSED else None
+            end, lost = 0.0, [0]
+            pieces = _in_time(_pieces(av, container, stop, lost), sure)
+            for part in _parts(numpy, pieces, whole):
                 end = part.start + len(part.sound) / RATE
                 yield part
-            if whole and whole - end > max(_MISSING_SECONDS, whole * _MISSING_SHARE):
+            if not end and lost[0]:
+                raise SpeechError(NOT_READABLE)
+            if lost[0] >= _LOST_PACKETS:
+                _log.info("%s damaged packets were left out", lost[0])
+                notes.append(DAMAGED)
+            if sure and whole and whole - end > max(_MISSING_SECONDS, whole * _MISSING_SHARE):
                 times = (timestamp(int(seconds), whole >= 3600) for seconds in (end, whole))
                 notes.append(CUT_SHORT.format(*times))
     except av.error.FFmpegError as error:
@@ -215,29 +226,75 @@ def _length(av: Any, container: Any) -> float | None:  # noqa: ANN401
     track = container.streams.audio[0]
     if track.duration and track.time_base:
         return float(track.duration * track.time_base)
-    return container.duration / av.time_base if container.duration else None
+    if not container.duration:
+        return None
+    # Some formats count from 0 and not from where the sound starts.
+    length = float(container.duration / av.time_base) - _begin(av, container)
+    return length if length > 0 else None
+
+
+def _begin(av: Any, container: Any) -> float:  # noqa: ANN401
+    return max(float((container.start_time or 0) / av.time_base), 0.0)
+
+
+def _in_time(
+    pieces: Iterator[tuple[float | None, Any]], whole: float | None
+) -> Iterator[tuple[int, Any]]:
+    """Yield the sound, each piece with the gap before it, in samples.
+
+    One wrong time in a damaged file must not move everything after it. So a gap counts only if
+    the times of the next seconds don't contradict it.
+    """
+    clock, gap = 0, 0  # what is settled, and a gap that isn't proven yet, in samples
+    held: list[Any] = []  # the sound after that gap
+    exact = _GAP * RATE
+
+    def settled(*, proven: bool) -> list[tuple[int, Any]]:
+        nonlocal clock, gap
+        possible = whole is None or (clock + gap) / RATE < whole + _LONG_GAP
+        before = gap if proven and possible else 0
+        found = [(0 if number else before, sound) for number, sound in enumerate(held)]
+        clock, gap = clock + before + sum(map(len, held)), 0
+        held.clear()
+        return found
+
+    def late(time: float | None) -> int:
+        """Return how much later a piece is than the sound before it would end."""
+        now = clock + gap + sum(map(len, held))
+        return 0 if time is None else round(time * RATE) - now
+
+    for time, sound in pieces:
+        if held and (abs(late(time)) > exact or sum(map(len, held)) > _PROOF * RATE):
+            yield from settled(proven=late(time) >= -exact)
+        if not held and late(time) <= exact:
+            yield 0, sound
+            clock += len(sound)
+            continue
+        if not held:
+            gap = late(time)
+        held.append(sound)
+    yield from settled(proven=True)
 
 
 def _parts(
     numpy: Any,  # noqa: ANN401
-    pieces: Iterator[tuple[float | None, Any]],
+    pieces: Iterator[tuple[int, Any]],
     whole: float | None,
 ) -> Iterator[Part]:
     """Put pieces of sound together to parts of about ten minutes.
 
-    A piece can say when it is played. Short gaps are filled with silence, so that the times
-    stay right; after a long one, a new part begins.
+    Each comes with the gap before it, in samples. Short gaps are filled with silence, so that
+    the times stay right; after a long one, a new part begins.
     """
     most, waiting = PART_SECONDS * RATE, _CUT_WITHIN * RATE
     collected: list[Any] = []
     start, size = 0, 0  # in samples
-    for time, sound in pieces:
-        gap = round(time * RATE) - start - size if time is not None else 0
+    for gap, sound in pieces:
         if gap > _LONG_GAP * RATE:
             if size:
                 yield Part(_numbers(numpy, numpy.concatenate(collected)), start / RATE, whole)
             start, size, collected = start + size + gap, 0, []
-        elif gap > _GAP * RATE:
+        elif gap:
             collected.append(numpy.zeros(gap, numpy.int16))
             size += gap
         collected.append(sound)
@@ -255,30 +312,48 @@ def _pieces(
     av: Any,  # noqa: ANN401
     container: Any,  # noqa: ANN401
     stop: threading.Event,
+    lost: list[int],
 ) -> Iterator[tuple[float | None, Any]]:
-    """Yield the first sound track as one channel, with its times. Damaged places are left out."""
-    resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
-    track = container.streams.audio[0]
-    begin = container.start_time / av.time_base if container.start_time else 0.0
-    packets = container.demux(track)
+    """Yield the first sound track as one channel, with its times.
+
+    Damaged packets are left out and counted in ``lost``.
+    """
+    resampler: Any = None
+    kind: tuple[str, str, int] | None = None
+    begin = _begin(av, container)
+    packets = container.demux(container.streams.audio[0])
     while True:
         if stop.is_set():
             raise StoppedError
         try:
             packet = next(packets, None)
-            frames = packet.decode() if packet is not None else []
         except av.error.InvalidDataError:
+            lost[0] += 1
+            continue
+        try:
+            frames = packet.decode() if packet is not None else []
+        except av.error.FFmpegError:  # damaged data can end in any of them
+            lost[0] += 1
             continue
         for frame in frames:
+            now = (frame.format.name, frame.layout.name, frame.rate)
+            if now != kind:  # files that were put together can have more than one kind
+                yield from _rest(resampler)
+                resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+                kind = now
             time = None if frame.time is None else frame.time - begin
             frame.pts = None  # the resampler would not accept gaps
             for piece in resampler.resample(frame):
                 yield time, piece.to_ndarray().reshape(-1)
                 time = None
         if packet is None:
-            for piece in resampler.resample(None):
-                yield None, piece.to_ndarray().reshape(-1)
+            yield from _rest(resampler)
             return
+
+
+def _rest(resampler: Any) -> Iterator[tuple[None, Any]]:  # noqa: ANN401
+    for piece in resampler.resample(None) if resampler is not None else []:
+        yield None, piece.to_ndarray().reshape(-1)
 
 
 def _quiet_place(numpy: Any, sound: Any, first: int) -> int:  # noqa: ANN401

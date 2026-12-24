@@ -4,6 +4,7 @@ import re
 import threading
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -178,11 +179,18 @@ def test_when_nothing_can_be_saved(recording: Path, tmp_path: Path) -> None:
     assert list(out.iterdir()) == []
 
 
-def test_the_folder_is_checked_before_the_work(recording: Path, tmp_path: Path) -> None:
+def test_the_folder_is_checked_before_the_work(
+    recording: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (tmp_path / "file").write_text("x")
     recognizer = FakeRecognizer()
     result = run(recording, tmp_path / "file", recognizer=recognizer)
     assert "can't be used" in result.message
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", lambda *_, **__: (_ for _ in ()).throw(PermissionError()))
+        patch.setattr(recordings, "recording_id", lambda *_: "rec-0123456789ab")
+        result = run(recording, tmp_path / "locked", recognizer=recognizer)
+    assert "No files can be saved" in result.message
     assert run(recording, tmp_path / ("x" * 230), recognizer=recognizer).status is Status.FAILED
     assert recognizer.calls == []
 
@@ -321,6 +329,24 @@ def test_a_wrong_name_is_told_before_the_download(
     assert command(str(tmp_path / "typo.wav"), "--download-model") == 1
     assert (downloads, ready.calls) == ([], [])
     assert "typo.wav: This file can't be read." in capsys.readouterr().err
+
+
+def test_a_refused_folder_is_not_remembered(
+    ready: FakeRecognizer, recording: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuses(*_: object) -> None:
+        raise SpeechError("another file with the name config.json")
+
+    def breaks_off(*arguments: Any) -> None:  # noqa: ANN401
+        arguments[3](1, 100)
+        raise SpeechError("could not be downloaded completely")
+
+    models = str(tmp_path / "models")
+    for download, folder in ((refuses, ""), (breaks_off, models)):
+        monkeypatch.setattr(commands, "download", download)
+        assert command(str(recording), "--download-model", "--model-folder", models) == 2
+        assert config.read_settings(config.config_path()).speech_model_folder == folder
+    assert ready.calls == []
 
 
 def test_only_the_model_is_remembered(
