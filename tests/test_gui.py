@@ -1,6 +1,7 @@
 """Tests for the desktop window. Skipped where no window can be opened."""
 
 import contextlib
+import ctypes
 import gc
 import os
 import re
@@ -1508,6 +1509,82 @@ def test_the_window_fits_on_the_screen(make_app: Callable[..., App], root: tk.To
     assert root.winfo_height() <= root.winfo_screenheight()
     assert root.minsize()[1] <= root.winfo_screenheight()
     root.withdraw()
+
+
+def _cloaked(window: tk.Misc) -> int | None:
+    """Ask Windows whether it hides a window that counts as shown. None: it can't say."""
+    value = ctypes.c_int(-1)
+    handle = ctypes.windll.user32.GetParent(window.winfo_id())
+    where = ctypes.byref(value)
+    failed = ctypes.windll.dwmapi.DwmGetWindowAttribute(handle, 14, where, ctypes.sizeof(value))
+    return None if failed else value.value
+
+
+def test_the_window_appears_when_it_is_drawn(
+    make_app: Callable[..., App], root: tk.Toplevel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It used to appear empty, and its parts were drawn one after another."""
+    app = make_app()
+    steps: list[str] = []
+    cover, show, update = look._cover, root.deiconify, root.update
+    monkeypatch.setattr(
+        look, "_cover", lambda window, hidden: (steps.append(f"{hidden}"), cover(window, hidden))
+    )
+    monkeypatch.setattr(root, "deiconify", lambda: (steps.append("shown"), show()))
+    monkeypatch.setattr(root, "update", lambda: (steps.append("drawn"), update()))
+    app.show()
+    assert steps == ["True", "shown", "drawn", "False"]
+    assert root.winfo_viewable()
+    root.withdraw()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows can cover a window")
+def test_a_window_never_stays_covered(root: tk.Toplevel) -> None:
+    root.deiconify()
+    root.update()
+    before = _cloaked(root)
+    with pytest.raises(RuntimeError), look.covered(root):
+        assert before is None or _cloaked(root)
+        raise RuntimeError("while it is drawn")
+    assert _cloaked(root) == before
+    root.withdraw()
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_area_behind_the_pages_looks_like_the_theme(main_window: tk.Tk, theme: str) -> None:
+    """It is filled with larger pictures, only for speed."""
+    look.apply_theme(main_window, theme)
+    call = main_window.tk.call
+    assert look.TILE_NAME in str(call("ttk::style", "layout", "TNotebook"))
+    small = call("set", f"::ttk::theme::sv_{theme}::I(notebook-border)")
+    (large,) = (
+        name
+        for name in main_window.image_names()
+        if call("image", "type", name) == "photo"
+        and call("image", "width", name) == look.TILE_SIZE
+        and call(name, "get", 80, 80) == call(small, "get", 20, 20)
+    )
+
+    def pixel(picture: str, x: int, y: int) -> tuple[object, object]:
+        return call(picture, "get", x, y), call(picture, "transparency", "get", x, y)
+
+    end, small_end = look.TILE_SIZE - 1, int(call("image", "width", small)) - 1
+    for x in range(look.TILE_EDGE):
+        for y in range(look.TILE_EDGE):
+            assert pixel(large, x, y) == pixel(small, x, y)
+            assert pixel(large, end - x, end - y) == pixel(small, small_end - x, small_end - y)
+        assert pixel(large, 80, x) == pixel(small, 20, x)
+        assert pixel(large, end - x, 80) == pixel(small, small_end - x, 20)
+
+
+def test_a_theme_without_that_picture_still_works(
+    main_window: tk.Tk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(_root: tk.Tk, _theme: str) -> None:
+        raise tk.TclError("no such element in array")
+
+    monkeypatch.setattr(look, "_large_tiles", gone)
+    assert look.apply_theme(main_window, "dark").name == "dark"
 
 
 def test_low_windows_can_be_scrolled(make_app: Callable[..., App], root: tk.Toplevel) -> None:

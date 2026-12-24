@@ -190,7 +190,8 @@ class App:
         left = max((self.root.winfo_screenwidth() - width) // 2, 0)
         top = max((self.root.winfo_screenheight() - self._px(80) - height) // 2, 0)
         self.root.geometry(f"{width}x{height}+{left}+{top}")
-        self.root.deiconify()
+        with look.covered(self.root):
+            self.root.deiconify()
 
     # ---- layout
 

@@ -10,7 +10,7 @@ import logging
 import math
 import sys
 import tkinter as tk
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from tkinter import font, ttk
 from typing import Any
@@ -24,6 +24,9 @@ Stroke = tuple[Point, ...]
 PaintFunction = Callable[[float, float], str | None]
 
 ACCENT = "#005fb8"  # Windows 11 default accent blue
+TILE_NAME = "TubeText.Notebook.border"
+TILE_SIZE = 160  # pixels; the picture of the theme has 40
+TILE_EDGE = 5  # as in the theme: this much of the picture is its border
 STROKE_WIDTH = 0.12
 SAMPLES = 4  # per pixel side, for smooth edges
 
@@ -161,6 +164,8 @@ def apply_theme(root: tk.Tk, theme: str | None = None) -> Palette:
         return LIGHT
     theme = theme or system_theme()
     sv_ttk.set_theme(theme, root)
+    with contextlib.suppress(tk.TclError):  # then it is drawn as before, only slower
+        _large_tiles(root, theme)
     families = set(font.families(root))
     for name, (family, size) in FONTS.items():
         with contextlib.suppress(tk.TclError):
@@ -217,6 +222,32 @@ def _load_the_rest(root: tk.Tk) -> None:
     root._sv_ttk_loaded = True  # type: ignore[attr-defined]  # how sv_ttk remembers it
 
 
+def _large_tiles(root: tk.Tk, theme: str) -> None:
+    """Fill the area behind the pages with a few large pictures. It looks the same.
+
+    The theme fills it with hundreds of small ones. When the window came back from the edge of
+    the screen, that took so long that dragging it was jerky (D116).
+    """
+    call = root.tk.call
+    if TILE_NAME not in root.tk.splitlist(call("ttk::style", "element", "names")):
+        small = call("set", f"::ttk::theme::sv_{theme}::I(notebook-border)")
+        size = int(call("image", "width", small))
+        large = call("image", "create", "photo", "-width", TILE_SIZE, "-height", TILE_SIZE)
+        spans = list(zip(_spans(size), _spans(TILE_SIZE), strict=True))
+        for (left, right), (to_left, to_right) in spans:
+            for (top, bottom), (to_top, to_bottom) in spans:
+                source = ("-from", left, top, right, bottom)
+                call(large, "copy", small, *source, "-to", to_left, to_top, to_right, to_bottom)
+        options = ("-border", TILE_EDGE, "-padding", TILE_EDGE, "-width", size, "-height", size)
+        call("ttk::style", "element", "create", TILE_NAME, "image", large, *options)
+    call("ttk::style", "layout", "TNotebook", f"{TILE_NAME} -children {{TNotebook.Tab -expand 1}}")
+
+
+def _spans(size: int) -> tuple[tuple[int, int], ...]:
+    """Split the side of a picture into its edge, its middle and the other edge."""
+    return (0, TILE_EDGE), (TILE_EDGE, size - TILE_EDGE), (size - TILE_EDGE, size)
+
+
 def _themes(root: tk.Tk) -> tuple[str, ...]:
     return tuple(root.tk.splitlist(root.tk.call("ttk::style", "theme", "names")))
 
@@ -260,6 +291,30 @@ def dark_title_bar(window: tk.Misc, dark: bool) -> None:
         handle = windll.user32.GetParent(window.winfo_id())
         value = ctypes.c_int(1 if dark else 0)
         windll.dwmapi.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
+
+
+@contextlib.contextmanager
+def covered(window: tk.Misc) -> Iterator[None]:
+    """Keep a window invisible while it is drawn for the first time (Windows 8 and later).
+
+    Otherwise it appears empty, and one can watch its parts being drawn one after another.
+    """
+    _cover(window, True)
+    try:
+        yield
+        window.update()
+    finally:
+        _cover(window, False)
+
+
+def _cover(window: tk.Misc, hidden: bool) -> None:
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return
+    with contextlib.suppress(AttributeError, OSError, tk.TclError):
+        value = ctypes.c_int(1 if hidden else 0)
+        handle = windll.user32.GetParent(window.winfo_id())
+        windll.dwmapi.DwmSetWindowAttribute(handle, 13, ctypes.byref(value), ctypes.sizeof(value))
 
 
 def taskbar_identity() -> None:
