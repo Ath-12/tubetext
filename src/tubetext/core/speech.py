@@ -192,11 +192,7 @@ def read_sound(file: BinaryIO, stop: threading.Event, notes: list[str]) -> Itera
         raise SpeechError(NOT_READABLE)
     file.seek(0)
     try:
-        with av.open(
-            file,
-            mode="r",
-            options={"format_whitelist": _FORMATS, "protocol_whitelist": "file"},
-        ) as container:
+        with _open(av, file) as container:
             tracks = container.streams.audio
             if not tracks:
                 raise SpeechError(NO_SOUND)
@@ -221,6 +217,19 @@ def read_sound(file: BinaryIO, stop: threading.Event, notes: list[str]) -> Itera
         # Without the details: they have the full path.
         _log.warning("a recording can't be read: %s", type(error).__name__)
         raise SpeechError(NOT_READABLE) from error
+
+
+def _open(av: Any, file: BinaryIO) -> Any:  # noqa: ANN401
+    options = {"format_whitelist": _FORMATS, "protocol_whitelist": "file"}
+    lenient: dict[str, str] = {}
+    while True:
+        try:
+            return av.open(file, mode="r", options=options, **lenient)
+        except UnicodeDecodeError:  # up to PyAV 18: a title in an old encoding
+            if lenient:
+                raise
+            lenient = {"metadata_errors": "replace"}  # PyAV 19 has no such setting
+            file.seek(0)
 
 
 def _length(av: Any, container: Any) -> float | None:  # noqa: ANN401
@@ -338,7 +347,7 @@ def _pieces(
         try:
             packet = next(packets, None)
             failures = 0
-        except av.error.FFmpegError:
+        except (av.error.FFmpegError, IndexError):  # PyAV 18: damage that looks like a new track
             lost[0] += 1
             failures += 1
             # A new start goes on behind the damaged place, or finds the end.
@@ -357,7 +366,13 @@ def _pieces(
                 kind = now
             time = None if frame.time is None else frame.time - begin
             frame.pts = None  # the resampler would not accept gaps
-            for piece in resampler.resample(frame):
+            try:
+                pieces = resampler.resample(frame)
+            except av.error.FFmpegError:  # damage can make up a kind of sound that can't be
+                lost[0] += 1
+                resampler = kind = None
+                continue
+            for piece in pieces:
                 yield time, piece.to_ndarray().reshape(-1)
                 time = None
         if packet is None:

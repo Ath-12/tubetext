@@ -294,9 +294,14 @@ def test_a_hole_in_a_file_does_not_lose_the_rest(tmp_path: Path) -> None:
     assert ends(sound(path)) == pytest.approx(60, abs=4)
 
 
-def test_errors_without_end(tmp_path: Path) -> None:
+@pytest.mark.parametrize("kind", ["FFmpeg", "track"])
+def test_errors_without_end(kind: str) -> None:
     """A file that only gives errors must come to an end, and what was read before is kept."""
     av, numpy = pytest.importorskip("av"), pytest.importorskip("numpy")
+    # PyAV 18, which Python 3.11 got in December 2026, fails like a list if damage adds a track.
+    error = IndexError("list index out of range")
+    if kind == "FFmpeg":
+        error = av.error.BlockingIOError(11, "again")
 
     class Broken:
         start_time = 0
@@ -311,12 +316,72 @@ def test_errors_without_end(tmp_path: Path) -> None:
                 )
                 frame.rate = RATE
                 yield type("Packet", (), {"decode": lambda _self: [frame]})()
-            raise av.error.BlockingIOError(11, "again")
+            raise error
 
     lost, broken = [0], Broken()
     pieces = list(speech._pieces(av, broken, threading.Event(), lost))
     assert sum(len(piece) for _time, piece in pieces) == RATE
     assert (lost, broken.starts) == ([100], 100)
+
+
+def test_damage_that_makes_up_a_kind_of_sound(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PyAV 18 refuses a kind of sound that can't be. The rest of the recording still counts."""
+    av, numpy = pytest.importorskip("av"), pytest.importorskip("numpy")
+
+    def packet(rate: int) -> Any:  # noqa: ANN401
+        frame = av.AudioFrame.from_ndarray(
+            numpy.zeros((1, RATE), "int16"), format="s16", layout="mono"
+        )
+        frame.rate = rate
+        return SimpleNamespace(decode=lambda: [frame])
+
+    class Strict:
+        def __init__(self, **options: Any) -> None:  # noqa: ANN401
+            self.real = real(**options)
+
+        def resample(self, frame: Any) -> list[Any]:  # noqa: ANN401
+            if frame is not None and frame.rate == 7:
+                raise av.error.ArgumentError(22, "Invalid argument")
+            return self.real.resample(frame)  # type: ignore[no-any-return]
+
+    real = av.AudioResampler
+    monkeypatch.setattr(av, "AudioResampler", Strict)
+    container = SimpleNamespace(
+        start_time=0,
+        streams=SimpleNamespace(audio=[None]),
+        demux=lambda _track: iter([packet(RATE), packet(7), packet(RATE)]),
+    )
+    lost = [0]
+    pieces = list(speech._pieces(av, container, threading.Event(), lost))
+    assert sum(len(piece) for _time, piece in pieces) == 2 * RATE
+    assert lost == [1]
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_title_in_an_old_encoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: bool
+) -> None:
+    """A healthy recording is read whatever its title says. PyAV 18 is strict about that."""
+    av = pytest.importorskip("av")
+    path = write_wav(tmp_path / "a.wav", 2)
+    title = "Übung".encode("cp1252") + b"\0"
+    extra = b"INFOINAM" + struct.pack("<I", len(title)) + title
+    content = path.read_bytes() + b"LIST" + struct.pack("<I", len(extra)) + extra
+    path.write_bytes(content[:4] + struct.pack("<I", len(content) - 8) + content[8:])
+    real = av.open
+
+    def like_18(file: Any, metadata_errors: str = "strict", **options: Any) -> Any:  # noqa: ANN401
+        if metadata_errors == "strict":
+            file.read(50)  # it has read a part of the file when it finds the title
+            title.decode("utf-8")
+        assert file.tell() == 0
+        return real(file, **options)
+
+    if strict and int(av.__version__.split(".")[0]) >= 19:  # version 18 is like that itself
+        monkeypatch.setattr(av, "open", like_18)
+    notes: list[str] = []
+    assert ends(sound(path, notes)) == pytest.approx(2, abs=0.05)
+    assert notes == []
 
 
 def test_more_than_one_track_is_told(tmp_path: Path) -> None:
