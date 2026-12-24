@@ -2,6 +2,7 @@
 
 import logging
 import os
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -13,13 +14,16 @@ from yt_dlp.networking.exceptions import HTTPError, TransportError  # noqa: E402
 from yt_dlp.utils import YoutubeDLError  # noqa: E402
 
 from tubetext.core.errors import ErrorKind, FetchError, classify_text  # noqa: E402
-from tubetext.core.network import TIMEOUT_SECONDS  # noqa: E402
-from tubetext.core.urls import canonical_url  # noqa: E402
+from tubetext.core.network import TIMEOUT_SECONDS, check_url  # noqa: E402
+from tubetext.core.urls import canonical_url, playlist_url  # noqa: E402
 
 _log = logging.getLogger("tubetext.ytdlp")
 MAX_SUBTITLE_BYTES = 20_000_000
+MAX_LISTED = 1000  # videos of one playlist; YouTube hands out about 100 per request
+MAX_LIST_REQUESTS = 25  # a stop for the unexpected; 1,000 videos need about 11
 
 Info = dict[str, Any]
+CUT_SHORT = "_tubetext_cut_short"  # our own note in the answer: videos may be missing
 
 
 class YtDlpLog:
@@ -106,9 +110,11 @@ class YtDlpClient:
         if address != ("https", "www.youtube.com", "/api/timedtext"):
             raise FetchError(ErrorKind.UNKNOWN, f"address not allowed: {parts.netloc}")
         try:
-            data: bytes = self._client().urlopen(url).read(MAX_SUBTITLE_BYTES + 1)
+            answer = self._client().urlopen(url)
+            check_url(answer.url)  # where redirects ended
+            data: bytes = answer.read(MAX_SUBTITLE_BYTES + 1)
         except HTTPError as error:
-            kind = ErrorKind.BLOCKED if error.status == 429 else ErrorKind.UNKNOWN
+            kind = classify_text(f"HTTP Error {error.status}")
             raise FetchError(kind, f"HTTP {error.status}") from error
         except TransportError as error:
             raise FetchError(ErrorKind.NETWORK, str(error)) from error
@@ -124,9 +130,19 @@ class YtDlpClient:
             self._ydl.close()
             self._ydl = None
 
+    def _kind_of(self, error: YoutubeDLError) -> ErrorKind:
+        """Return the kind of error. The reason can be in a warning before the last message."""
+        kind = classify_text(str(error))
+        if kind in {ErrorKind.UNKNOWN, ErrorKind.OUTDATED}:
+            before = classify_text(self.problems)
+            if before in {*_INCOMPLETE, ErrorKind.SERVER}:
+                return before
+        return kind
+
     def _client(self) -> Any:  # noqa: ANN401 - yt-dlp has no type hints
         if self._ydl is None:
             self._ydl = yt_dlp.YoutubeDL(options(self._logger))
+            self._ydl.urlopen = _not_led_away(self._ydl.urlopen)
         return self._ydl
 
     def _extract(self, video_id: str) -> Info:
@@ -135,7 +151,7 @@ class YtDlpClient:
         try:
             info = self._client().extract_info(url, download=False)
         except YoutubeDLError as error:
-            raise FetchError(classify_text(str(error)), str(error)) from error
+            raise FetchError(self._kind_of(error), str(error)) from error
         if (
             not isinstance(info, dict)
             or info.get("extractor_key") != "Youtube"
@@ -143,3 +159,100 @@ class YtDlpClient:
         ):
             raise FetchError(ErrorKind.UNKNOWN, "yt-dlp answered for something else")
         return info
+
+
+def playlist_options(logger: YtDlpLog) -> dict[str, Any]:
+    """Return the options for listing a playlist: names and IDs only, no video is opened."""
+    return {
+        **options(logger),
+        "allowed_extractors": ["youtube:tab"],
+        "noplaylist": False,
+        "extract_flat": True,
+        "playlist_items": f"1:{MAX_LISTED}",
+        "sleep_interval_requests": 1,  # seconds between the pages of a long playlist
+        # Saves a request; and never follow a redirect to something else.
+        "compat_opts": ["no-youtube-unavailable-videos", "no-youtube-channel-redirect"],
+    }
+
+
+def list_playlist(playlist_id: str) -> Info:
+    """Return yt-dlp's list of a playlist, at most MAX_LISTED videos."""
+    url = playlist_url(playlist_id)
+    logger = YtDlpLog()
+    client = yt_dlp.YoutubeDL(playlist_options(logger))
+    client.urlopen = _limited(client.urlopen)
+    try:
+        info = client.extract_info(url, download=False)
+    except YoutubeDLError as error:
+        raise FetchError(_playlist_problem(str(error)), str(error)) from error
+    finally:
+        client.close()
+    # A refused later page is only a warning for yt-dlp, but the list is not complete then.
+    problems = "\n".join(logger.problems)
+    if (kind := classify_text(problems)) in _INCOMPLETE:
+        raise FetchError(kind, "the playlist could not be read to the end")
+    if not isinstance(info, dict) or info.get("_type") != "playlist":
+        raise FetchError(ErrorKind.NO_PLAYLIST, "yt-dlp found no playlist")
+    if info.get("extractor_key") != "YoutubeTab" or info.get("id") != playlist_id:
+        raise FetchError(ErrorKind.UNKNOWN, "yt-dlp answered for something else")
+    _log.info("%s: listed", playlist_id)
+    # yt-dlp may ask for a second page of a playlist that has only a few videos, and an empty
+    # answer is right then. After a (nearly) full page of 100, videos may be missing.
+    empty_page = "incomplete data" in problems.lower()
+    cut_short = empty_page and len(info.get("entries") or ()) >= _NEARLY_FULL_PAGE
+    return {**info, CUT_SHORT: cut_short}
+
+
+_NEARLY_FULL_PAGE = 50
+_YOUTUBE_FAMILY = (".youtube.com", ".googlevideo.com")
+_INCOMPLETE = {ErrorKind.BLOCKED, ErrorKind.NETWORK}
+
+
+def _playlist_problem(text: str) -> ErrorKind:
+    """Tell a hidden or deleted playlist apart from other failures."""
+    kind = classify_text(text)
+    if kind in {*_INCOMPLETE, ErrorKind.SERVER}:
+        return kind
+    hidden = ("does not exist", "unviewable", "youtube said", "private", "unable to recognize")
+    if any(phrase in text.lower() for phrase in hidden):
+        return ErrorKind.NO_PLAYLIST
+    if kind in {ErrorKind.UNKNOWN, ErrorKind.OUTDATED}:
+        return kind
+    return ErrorKind.NO_PLAYLIST
+
+
+def _not_led_away(send: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """Wrap yt-dlp's only way out: an answer from another host than the asked one is checked.
+
+    Only then, so that this can't stop a download that isn't redirected (S2).
+    """
+
+    def checked(request: Any) -> Any:  # noqa: ANN401 - yt-dlp has no type hints
+        response = send(request)
+        asked = urlsplit(request if isinstance(request, str) else request.url)
+        came = urlsplit(response.url or "")
+        same = (asked.scheme, asked.hostname) == (came.scheme, came.hostname)
+        own = came.scheme == "https" and f".{came.hostname}".endswith(_YOUTUBE_FAMILY)
+        if not same and not own:
+            check_url(response.url or "")  # says so if it is Google's block page
+        return response
+
+    return checked
+
+
+def _limited(send: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """Wrap yt-dlp's only way out: YouTube's hosts only, and not without end (S2, S6)."""
+    sent = 0
+
+    def limited(request: Any) -> Any:  # noqa: ANN401 - yt-dlp has no type hints
+        nonlocal sent
+        sent += 1
+        if sent > MAX_LIST_REQUESTS:
+            raise FetchError(ErrorKind.UNKNOWN, f"more than {MAX_LIST_REQUESTS} pages")
+        check_url(request if isinstance(request, str) else request.url)
+        _log.info("playlist request %d", sent)
+        response = send(request)
+        check_url(response.url)  # where redirects ended
+        return response
+
+    return limited

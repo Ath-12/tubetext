@@ -82,6 +82,14 @@ def test_tracks() -> None:
         ("Some other warning", ErrorKind.NO_CAPTIONS),
         ("missing subtitles because a PO token was not provided", ErrorKind.PO_TOKEN),
         ("Sign in to confirm you're not a bot", ErrorKind.BLOCKED),
+        (
+            "This content isn't available, try again later. The current session has been "
+            "rate-limited by YouTube for up to an hour.",
+            ErrorKind.BLOCKED,
+        ),
+        ("Please sign in. Use --cookies-from-browser", ErrorKind.UNKNOWN),
+        ("Your IP is likely being blocked by Youtube", ErrorKind.BLOCKED),
+        ("Error. YouTube is requiring a captcha challenge before playback", ErrorKind.BLOCKED),
         ("This video is private", ErrorKind.PRIVATE),
     ],
 )
@@ -113,14 +121,31 @@ def test_parse_json3() -> None:
 
 
 @pytest.mark.parametrize(
+    ("value", "expected"),
+    [(2500, 2.5), (0, None), (-1, None), ("x", None), (True, None), (10**400, None)],
+)
+def test_json3_durations(value: object, expected: float | None) -> None:
+    event = {"tStartMs": 0, "dDurationMs": value, "segs": [{"utf8": "a"}]}
+    (segment,) = parse_json3(json.dumps({"events": [event]}).encode())
+    assert segment.duration == expected
+
+
+def test_infinite_durations_are_unknown() -> None:
+    data = b'{"events": [{"tStartMs": 0, "dDurationMs": 1e999, "segs": [{"utf8": "a"}]}]}'
+    assert parse_json3(data)[0].duration is None
+
+
+@pytest.mark.parametrize(
     ("data", "kind"),
     [
         (b"", ErrorKind.EMPTY),
-        (b"<html>secret</html>", ErrorKind.UNKNOWN),
-        (b"[]", ErrorKind.UNKNOWN),
-        (b'{"events": [5]}', ErrorKind.UNKNOWN),
-        (b'{"events": null}', ErrorKind.UNKNOWN),
-        (b"\xff\xfe\x00", ErrorKind.UNKNOWN),
+        (b"<html>secret</html>", ErrorKind.OUTDATED),
+        (b'<html><a href="https://www.google.com/sorry/index">secret</a>', ErrorKind.BLOCKED),
+        (b'  <!doctype html><div class="g-recaptcha">secret</div>', ErrorKind.BLOCKED),
+        (b"[]", ErrorKind.OUTDATED),
+        (b'{"events": [5]}', ErrorKind.OUTDATED),
+        (b'{"events": null}', ErrorKind.OUTDATED),
+        (b"\xff\xfe\x00", ErrorKind.OUTDATED),
     ],
 )
 def test_bad_json3(data: bytes, kind: ErrorKind) -> None:

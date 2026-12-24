@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 import requests
+from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import HTTPError, TransportError
 from yt_dlp.utils import DownloadError
 
@@ -43,8 +44,8 @@ class FakeYdl:
 
 
 class FakeFile:
-    def __init__(self, data: bytes = b"data") -> None:
-        self.data = data
+    def __init__(self, data: bytes = b"data", url: str = "https://www.youtube.com/x") -> None:
+        self.data, self.url = data, url
 
     def read(self, _size: int) -> bytes:
         return self.data
@@ -188,7 +189,8 @@ def test_subtitle_from_elsewhere_is_refused(url: str) -> None:
     ("answer", "kind"),
     [
         (HTTPError(FakeResponse(429)), ErrorKind.BLOCKED),
-        (HTTPError(FakeResponse(500)), ErrorKind.UNKNOWN),
+        (HTTPError(FakeResponse(500)), ErrorKind.SERVER),
+        (HTTPError(FakeResponse(404)), ErrorKind.UNKNOWN),
         (TransportError("no route"), ErrorKind.NETWORK),
         (DownloadError("Private video"), ErrorKind.PRIVATE),
     ],
@@ -251,9 +253,81 @@ def test_blocked_details_stop_the_video(problems: str) -> None:
     assert session.calls == []
 
 
+@pytest.mark.parametrize(
+    ("warning", "kind"),
+    [
+        ("HTTP Error 429: Too Many Requests", ErrorKind.BLOCKED),
+        ("HTTP Error 503: Service Unavailable", ErrorKind.SERVER),
+        ("The read operation timed out", ErrorKind.NETWORK),
+        ("something small", ErrorKind.OUTDATED),
+        ("This video is private", ErrorKind.OUTDATED),
+    ],
+)
+def test_the_reason_can_be_in_a_warning(warning: str, kind: ErrorKind) -> None:
+    """yt-dlp's last message says only that no answer could be read."""
+    ytdlp, fake = client(None)
+
+    def warn_then_fail(url: str, download: bool) -> Any:
+        fake.urls.append(url)
+        ytdlp._logger.warning(warning)
+        raise DownloadError("Failed to extract any player response; please report this issue")
+
+    fake.extract_info = warn_then_fail  # type: ignore[method-assign]
+    with pytest.raises(FetchError) as error:
+        ytdlp.info(ID)
+    assert error.value.kind is kind
+
+
 def test_blocked_details_error_stops_the_video() -> None:
     ytdlp, _ = client(DownloadError("HTTP Error 429: Too Many Requests"))
     session = FakeSession(FakeResponse(data={"title": "O"}))
     with pytest.raises(FetchError):
         get_metadata(ID, ytdlp, session)
     assert session.calls == []
+
+
+@pytest.mark.parametrize(
+    ("url", "kind"),
+    [
+        ("https://evil.com/x", ErrorKind.UNKNOWN),
+        ("http://www.youtube.com/x", ErrorKind.UNKNOWN),
+        ("https://www.google.com/sorry/index", ErrorKind.BLOCKED),
+    ],
+)
+def test_captions_from_another_address_are_not_used(url: str, kind: ErrorKind) -> None:
+    client = YtDlpClient()
+    client._ydl = FakeYdl(FakeFile(b"evil", url))
+    with pytest.raises(FetchError) as error:
+        client.read_subtitle("https://www.youtube.com/api/timedtext?v=x")
+    assert error.value.kind is kind
+
+
+@pytest.mark.parametrize(
+    ("came_from", "kind"),
+    [
+        ("https://www.youtube.com/watch?v=x", None),
+        ("https://consent.youtube.com/m", None),
+        ("https://rr1.googlevideo.com/x", None),
+        ("https://evil.com/", ErrorKind.UNKNOWN),
+        ("https://notyoutube.com/", ErrorKind.UNKNOWN),
+        ("http://m.youtube.com/", ErrorKind.UNKNOWN),
+        ("http://127.0.0.1/", ErrorKind.UNKNOWN),
+        ("https://www.google.com/sorry/index", ErrorKind.BLOCKED),
+    ],
+)
+def test_a_video_page_is_not_led_away(
+    monkeypatch: pytest.MonkeyPatch, came_from: str, kind: ErrorKind | None
+) -> None:
+    answer = FakeResponse()
+    answer.url = came_from
+    monkeypatch.setattr(ytdlp_module.yt_dlp.YoutubeDL, "urlopen", lambda *_: answer)
+    ydl = YtDlpClient()._client()
+    for request in ("https://www.youtube.com/watch?v=x", Request("https://www.youtube.com/x")):
+        if kind is None:
+            assert ydl.urlopen(request) is answer
+        else:
+            with pytest.raises(FetchError) as error:
+                ydl.urlopen(request)
+            assert error.value.kind is kind
+    answer.url = "https://i.ytimg.com/x"  # asked for by yt-dlp itself, and not redirected
+    assert ydl.urlopen("https://i.ytimg.com/x") is answer

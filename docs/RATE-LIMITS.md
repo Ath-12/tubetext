@@ -5,9 +5,15 @@
 ## Built in
 
 - One video at a time, with a random 2–4 second pause between videos.
-- At most 50 links per run.
+- At most 50 videos per run, also for a playlist.
+- One fetch at a time per computer: a second window or command is refused until the first is done.
+- Reading a playlist takes about one request per 100 videos, plus one or two, with a second between them. At most 1,000 videos are read, and at most 20 playlists per run.
+- Syncing the inbox asks for every remembered playlist. Once or twice a day is enough. Videos that failed for their own reasons are tried again after growing pauses, not at every sync. After a block, `tubetext sync` waits 30 minutes before it asks again.
 - A stop after 3 blocked videos in a row.
 - After YouTube refuses one translation, no more translations are asked for in that run.
+
+- AI programs that use the MCP server get at most 50 videos an hour and 150 a day, 40 playlist look-ups an hour, and nothing for an hour after a block. Everything fetched on this computer counts, also by you, and a restart doesn't reset it. These numbers are our own careful choice, not a rule by YouTube.
+- `tubetext doctor` sends nothing. `tubetext doctor --online` sends one request, and none while something is being fetched.
 
 ## Guidance, not a guarantee
 

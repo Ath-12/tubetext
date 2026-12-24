@@ -7,19 +7,19 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import ID, NOW, make_meta, segments
+from tubetext import __version__
 from tubetext.core.formatters import (
     Document,
-    clean_text,
     escape_markdown,
-    paragraphs,
+    names_companion,
     render,
     render_markdown,
     render_text,
     safe_channel_url,
-    single_line,
     timestamp,
 )
-from tubetext.core.models import Segment, Source, Transcript, VideoMeta
+from tubetext.core.models import Chapter, Segment, Source, Transcript, VideoMeta
+from tubetext.core.text import clean_text, paragraphs, single_line
 
 GOLDEN = Path(__file__).parent / "golden"
 
@@ -44,6 +44,11 @@ ENGLISH = Transcript(
 )
 
 
+def golden(name: str) -> bytes:
+    """Return the expected file. The version is filled in, so a release doesn't break it."""
+    return (GOLDEN / name).read_bytes().replace(b"{version}", __version__.encode())
+
+
 def document(transcript: Transcript = HINDI, companion: str | None = "c.md") -> Document:
     return Document(make_meta(), transcript, companion, NOW)
 
@@ -59,18 +64,18 @@ def front_matter(text: str) -> dict[str, object]:
 
 def test_golden_markdown() -> None:
     result = render(document(companion=f"How Transformers Work [{ID}].en.md"), "md")
-    assert result == (GOLDEN / "original.md").read_bytes()
+    assert result == golden("original.md")
 
 
 def test_golden_text_has_bom() -> None:
     result = render(document(companion=f"How Transformers Work [{ID}].en.md"), "txt")
     assert result.startswith(b"\xef\xbb\xbf")
-    assert result == (GOLDEN / "original.txt").read_bytes()
+    assert result == golden("original.txt")
 
 
 def test_golden_translation_without_timestamps() -> None:
     doc = document(ENGLISH, f"How Transformers Work [{ID}].hi.md")
-    assert render(replace(doc, timestamps=False), "md") == (GOLDEN / "english.md").read_bytes()
+    assert render(replace(doc, timestamps=False), "md") == golden("english.md")
 
 
 def test_unknown_format() -> None:
@@ -213,3 +218,31 @@ def test_clean_text(text: str, expected: str) -> None:
 def test_single_line_drops_direction_overrides_but_keeps_hindi_joiners() -> None:
     assert single_line("a‮b") == "ab"
     assert single_line("क्‍ष") == "क्‍ष"
+
+
+@pytest.mark.parametrize("file_format", ["md", "txt"])
+def test_golden_clean_style(file_format: str) -> None:
+    meta = replace(make_meta(), chapters=(Chapter(0, "Start"), Chapter(30, "# Let's go")))
+    doc = replace(document(companion=None), meta=meta, style="clean")
+    assert render(doc, file_format) == golden(f"clean.{file_format}")
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        ("translated_from: null\ncompanion_file:", False),
+        ("companion_file: ~", False),
+        ('companion_file: ""', False),
+        ("companion_file:   null  ", False),
+        ("translated_from: null", False),  # a notes program removed the empty field
+        ("translated_from:", False),
+        ('translated_from: "hi"', True),
+        ('companion_file: "x.md"', True),
+        ("title: x", None),
+    ],
+)
+def test_companions_after_a_notes_program_changed_the_header(
+    lines: str, expected: bool | None
+) -> None:
+    content = f'---\ntitle: "T"\nvideo_id: "{ID}"\n{lines}\n---\n\n# T\n'
+    assert names_companion(content) is expected

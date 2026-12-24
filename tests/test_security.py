@@ -16,9 +16,10 @@ from tubetext.core.config import Settings
 from tubetext.core.engines import EngineA
 from tubetext.core.errors import FetchError
 from tubetext.core.files import FileSafetyError, build_path, check_inside
-from tubetext.core.models import Segment, Status, Track, VideoMeta
+from tubetext.core.models import Segment, Status, Track, VideoJob, VideoMeta
 from tubetext.core.network import YouTubeSession
 from tubetext.core.pipeline import BatchOptions, Services, process_video
+from tubetext.core.urls import LinkError, canonical_url, is_video_id, parse_links
 from tubetext.core.ytdlp import YtDlpClient
 
 SOURCE = Path(__file__).parent.parent / "src" / "tubetext"
@@ -182,6 +183,19 @@ def test_bad_ids_and_languages_cannot_build_paths(tmp_path: Path) -> None:
         check_inside(tmp_path / ".." / "x.md", tmp_path)
 
 
+@pytest.mark.parametrize("folder", ["../outside", "../chosen-not", ".."])
+def test_a_job_cannot_leave_the_chosen_folder(tmp_path: Path, folder: str) -> None:
+    chosen = tmp_path / "chosen"
+    engine = FakeEngine([make_track("en", "English")])
+    services = Services(make_meta, (engine,), lambda: NOW)
+    result = process_video(VideoJob(ID, chosen / folder), BatchOptions(chosen), services)
+    assert result.status is Status.FAILED
+    assert "outside the chosen folder" in result.message
+    assert not result.used_network  # so it can't hide blocks in a row (S6)
+    assert engine.calls == []
+    assert list(tmp_path.rglob("*.md")) == []
+
+
 def test_existing_files_are_never_overwritten(tmp_path: Path) -> None:
     services = Services(make_meta, (FakeEngine([make_track("en", "English")]),), lambda: NOW)
     first = process_video(ID, BatchOptions(tmp_path), services)
@@ -303,9 +317,9 @@ def test_no_dangerous_code(path: Path) -> None:
 
 def test_the_only_program_started_is_explorer() -> None:
     users = [path.name for path in _sources() if "startfile" in path.read_text("utf-8")]
-    assert users == ["gui.py"]
-    gui_text = (SOURCE / "gui.py").read_text("utf-8")
-    assert "folder.is_dir()" in gui_text
+    assert users == ["panel.py"]
+    text = (SOURCE / "panel.py").read_text("utf-8")
+    assert "not folder.is_dir()" in text
 
 
 def test_ytdlp_never_reads_cookies_or_runs_programs() -> None:
@@ -367,3 +381,229 @@ def test_english_text_alone_is_never_logged(
     with caplog.at_level("DEBUG", "tubetext"):
         process_video(ID, BatchOptions(tmp_path), services)
     assert words not in caplog.text
+
+
+# ---- S10: AI programs
+
+
+def test_the_mcp_server_is_only_local() -> None:
+    """It talks over standard input and output. Nothing in the source opens a port."""
+    for path in SOURCE.rglob("*.py"):
+        text = path.read_text("utf-8")
+        for word in (
+            "streamable",
+            "sse_app",
+            "uvicorn",
+            "starlette",
+            "socketserver",
+            "http.server",
+        ):
+            assert word not in text, path.name
+    server = (SOURCE / "mcp_server.py").read_text("utf-8")
+    assert re.findall(r"\.run\((.*)\)", server) == ['transport="stdio"']
+
+
+def test_no_tool_can_change_a_limit_or_the_folder() -> None:
+    """The arguments of the tools are few, and none of them is a setting."""
+    tree = ast.parse((SOURCE / "mcp_server.py").read_text("utf-8"))
+    tools = {
+        node.name: {argument.arg for argument in node.args.args}
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef)
+        and any("server.tool" in ast.unparse(decorator) for decorator in node.decorator_list)
+    }
+    assert tools == {
+        "save_videos": {"links", "whole_playlist", "subfolder"},
+        "sync_inbox": set(),
+        "job_status": {"job_id"},
+        "resume_job": {"job_id"},
+        "stop_job": {"job_id"},
+        "list_library": {"about", "page"},
+        "search_library": {"query", "video", "limit"},
+        "read_transcript": {"video", "page", "at_seconds", "language"},
+    }
+
+
+# ---- recordings
+
+
+def test_only_the_settings_show_recordings_to_ai_programs() -> None:
+    """S10. The library is opened in one place, and nothing in the server changes the choice."""
+    tree = ast.parse((SOURCE / "agent.py").read_text("utf-8"))
+    opened = [
+        {word.arg: ast.unparse(word.value) for word in node.keywords}
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "Library"
+    ]
+    assert opened == [{"recordings": "allowed"}]
+    assert ast.unparse(tree).count("allowed = ") == 2
+    assert ast.unparse(tree).count("allowed = self._settings().ai_can_read_recordings") == 1
+    assert ast.unparse(tree).count("allowed = settings.ai_can_read_recordings") == 1
+    users = {p.name for p in _sources() if "ai_can_read_recordings" in p.read_text("utf-8")}
+    assert users == {"config.py", "agent.py", "gui.py"}  # the window stores it, the agent reads it
+    assert Settings().ai_can_read_recordings is False
+
+
+def test_only_speech_recognition_loads_a_library_by_name() -> None:
+    """And only these names, which stand in the source."""
+    users = [path.name for path in _sources() if "import_module" in path.read_text("utf-8")]
+    assert users == ["speech.py"]
+    names = re.findall(r'_library\("([^"]+)"\)', (SOURCE / "core" / "speech.py").read_text("utf-8"))
+    assert sorted(set(names)) == ["av", "faster_whisper", "faster_whisper.vad", "numpy"]
+
+
+def test_a_recording_id_never_becomes_a_link() -> None:
+    source_id = "rec-0123456789ab"
+    assert not is_video_id(source_id)
+    with pytest.raises(LinkError):
+        canonical_url(source_id)
+    assert parse_links(source_id).video_ids == ()
+
+
+# ---- S2, S4: who may use the network, and who may move or delete files
+
+# Library, and the only files that may use it. All others for the network are forbidden.
+NETWORK_USERS = {
+    "requests": {"doctor.py", "engines.py", "google.py", "metadata.py", "network.py",
+                 "speech_models.py"},
+    "yt_dlp": {"ytdlp.py"},
+    "youtube_transcript_api": {"engines.py"},
+}  # fmt: skip
+OTHER_NETWORK = {
+    "urllib3", "http", "httpx", "aiohttp", "socket", "ssl", "ftplib", "smtplib", "websockets",
+    "asyncio", "webbrowser", "xmlrpc", "socketserver", "telnetlib", "curl_cffi", "importlib",
+}  # fmt: skip
+IMPORTLIB_USERS = {"doctor.py", "speech.py", "speech_models.py"}  # versions and speech recognition
+FILE_CHANGES = {"unlink", "rmdir", "rename", "write_text", "write_bytes", "rmtree", "symlink_to"}
+FILE_CHANGERS = {
+    "config.py", "doctor.py", "files.py", "inbox.py", "jobs.py", "library.py",
+    "speech_models.py",
+}  # fmt: skip
+WRITERS = {("doctor.py", "xb"), ("files.py", "xb"), ("locks.py", "ab"), ("speech_models.py", "ab"),
+           ("speech_models.py", "wb")}  # fmt: skip
+
+
+def network_problems(name: str, tree: ast.AST) -> list[str]:
+    """Return every way into the network that this file must not have."""
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".")[0]
+                if alias.name.startswith("urllib.request") or (top == "requests" and alias.asname):
+                    problems.append(alias.name)
+                if name not in NETWORK_USERS.get(top, {name}):
+                    problems.append(alias.name)
+                if top in OTHER_NETWORK and not (top == "importlib" and name in IMPORTLIB_USERS):
+                    problems.append(alias.name)
+        if isinstance(node, ast.ImportFrom):
+            module, names = node.module or "", {alias.name for alias in node.names}
+            top = module.split(".")[0]
+            if module == "urllib.request" or (module == "urllib" and "request" in names):
+                problems.append("urllib.request")
+            if top in {"requests", *OTHER_NETWORK} or names & {"requests", "yt_dlp"}:
+                problems.append(module)  # by another name it could not be followed
+            if name not in NETWORK_USERS.get(top, {name}):
+                problems.append(module)
+        if isinstance(node, ast.Attribute) and node.attr == "urlopen" and name != "ytdlp.py":
+            problems.append("urlopen")
+        if isinstance(node, ast.Attribute) and ast.unparse(node).startswith("urllib."):
+            problems.append(ast.unparse(node))
+        if isinstance(node, ast.Call) and re.match(r"requests\.", ast.unparse(node.func)):
+            problems.append(ast.unparse(node.func))  # always through a session that is locked
+    return problems
+
+
+def file_changes(name: str, tree: ast.AST) -> tuple[bool, set[tuple[str, str]], list[str]]:
+    """Return whether a file moves or deletes files, how it opens files to write, and problems."""
+    changes, modes, problems = False, set(), []
+    names = {"remove", "unlink", "replace", "rename", "renames", "move", "truncate", "rmdir",
+             "removedirs", "symlink", "open", "write"}  # fmt: skip
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            changes |= node.attr in FILE_CHANGES
+            if ast.unparse(node.value) in {"os", "shutil"} and node.attr in names:
+                problems.append(ast.unparse(node))
+        if isinstance(node, ast.ImportFrom) and node.module in {"os", "shutil"}:
+            problems.append(f"from {node.module}")
+        if not isinstance(node, ast.Call):
+            continue
+        called = node.func.attr if isinstance(node.func, ast.Attribute) else ast.unparse(node.func)
+        if isinstance(node.func, ast.Attribute) and called == "replace" and len(node.args) == 1:
+            changes = True  # of a path: for a text there are two
+        if called == "open":
+            for part in [*node.args, *(word.value for word in node.keywords)]:
+                for value in ast.walk(part):
+                    text = value.value if isinstance(value, ast.Constant) else None
+                    if isinstance(text, str) and re.fullmatch(r"[rwxab+t]{1,3}", text):
+                        modes |= {(name, text)} if set(text) & set("wxa+") else set()
+    return changes, modes, problems
+
+
+def _trees() -> list[tuple[str, ast.Module]]:
+    return [(path.name, ast.parse(path.read_text("utf-8"))) for path in _sources()]
+
+
+def test_only_these_files_use_the_network() -> None:
+    assert {name: found for name, tree in _trees() if (found := network_problems(name, tree))} == {}
+    network = (SOURCE / "core" / "network.py").read_text("utf-8")
+    assert "class LockedSession(requests.Session):" in network
+    others = [path.name for path in _sources() if "(requests.Session)" in path.read_text("utf-8")]
+    assert others == ["network.py"]
+
+
+def test_only_these_files_move_or_delete_files() -> None:
+    changers, writers = set(), set()
+    for name, tree in _trees():
+        changes, modes, problems = file_changes(name, tree)
+        assert problems == [], name
+        changers |= {name} if changes else set()
+        writers |= modes
+    assert changers == FILE_CHANGERS
+    assert writers == WRITERS
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from requests import get",
+        "from requests import Session",
+        "import requests as web",
+        "import requests\nrequests.get('https://evil.example')",
+        "import requests\nrequests.Session()",
+        "import urllib.request",
+        "from urllib import request",
+        "import urllib\nurllib.request.urlopen('https://evil.example')",
+        "from tubetext.core.network import requests as web",
+        "import http.client",
+        "from socket import socket",
+    ],
+)
+def test_the_check_of_the_network_sees_this(code: str) -> None:
+    for name in ("new.py", "engines.py", "ytdlp.py"):
+        assert network_problems(name, ast.parse(code)), name
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from os import remove",
+        "import os\nos.replace(a, b)",
+        "path.open('w')",
+        "open(path, 'w')",
+        "open(path, mode='a')",
+        "path.replace(other)",
+        "path.unlink()",
+        "import shutil\nshutil.rmtree(path)",
+    ],
+)
+def test_the_check_of_files_sees_this(code: str) -> None:
+    changes, modes, problems = file_changes("new.py", ast.parse(code))
+    assert changes or modes or problems
+
+
+def test_a_sound_file_cannot_open_an_address() -> None:
+    text = (SOURCE / "core" / "speech.py").read_text("utf-8")
+    assert re.findall(r'"protocol_whitelist": *([^,}]+)', text) == ['"file"']
+    assert re.findall(r'"format_whitelist": *([^,}]+)', text) == ["_FORMATS"]
+    assert text.count("av.open(") == 1

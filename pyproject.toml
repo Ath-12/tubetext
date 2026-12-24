@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "tubetext"
 dynamic = ["version"]
-description = "Save YouTube transcripts as clean Markdown or text files, with an English version for non-English videos. Desktop window and command line."
+description = "Save YouTube videos and playlists as transcripts that you can read, search and give to an AI, with an English version for other languages. Desktop window, command line and a local MCP server."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Atharva Palsuledesai" }]
-keywords = ["youtube", "transcript", "captions", "subtitles", "markdown", "translation", "tkinter", "cli"]
+keywords = ["youtube", "transcript", "captions", "subtitles", "markdown", "translation", "playlist", "search", "mcp", "whisper", "tkinter", "cli"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -38,8 +38,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = ["mcp>=2.4,<3"]
+speech = ["faster-whisper>=1.2,<2"]
 dev = [
     "build>=1.2",
+    "mcp>=2.4,<3",
     "mypy>=1.11",
     "pip-audit>=2.7",
     "pytest>=8",
@@ -49,9 +52,10 @@ dev = [
 
 [project.scripts]
 tubetext = "tubetext.cli:main"
+tubetext-mcp = "tubetext.mcp_server:main"
 
 [project.gui-scripts]
-tubetext-gui = "tubetext.gui:main"
+tubetext-gui = "tubetext.cli:window_main"
 
 [project.urls]
 Homepage = "https://github.com/Ath-12/tubetext"
@@ -66,7 +70,7 @@ path = "src/tubetext/__init__.py"
 packages = ["src/tubetext"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/SECURITY.md"]
+include = ["/src", "/tests", "/docs/assets/logo.svg", "/docs/MCP.md", "/README.md", "/LICENSE", "/CHANGELOG.md", "/SECURITY.md", "/server.json"]
 
 [tool.ruff]
 line-length = 100
@@ -80,6 +84,8 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "PTH", "ANN", "D1", "S", "T20"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "D1", "ANN401"]
 "src/tubetext/cli.py" = ["T20"]
+"src/tubetext/commands.py" = ["T20"]
+"src/tubetext/console.py" = ["T20"]
 
 [tool.mypy]
 python_version = "3.11"

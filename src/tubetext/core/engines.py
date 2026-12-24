@@ -1,12 +1,14 @@
 """Transcript engines behind one common interface."""
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from typing import Protocol
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from xml.etree.ElementTree import ParseError
 
 import requests
 from youtube_transcript_api import (
@@ -17,15 +19,18 @@ from youtube_transcript_api import (
     RequestBlocked,
     TranscriptsDisabled,
     VideoUnavailable,
+    YouTubeDataUnparsable,
     YouTubeTranscriptApi,
 )
 from youtube_transcript_api import Transcript as ApiTranscript
 
 from tubetext.core.errors import ErrorKind, FetchError, classify_text
 from tubetext.core.models import Segment, Track
+from tubetext.core.text import clean_text
 from tubetext.core.ytdlp import Info, YtDlpClient
 
 ENGLISH = "en"
+MAX_DURATION = 86_400  # seconds; a caption line shown for longer is nonsense
 
 
 @dataclass(frozen=True)
@@ -47,9 +52,12 @@ _API_ERRORS: tuple[tuple[type[Exception], ErrorKind], ...] = (
     (AgeRestricted, ErrorKind.AGE_RESTRICTED),
     (VideoUnavailable, ErrorKind.UNAVAILABLE),
     (InvalidVideoId, ErrorKind.UNAVAILABLE),
+    (YouTubeDataUnparsable, ErrorKind.OUTDATED),
     (requests.ConnectionError, ErrorKind.NETWORK),
     (requests.Timeout, ErrorKind.NETWORK),
 )
+# The library stumbled over an answer that it didn't expect.
+_SURPRISES = (LookupError, TypeError, AttributeError, ValueError, ParseError)
 
 
 class Engine(Protocol):
@@ -109,13 +117,22 @@ def _api_track(transcript: ApiTranscript) -> Track:
 def _api_fetch(transcript: ApiTranscript) -> tuple[Segment, ...]:
     with _api_errors():
         fetched = transcript.fetch()
-    return not_empty(tuple(Segment(snippet.start, snippet.text) for snippet in fetched))
+    return not_empty(
+        tuple(Segment(item.start, item.text, _duration(item.duration)) for item in fetched)
+    )
+
+
+_NOTE = re.compile(r"\[[^\[\]]*\]")
 
 
 def not_empty(segments: tuple[Segment, ...]) -> tuple[Segment, ...]:
-    """Return the segments, or raise FetchError if there is no text in them."""
+    """Return the segments, or raise FetchError if there are no words in them."""
     if not any(segment.text.strip() for segment in segments):
         raise FetchError(ErrorKind.EMPTY)
+    # Notes such as [Music] can stand next to each other, or between other signs.
+    said = (_NOTE.sub("", clean_text(segment.text)) for segment in segments)
+    if not any(char.isalnum() for text in said for char in text):
+        raise FetchError(ErrorKind.NO_WORDS)
     return segments
 
 
@@ -137,7 +154,16 @@ def _api_errors() -> Iterator[None]:
         for error_type, kind in _API_ERRORS:
             if isinstance(error, error_type):
                 raise FetchError(kind, type(error).__name__) from error
-        raise FetchError(classify_text(str(error)), type(error).__name__) from error
+        raise FetchError(_kind_of(error), type(error).__name__) from error
+
+
+def _kind_of(error: Exception) -> ErrorKind:
+    if isinstance(error, ParseError) and "no element found" in str(error):
+        return ErrorKind.EMPTY  # no answer at all where the captions should be
+    kind = classify_text(str(error))
+    if kind is ErrorKind.UNKNOWN and isinstance(error, _SURPRISES):
+        return ErrorKind.OUTDATED
+    return kind
 
 
 class EngineB:
@@ -195,13 +221,27 @@ def parse_json3(data: bytes) -> tuple[Segment, ...]:
     try:
         events = json.loads(data).get("events", [])
         return tuple(
-            Segment(float(event.get("tStartMs", 0)) / 1000, text)
+            Segment(
+                float(event.get("tStartMs", 0)) / 1000,
+                text,
+                _duration(event.get("dDurationMs"), 1000),
+            )
             for event in events
             if (text := "".join(str(seg.get("utf8", "")) for seg in event.get("segs", []))).strip()
         )
     except (ValueError, AttributeError, TypeError):
+        # YouTube's page for "too many requests" can come where the captions should be.
+        blocked = data.lstrip().startswith(b"<") and (b"captcha" in data or b"/sorry" in data)
+        kind = ErrorKind.BLOCKED if blocked else ErrorKind.OUTDATED
         # "from None": the error could carry caption text into the log.
-        raise FetchError(ErrorKind.UNKNOWN, "unreadable caption file") from None
+        raise FetchError(kind, "unreadable caption file") from None
+
+
+def _duration(value: object, per_second: int = 1) -> float | None:
+    """Return a duration in seconds, or None if there is none that makes sense."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value / per_second if 0 < value < MAX_DURATION * per_second else None
 
 
 def _captions(tracks: object) -> Iterator[_Caption]:
@@ -234,6 +274,9 @@ def _with_query(url: str, key: str, value: str) -> str:
 def _why_no_tracks(problems: str) -> ErrorKind:
     """Tell 'has no captions' apart from 'YouTube didn't hand them out'."""
     kind = classify_text(problems)
-    if kind is not ErrorKind.UNKNOWN:
+    # yt-dlp also asks for a report about small things that don't matter here.
+    if kind not in {ErrorKind.UNKNOWN, ErrorKind.OUTDATED}:
         return kind
+    if "sign in" in problems.lower():
+        return ErrorKind.UNKNOWN  # YouTube refused the video, so nobody knows about captions
     return ErrorKind.PO_TOKEN if "po token" in problems.lower() else ErrorKind.NO_CAPTIONS

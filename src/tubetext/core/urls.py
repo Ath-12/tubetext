@@ -1,16 +1,28 @@
-"""Parse and validate YouTube links into video IDs.
+"""Parse and validate YouTube links into video IDs and playlist IDs.
 
-Only the 11-character video ID ever leaves this module. User-typed links are
-never passed on to the engines (SECURITY S2).
+Only checked IDs ever leave this module. User-typed links are never passed on
+to the engines (SECURITY S2).
 """
 
+import contextlib
 import re
 from dataclasses import dataclass
 from urllib.parse import SplitResult, parse_qs, urlsplit
 
-PLAYLIST_MESSAGE = "Playlists aren't supported yet — paste the individual video links."
+PLAYLIST_MESSAGE = "This is a link to a playlist, not to a video."
+MIX_MESSAGE = (
+    "YouTube makes up mixes on the fly and they never end, so they can't be saved. "
+    "Put the videos you want into a playlist of your own and use its link."
+)
+LOGIN_MESSAGE = (
+    "Watch Later and Liked videos can only be seen when signed in, and TubeText never signs in. "
+    "Put the videos into an unlisted playlist and use its link."
+)
 
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_RECORDING_ID = re.compile(r"rec-[0-9a-f]{12}")  # longer than a video ID, so never mistaken for one
+_PLAYLIST_ID = re.compile(r"(?:PL|UU|FL|EC|PU|OLAK5uy_)[A-Za-z0-9_-]{10,64}")
+_LOGIN_LISTS = {"WL", "LL", "LM"}
 _WATCH_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 _SHORT_HOSTS = {"youtu.be"}
 _EMBED_HOSTS = {"youtube-nocookie.com", "www.youtube-nocookie.com"}
@@ -26,10 +38,16 @@ class LinkError(ValueError):
 
 @dataclass(frozen=True)
 class ParsedLinks:
-    """The unique video IDs found, in order, and a message for every bad link."""
+    """What was found, in order and without duplicates, and a message for every bad link.
+
+    ``offered`` lists playlists that came along with a link to one of their videos
+    (``watch?v=…&list=…``). Only the video is taken unless the user asks for more.
+    """
 
     video_ids: tuple[str, ...]
     errors: tuple[str, ...]
+    playlist_ids: tuple[str, ...] = ()
+    offered: tuple[str, ...] = ()
 
 
 def canonical_url(video_id: str) -> str:
@@ -37,6 +55,44 @@ def canonical_url(video_id: str) -> str:
     if not is_video_id(video_id):
         raise LinkError("Not a valid YouTube video ID.")
     return f"https://www.youtube.com/watch?v={video_id}"
+
+
+def moment_url(video_id: str, seconds: int, *, short: bool = False) -> str:
+    """Return the link that starts a video at a certain second."""
+    if short:
+        return f"https://youtu.be/{video_id}?t={seconds}"
+    return f"{canonical_url(video_id)}&t={seconds}s"
+
+
+def playlist_url(playlist_id: str) -> str:
+    """Return the one address form a playlist is listed with."""
+    return f"https://www.youtube.com/playlist?list={check_playlist_id(playlist_id)}"
+
+
+def check_playlist_id(text: str) -> str:
+    """Return ``text`` if it is the ID of a playlist that can be listed, or raise LinkError."""
+    if text.startswith(("RD", "UL")):
+        raise LinkError(MIX_MESSAGE)
+    if text in _LOGIN_LISTS:
+        raise LinkError(LOGIN_MESSAGE)
+    if _PLAYLIST_ID.fullmatch(text) is None:
+        raise LinkError(f"Not a YouTube playlist link: {_shown(text)}")
+    return text
+
+
+def is_recording_id(text: str) -> bool:
+    """Tell whether ``text`` stands for a recording on the user's disk, which has no link."""
+    return _RECORDING_ID.fullmatch(text) is not None
+
+
+def page_link(source_id: str) -> str | None:
+    """Return the link to a video, or None for a recording."""
+    return None if is_recording_id(source_id) else canonical_url(source_id)
+
+
+def moment_link(source_id: str, seconds: int, *, short: bool = False) -> str | None:
+    """Return the link to a moment of a video, or None for a recording."""
+    return None if is_recording_id(source_id) else moment_url(source_id, seconds, short=short)
 
 
 def is_video_id(text: str) -> bool:
@@ -54,39 +110,69 @@ def split_links(text: str) -> list[str]:
     return [part for part in parts if part]
 
 
-def parse_links(text: str) -> ParsedLinks:
-    """Find every video ID in pasted text. Duplicates are kept once."""
-    video_ids: dict[str, None] = {}
+def parse_links(text: str, whole_playlists: bool = False) -> ParsedLinks:
+    """Find every video and playlist in pasted text. Duplicates are kept once.
+
+    With ``whole_playlists``, a link to a video inside a playlist means the playlist.
+    """
+    videos: dict[str, None] = {}
+    playlists: dict[str, None] = {}
+    offered: dict[str, None] = {}
     errors: list[str] = []
     for link in split_links(text):
         try:
-            video_ids[parse_video_id(link)] = None
+            video_id, list_id = _read_link(link)
+            if video_id and not (list_id and whole_playlists):
+                videos[video_id] = None
+                if list_id:
+                    with contextlib.suppress(LinkError):
+                        offered[check_playlist_id(list_id)] = None
+            else:
+                playlists[check_playlist_id(list_id)] = None
         except LinkError as error:
             errors.append(str(error))
-    return ParsedLinks(tuple(video_ids), tuple(errors))
+    for playlist_id in playlists:
+        offered.pop(playlist_id, None)
+    return ParsedLinks(tuple(videos), tuple(errors), tuple(playlists), tuple(offered))
 
 
 def parse_video_id(link: str) -> str:
     """Return the video ID in one link, or raise LinkError."""
+    video_id, _list_id = _read_link(link)
+    if not video_id:
+        raise LinkError(PLAYLIST_MESSAGE)
+    return video_id
+
+
+def _read_link(link: str) -> tuple[str, str]:
+    """Return the checked video ID and the unchecked playlist ID; one of them may be empty."""
     link = link.strip()
     if is_video_id(link) and link not in _NOT_VIDEO_IDS:
-        return link
+        return link, ""
+    if _PLAYLIST_ID.fullmatch(link):
+        return "", link
     parts = _split_url(link)
     host = (parts.hostname or "").lower()
     path = [piece for piece in parts.path.split("/") if piece]
+    query = parse_qs(parts.query)
+    lists = query.get("list", [])
+    list_id = lists[0] if len(lists) == 1 else ""
     if host in _SHORT_HOSTS:
         candidate = path[0] if len(path) == 1 else ""
     elif host in _WATCH_HOSTS:
-        candidate = _id_from_youtube(parts, path)
+        if path == ["playlist"] or (path == ["watch"] and "v" not in query):
+            candidate = "videoseries"  # YouTube's own word for "no video, only a list"
+        else:
+            candidate = _id_from_youtube(query, path)
     elif host in _EMBED_HOSTS:
         candidate = path[1] if len(path) == 2 and path[0] == "embed" else ""
     else:
         raise _not_a_video(link)
-    if candidate in _NOT_VIDEO_IDS and "list=" in parts.query:
-        raise LinkError(PLAYLIST_MESSAGE)
+    if candidate == "videoseries" and list_id:
+        return "", list_id
     if not is_video_id(candidate) or candidate in _NOT_VIDEO_IDS:
         raise _not_a_video(link)
-    return candidate
+    return candidate, list_id
 
 
 def _split_url(link: str) -> SplitResult:
@@ -103,11 +189,8 @@ def _split_url(link: str) -> SplitResult:
     return parts
 
 
-def _id_from_youtube(parts: SplitResult, path: list[str]) -> str:
+def _id_from_youtube(query: dict[str, list[str]], path: list[str]) -> str:
     """Return the candidate ID from a youtube.com link, or an empty string."""
-    query = parse_qs(parts.query)
-    if path == ["playlist"] or (path == ["watch"] and "list" in query and "v" not in query):
-        raise LinkError(PLAYLIST_MESSAGE)
     if path == ["watch"]:
         values = query.get("v", [])
         return values[0] if len(values) == 1 else ""
@@ -117,7 +200,10 @@ def _id_from_youtube(parts: SplitResult, path: list[str]) -> str:
 
 
 def _not_a_video(link: str) -> LinkError:
+    return LinkError(f"Not a YouTube video link: {_shown(link)}")
+
+
+def _shown(link: str) -> str:
+    """Return a link that is safe and short enough to show."""
     shown = "".join(char if char.isprintable() else "?" for char in link)
-    if len(shown) > _MAX_ECHO:
-        shown = shown[:_MAX_ECHO] + "…"
-    return LinkError(f"Not a YouTube video link: {shown}")
+    return shown[:_MAX_ECHO] + "…" if len(shown) > _MAX_ECHO else shown
