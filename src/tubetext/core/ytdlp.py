@@ -110,7 +110,9 @@ class YtDlpClient:
         if address != ("https", "www.youtube.com", "/api/timedtext"):
             raise FetchError(ErrorKind.UNKNOWN, f"address not allowed: {parts.netloc}")
         try:
-            data: bytes = self._client().urlopen(url).read(MAX_SUBTITLE_BYTES + 1)
+            answer = self._client().urlopen(url)
+            check_url(answer.url)  # where redirects ended
+            data: bytes = answer.read(MAX_SUBTITLE_BYTES + 1)
         except HTTPError as error:
             kind = classify_text(f"HTTP Error {error.status}")
             raise FetchError(kind, f"HTTP {error.status}") from error

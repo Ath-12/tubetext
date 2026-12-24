@@ -58,7 +58,7 @@ from tubetext.recording_window import (
     transcribe_work,
 )
 from tubetext.scroll import ScrollPage
-from tubetext.settings_page import NOT_STORED, REPLACED, SettingsPage
+from tubetext.settings_page import DEMO_ONLY, NOT_STORED, REPLACED, SettingsPage
 from tubetext.words import left_over
 
 _log = logging.getLogger("tubetext.gui")
@@ -642,9 +642,8 @@ class App:
             limit, force = self.settings.max_batch, self._options.force
             left = left_over(self._left, again, limit, halted=self._halted, force=force)
             self.message.set(reason + left)
-        if self._notice and self.picker is None:
-            self.message.set(f"{self.message.get()} {self._notice}".strip())
-            self._notice = ""
+        if self.picker is None and (notice := self.take_notice()):
+            self.message.set(f"{self.message.get()} {notice}".strip())
 
     def _remember_choices(self, **more: object) -> str:
         """Store what the user chose, on any page. Returns what the user should know about it."""
@@ -662,6 +661,8 @@ class App:
         changes = {key: new for key, new in changes.items() if getattr(self.settings, key) != new}
         self.settings = replace(self.settings, **changes)  # type: ignore[arg-type]
         notice = ""
+        if self.demo:
+            return DEMO_ONLY
         if not self._may_save:
             return NOT_STORED
         self._unsaved |= changes
@@ -700,15 +701,24 @@ class App:
         """Store the choices of the Settings page. Returns what the user should know about it."""
         if not self.running:  # otherwise when the run is over: it goes on as it began
             self._tell_about_english()
-        notice, self._notice = self._remember_choices(), ""  # shown on the Settings page
-        return notice
+        return self._told(self._remember_choices())
 
     def set_default_folder(self, folder: Path) -> str:
         """Remember another default folder. The Save page follows if it showed the old one."""
         if self.folder.get() == self.settings.default_folder:
             self.folder.set(str(folder))
         self.make_default.set(False)  # the newer choice counts
-        return self._remember_choices(default_folder=str(folder))
+        return self._told(self._remember_choices(default_folder=str(folder)))
+
+    def _told(self, notice: str) -> str:
+        """The Settings page shows this notice, so the next run doesn't."""
+        self._notice = ""
+        return notice
+
+    def take_notice(self) -> str:
+        """Return what the user should know about the settings file after a run, once."""
+        notice, self._notice = self._notice, ""
+        return notice
 
     def open_services(self) -> Callable[[], Services]:
         """Return a function that makes the services. It holds no reference to the window."""

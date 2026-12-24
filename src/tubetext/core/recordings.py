@@ -17,10 +17,12 @@ from tubetext.core.files import (
     build_path,
     check_writable,
     find_saved,
+    reason,
     write_files,
 )
 from tubetext.core.models import Result, Source, Status, Transcript, VideoMeta
 from tubetext.core.pipeline import BatchOptions
+from tubetext.core.reader import list_saved
 from tubetext.core.speech import LANGUAGES, Progress, Recognizer
 from tubetext.core.speech_models import SpeechError, StoppedError
 from tubetext.core.text import single_line
@@ -47,6 +49,18 @@ def recording_id(path: Path, stop: threading.Event) -> str:
     return f"rec-{digest.hexdigest()[:12]}"
 
 
+def _saved_before(folder: Path, source_id: str, file_format: str) -> dict[str, Path]:
+    """Return the transcripts of a recording by language, also from the subfolders.
+
+    Looking into all of them takes a moment; transcribing again takes hours.
+    """
+    saved = dict(find_saved(folder, source_id, file_format))
+    for file in list_saved(folder):
+        if file.video_id == source_id and file.path.suffix == f".{file_format}":
+            saved.setdefault(file.language, file.path)
+    return saved
+
+
 def transcribe(
     path: Path,
     options: BatchOptions,
@@ -66,7 +80,7 @@ def transcribe(
         source_id = recording_id(path, stop := stop or threading.Event())
         saved = {}
         if not options.force:
-            saved = find_saved(options.folder, source_id, options.file_format)
+            saved = _saved_before(options.folder, source_id, options.file_format)
         files = tuple(path for code, path in saved.items() if language in {None, code})
         if files:
             return Result(source_id, Status.SKIPPED, files, SAVED_BEFORE, used_network=False)
@@ -110,8 +124,8 @@ def transcribe(
         message = str(error)
     except StoppedError:
         raise
-    except OSError:
-        _log.warning("a recording can't be read", exc_info=True)
+    except OSError as error:
+        _log.warning("a recording can't be read: %s", reason(error))
         message = CANNOT_READ
     except Exception:
         _log.exception("a recording can't be transcribed")

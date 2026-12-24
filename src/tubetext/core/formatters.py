@@ -245,9 +245,11 @@ def names_companion(content: str) -> bool | None:
     is_data, lines = header
     if not is_data:
         return any(line.startswith(("Companion file: ", "Note: ")) for line in lines)
-    if "companion_file: null" in lines:
-        return False
-    return True if any(line.startswith("companion_file: ") for line in lines) else None
+    for key in ("companion_file", "translated_from"):  # a notes program may have removed one
+        found = next((line for line in lines if line.startswith(f"{key}:")), None)
+        if found is not None:
+            return re.fullmatch(rf"{key}:\s*(null|Null|NULL|~|\"\"|'')?\s*", found) is None
+    return None
 
 
 def playlist_of(content: str) -> str | None:

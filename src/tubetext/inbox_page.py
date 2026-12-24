@@ -47,6 +47,10 @@ class Host(Protocol):
         """Return how many videos one run may fetch."""
         ...
 
+    def take_notice(self) -> str:
+        """Return what the user should know about the settings file, once."""
+        ...
+
     def busy(self, page: object | None) -> None:
         """Say that ``page`` is working, or None when it is done."""
         ...
@@ -225,6 +229,8 @@ class InboxPage:
             text = summary(self._report)
             stopped = self.panel.message.get() if self._report.batch.not_processed else ""
             self.panel.message.set(f"{text} {stopped}".strip())
+        if notice := self._host.take_notice():
+            self.panel.message.set(f"{self.panel.message.get()} {notice}".strip())
         self.refresh()
         self._host.busy(None)
 

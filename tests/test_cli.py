@@ -194,6 +194,26 @@ def test_damaged_settings_give_a_notice(run: Runner, capsys: pytest.CaptureFixtu
     assert "settings file was damaged" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("damaged", [True, False])
+def test_google_stays_off_if_the_settings_cannot_be_read(
+    run: Runner, capsys: pytest.CaptureFixture[str], damaged: bool
+) -> None:
+    if damaged:
+        run.config.write_text('{"use_google_translate": false, "format": 5}')
+    else:
+        run.config.mkdir()  # so it can't be read
+    seen: list[Settings] = []
+
+    def factory(settings: Settings) -> Services:
+        seen.append(settings)
+        return Services(make_meta, (run.engine,), lambda: NOW, wait=lambda *_: None)
+
+    for _run in range(2):  # the damaged file is gone the second time
+        assert cli.main([VIDEO_IDS[0], "-o", str(run.out)], factory) == 0
+        assert "without Google Translate" in capsys.readouterr().err
+    assert [settings.use_google_translate for settings in seen] == [False, False]
+
+
 def test_ctrl_c(run: Runner, capsys: pytest.CaptureFixture[str]) -> None:
     run.engine = FailingEngine(interrupt=VIDEO_IDS[1])
     assert run(*VIDEO_IDS, "-o", str(run.out)) == 1

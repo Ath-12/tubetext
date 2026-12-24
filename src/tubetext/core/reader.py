@@ -438,6 +438,21 @@ def saved_files(root: Path) -> Iterator[Path]:
                 yield path
 
 
+def folders_in(folder: Path) -> list[Path]:
+    """Return the folders directly inside a folder. Links are left out, hidden ones too."""
+    try:
+        return sorted(
+            path
+            for path in folder.iterdir()
+            if path.is_dir()
+            and path.name != DEMO_FOLDER
+            and not path.name.startswith(".")
+            and not _is_link(path)
+        )
+    except OSError:
+        return []
+
+
 def _is_link(path: Path) -> bool:
     """Tell links and Windows junctions, which could lead out of the folder or in a circle."""
     try:

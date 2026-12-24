@@ -16,6 +16,7 @@ from tubetext.core import config, doctor
 from tubetext.core.doctor import Check, Place, State, ask_youtube, examine, plain, report
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, explain
 from tubetext.core.history import History
+from tubetext.core.ledger import Ledger
 from tubetext.core.library import Library
 from tubetext.core.models import Result, Status
 from tubetext.core.network import YouTubeSession
@@ -409,6 +410,9 @@ def test_exactly_one_request(
     assert check.state is state
     assert text in check.text
     assert len(addresses) == 1
+    # A block counts for a sync and for AI programs too.
+    known = Ledger(tmp_path).blocked_until() is not None
+    assert known == (text in {BLOCKED_MESSAGE, "blocking"})
     assert re.fullmatch(r"https://www\.youtube\.com/watch\?v=[\w-]{11}", addresses[0])
 
 

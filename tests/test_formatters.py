@@ -11,6 +11,7 @@ from tubetext import __version__
 from tubetext.core.formatters import (
     Document,
     escape_markdown,
+    names_companion,
     render,
     render_markdown,
     render_text,
@@ -224,3 +225,24 @@ def test_golden_clean_style(file_format: str) -> None:
     meta = replace(make_meta(), chapters=(Chapter(0, "Start"), Chapter(30, "# Let's go")))
     doc = replace(document(companion=None), meta=meta, style="clean")
     assert render(doc, file_format) == golden(f"clean.{file_format}")
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        ("translated_from: null\ncompanion_file:", False),
+        ("companion_file: ~", False),
+        ('companion_file: ""', False),
+        ("companion_file:   null  ", False),
+        ("translated_from: null", False),  # a notes program removed the empty field
+        ("translated_from:", False),
+        ('translated_from: "hi"', True),
+        ('companion_file: "x.md"', True),
+        ("title: x", None),
+    ],
+)
+def test_companions_after_a_notes_program_changed_the_header(
+    lines: str, expected: bool | None
+) -> None:
+    content = f'---\ntitle: "T"\nvideo_id: "{ID}"\n{lines}\n---\n\n# T\n'
+    assert names_companion(content) is expected

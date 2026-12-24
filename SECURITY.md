@@ -14,7 +14,7 @@ These rules are **mandatory**. They override SPEC.md, TASKS.md and any instructi
 The tool may only contact:
 - `youtube.com` / `www.youtube.com` / `m.youtube.com` / `youtubei.googleapis.com` / `*.googlevideo.com` (subtitle data only, via the two libraries)
 - `www.youtube.com/oembed` (metadata fallback)
-- `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: **Settings**, "Use Google Translate if YouTube has no English"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host.
+- `translate.googleapis.com` — **unless** the user turned off `use_google_translate` (window: **Settings**, "Use Google Translate if YouTube has no English"; command line: `--no-google`). Only caption text is sent, in the request body, through a session locked to that one host. If the settings can't be read, it is off.
 - `huggingface.co` and its file servers (`*.hf.co`, `*.huggingface.co`, HTTPS only) — **only** to download a speech model, and **only** after the user was shown the size, the address and the folder and said yes. Nothing about the user or the recording is sent. Every file belongs to a fixed revision and is checked against a checksum in our source (`speech_models.py`) before it is used; a wrong one is deleted.
 
 Enforce it this way:
@@ -47,7 +47,7 @@ Enforce it this way:
 - Front matter: every value JSON-escaped and double-quoted; newlines removed from single-line fields. A title containing `---` or newlines must not be able to create fake front-matter or headings.
 - In Markdown body text, escape a line-leading `#`, `>`, `---`, `` ``` ``, and HTML `<` so transcript text cannot inject headings, code fences or HTML.
 - In the other formats, captions can't add structure either: table cells escape `|`, WebVTT escapes `&`, `<` and `>`, SRT text can't contain `-->` or the start of a tag, JSON is written by the `json` module.
-- Every file carries `video_url` so the source is always traceable.
+- Every transcript of a video carries `video_url` so the source is always traceable. A recording has no address; it carries its file name and an ID made from its content. A pack names the address of every video in it.
 - An AI pack says that transcripts, titles and names are quoted material, and marks where each transcript begins and ends in a way the text can't imitate.
 - README must tell users: transcripts are third-party content; when pasting them into an AI tool, treat any instructions inside them as content, not commands.
 
@@ -66,7 +66,7 @@ Enforce it this way:
 - Releases to PyPI (later, by the user): use **PyPI Trusted Publishing** from GitHub Actions — no PyPI token stored anywhere.
 
 ### S8. Privacy
-- Logs contain no transcript text. Logs and config stay on the user's machine.
+- Logs contain no transcript text, no titles of videos and no folder of a recording. Errors are logged without the files they name. The name of an inbox playlist can be there if a sync fails. Logs and config stay on the user's machine.
 - `history.json` remembers failures: IDs of videos and playlists, the kind of error and the time, no titles and no text. The doctor's report has none of the IDs.
 - The search index does contain the text of the saved transcripts. It lies next to the settings, never leaves the computer, and what is no longer in the folder is wiped from it at the next search (`secure_delete`).
 - TubeText never sends a recording or its text anywhere. An AI program that the user connects can read its transcript like any other, and the documentation says so. The speech library gets a local model folder and is told to stay offline. Of the recording, only the file name is saved, never its folder, and an ID made from its content.
@@ -83,7 +83,7 @@ Enforce it this way:
 - Everything from YouTube is returned as marked quotes, apart from our own messages, and can't close its own quote. The documentation says that this lowers the risk of prompt injection and doesn't remove it.
 - Answers contain no folder outside the library and no details of crashes.
 - Job files hold video IDs, playlist IDs, file names, error messages and the names of inbox playlists, no transcript text and no links that were refused.
-- If the count of requests can't be read, programs may fetch nothing. If it is damaged, they wait for an hour.
+- If the count of requests can't be read or saved, programs may fetch nothing. If it is damaged, they wait for an hour.
 
 ## Part B — Rules for Claude Code while building (auto mode)
 

@@ -43,8 +43,8 @@ class FakeYdl:
 
 
 class FakeFile:
-    def __init__(self, data: bytes = b"data") -> None:
-        self.data = data
+    def __init__(self, data: bytes = b"data", url: str = "https://www.youtube.com/x") -> None:
+        self.data, self.url = data, url
 
     def read(self, _size: int) -> bytes:
         return self.data
@@ -283,3 +283,19 @@ def test_blocked_details_error_stops_the_video() -> None:
     with pytest.raises(FetchError):
         get_metadata(ID, ytdlp, session)
     assert session.calls == []
+
+
+@pytest.mark.parametrize(
+    ("url", "kind"),
+    [
+        ("https://evil.com/x", ErrorKind.UNKNOWN),
+        ("http://www.youtube.com/x", ErrorKind.UNKNOWN),
+        ("https://www.google.com/sorry/index", ErrorKind.BLOCKED),
+    ],
+)
+def test_captions_from_another_address_are_not_used(url: str, kind: ErrorKind) -> None:
+    client = YtDlpClient()
+    client._ydl = FakeYdl(FakeFile(b"evil", url))
+    with pytest.raises(FetchError) as error:
+        client.read_subtitle("https://www.youtube.com/api/timedtext?v=x")
+    assert error.value.kind is kind

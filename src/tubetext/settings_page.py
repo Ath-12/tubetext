@@ -12,6 +12,7 @@ from tubetext.look import Ui
 INTRO = "These choices are remembered, and count for the Save and the Inbox page."
 NEXT_RUN = "This counts from the next run. The one that is running goes on as it began."
 NOT_STORED = "This counts until you close the window. The settings file could not be written."
+DEMO_ONLY = "Demo mode: this counts until you close the window. Your real settings don't change."
 REPLACED = (
     "The settings file was damaged. It was written again with the settings of this window, and a "
     "copy of the damaged one was kept."

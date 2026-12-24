@@ -50,6 +50,15 @@ class Ledger:
             self._blocked = now
         self._write(now)
 
+    def add_block(self, now: datetime | None = None) -> None:
+        """Note that YouTube refuses this connection, found without a video or a playlist."""
+        self._blocked = _utc(now)
+        self._write(self._blocked)
+
+    def can_be_kept(self) -> bool:
+        """Whether the count can be saved. If not, programs could ask for more and more."""
+        return self._write(_utc(None))
+
     def videos_left(self, now: datetime | None = None) -> int:
         """Return how many videos an agent may ask for now."""
         return _left(self._videos, VIDEOS, _utc(now))
@@ -66,12 +75,22 @@ class Ledger:
         """Return when an agent may look up ``count`` playlists."""
         return _free_at(self._playlists, PLAYLISTS, count, _utc(now))
 
-    def blocked_until(self, now: datetime | None = None) -> datetime | None:
-        """Return when an agent may ask again after a block, or None if there is no reason."""
+    def blocked_until(
+        self, now: datetime | None = None, pause: timedelta = AFTER_BLOCK
+    ) -> datetime | None:
+        """Return when ``pause`` after the last block is over, or None if it is already."""
         now = _utc(now)
-        if self._blocked is None or not self._blocked <= now < self._blocked + AFTER_BLOCK:
+        if self._blocked is None or not self._blocked <= now < self._blocked + pause:
             return None
-        return self._blocked + AFTER_BLOCK
+        return self._blocked + pause
+
+    def seconds_to_wait(self, pause: float, now: datetime | None = None) -> float:
+        """Return what is left of a pause of so many seconds after the last request."""
+        now = _utc(now)
+        past = [time for time in (*self._videos, *self._playlists) if time <= now]
+        if not past:
+            return 0.0
+        return max(0.0, pause - (now - max(past)).total_seconds())
 
     def _load(self) -> None:
         """Read what is on disk, and add it to what was counted since."""
@@ -85,11 +104,11 @@ class Ledger:
         self._blocked = max(filter(None, (self._blocked, blocked)), default=None)
         self.is_known = True
 
-    def _write(self, now: datetime) -> None:
+    def _write(self, now: datetime) -> bool:
         if not self.is_known:
             self._load()
         if not self.is_known:  # writing now would forget what is there
-            return
+            return False
         self._videos = _recent(self._videos, now, DAY)
         self._playlists = _recent(self._playlists, now, DAY)
         data = {
@@ -98,7 +117,7 @@ class Ledger:
             "playlists": [_text(time) for time in self._playlists],
             "blocked": _text(self._blocked) if self._blocked else None,
         }
-        write_json(self._path, data)
+        return write_json(self._path, data)
 
 
 def _utc(now: datetime | None) -> datetime:
@@ -106,7 +125,7 @@ def _utc(now: datetime | None) -> datetime:
 
 
 def _text(time: datetime) -> str:
-    return time.isoformat(timespec="seconds")
+    return time.isoformat(timespec="milliseconds")
 
 
 def _recent(times: Iterable[datetime], now: datetime, window: timedelta) -> list[datetime]:

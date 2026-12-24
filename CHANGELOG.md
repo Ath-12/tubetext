@@ -27,6 +27,7 @@ TubeText was a downloader. Now it is a library: playlists, search, files for AI 
 
 ### Fixed
 - Captions that have only notes such as `[Music]` are no longer saved as an empty transcript.
+- With a damaged settings file, the command line and the window no longer turn Google Translate on again: without your settings it stays off, and a message says so.
 - The window opens even if its theme files can only be read halfway.
 
 ### Good to know

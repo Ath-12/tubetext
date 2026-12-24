@@ -172,7 +172,7 @@ Built on branches `night/01-groundwork` to `night/12-release-ready`, one on top 
 - Accuracy of recordings: no speech model was downloaded, so real speech was never recognised. The decoding of sound was tested with made-up tones.
 - Claude Desktop, Codex and other AI programs: the server was only asked by the client of the MCP library.
 - SRT and WebVTT in a real video player, and an AI pack in a real AI.
-- Windows Task Scheduler itself; Python 3.11; Linux (types only); a screen reader; two screens with different scaling.
+- Windows Task Scheduler itself; Python 3.11; Linux (types only, CI runs the tests there); a screen reader; two screens with different scaling.
 
 ## Session log
 (Claude Code: one line per session — date · finished · next · problems)

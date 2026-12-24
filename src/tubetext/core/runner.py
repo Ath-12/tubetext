@@ -8,7 +8,7 @@ import contextlib
 import logging
 import threading
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tubetext.core.errors import ErrorKind, FetchError
@@ -22,6 +22,7 @@ from tubetext.core.models import (
     Playlist,
     VideoFinished,
     VideoJob,
+    VideoMeta,
 )
 from tubetext.core.pipeline import (
     STOPPED_MESSAGE,
@@ -96,6 +97,8 @@ def list_playlists(
         for number, playlist_id in enumerate(playlist_ids[:MAX_PLAYLISTS]):
             if number:
                 services.wait(stop, pause_seconds(delay_seconds))
+            else:
+                _keep_distance(services, ledger, delay_seconds, stop)
             if stop.is_set():
                 break
             try:
@@ -109,6 +112,12 @@ def list_playlists(
                 ledger.add_playlist(blocked=error.kind is ErrorKind.BLOCKED)
                 if error.kind is ErrorKind.BLOCKED:
                     break
+            except Exception:  # it was asked for, so it counts
+                _log.exception("%s: unexpected error", playlist_id)
+                unknown = FetchError(ErrorKind.UNKNOWN)
+                errors.append(ListingError(playlist_id, unknown.kind, unknown.message))
+                history.record_playlist(playlist_id, unknown.kind)
+                ledger.add_playlist()
     return playlists, errors
 
 
@@ -143,4 +152,33 @@ def run_batch(
                 left = tuple(as_job(video).video_id for video in videos)
                 on_event(BatchStopped(STOPPED_MESSAGE, left))
                 return BatchResult((), left)
+        elif videos:
+            services = _with_distance(services, ledger, options.delay_seconds, stop)
         return process_batch(videos, options, services, record, stop)
+
+
+def _keep_distance(
+    services: Services, ledger: Ledger, delay_seconds: tuple[float, float], stop: threading.Event
+) -> None:
+    """Wait if the last request of any run on this computer was only a moment ago.
+
+    Many short runs, for example of an AI program, would otherwise go without pauses.
+    """
+    if seconds := ledger.seconds_to_wait(pause_seconds(delay_seconds)):
+        services.wait(stop, seconds)
+
+
+def _with_distance(
+    services: Services, ledger: Ledger, delay_seconds: tuple[float, float], stop: threading.Event
+) -> Services:
+    """Keep the distance before the first request, if there is one: files may all be there."""
+    waited = False
+
+    def metadata(video_id: str) -> VideoMeta:
+        nonlocal waited
+        if not waited:
+            waited = True
+            _keep_distance(services, ledger, delay_seconds, stop)
+        return services.metadata(video_id)
+
+    return replace(services, metadata=metadata)

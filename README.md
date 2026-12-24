@@ -31,7 +31,7 @@ TubeText saves the transcript of any YouTube video that has captions as a **Mark
 
 ## Quick start
 
-Tested on **Windows 10 and 11** with Python 3.11 or newer from [python.org](https://www.python.org/downloads/) (keep **"tcl/tk and IDLE"** ticked in the installer). The command line also passes CI on Ubuntu.
+For **Windows 10 and 11** with Python 3.11 or newer from [python.org](https://www.python.org/downloads/) (keep **"tcl/tk and IDLE"** ticked in the installer). Developed on Windows 11; the offline tests also run on Ubuntu.
 
 ```powershell
 py -m pip install --user pipx
@@ -85,7 +85,7 @@ py -m venv .venv
 | English version | From human-made captions, YouTube's translation, the captions of YouTube's English auto-dub, or Google Translate (on by default, can be turned off). |
 | Right original language | Uses the audio YouTube marks as original, so an auto-dub is not mistaken for the original. |
 | Two engines | `youtube-transcript-api` first, `yt-dlp` as fallback. |
-| Re-runs | Skips what is already saved and fetches only what is missing, such as an English version. |
+| Re-runs | Skips what is already saved and fetches only what is missing, such as an English version. A playlist has its own folder, so a video that you saved on its own before is saved there once more. |
 | Many links | Paste up to 50 links at once, or read them from a file (`#` lines are ignored). |
 | Playlists | Paste a playlist link. See the videos first, leave some out, and get them in a folder named after the playlist. 50 per run; the next run goes on with the rest. |
 | Inbox | Remember playlists and get only what is new: **Sync now** in the window, or `tubetext sync`. |
@@ -296,7 +296,7 @@ Designed and specified by Atharva Palsuledesai ([spec](https://github.com/Ath-12
 - **Network allowlist:** only YouTube, `translate.googleapis.com` unless turned off, and Hugging Face for a speech model after you said yes. Links are reduced to the video ID before any engine sees them.
 - **No cookies, logins or telemetry.** yt-dlp plugins, JavaScript runtimes and its disk cache are off.
 - **File safety:** writes only inside the folder you chose, never overwrites, and untrusted titles or captions can't change a file's structure.
-- **Checks on every change:** 1,600+ offline tests, including security tests that read the source code; ruff, mypy, a coverage gate, and pip-audit in CI on Windows and Ubuntu; Dependabot for dependencies and actions.
+- **Checks before a change reaches `main`:** 1,600+ offline tests, including security tests that read the source code; ruff, mypy, a coverage gate, and pip-audit in CI on Windows and Ubuntu; Dependabot for dependencies and actions.
 - **CodeQL** (GitHub's code scanning) checks the Python code and the workflow files on `main`.
 - **Releases** go to PyPI through Trusted Publishing, with signed provenance: no stored tokens.
 - Report a vulnerability privately: see [SECURITY.md](https://github.com/Ath-12/tubetext/blob/main/SECURITY.md#reporting-vulnerabilities-for-the-public-repo).

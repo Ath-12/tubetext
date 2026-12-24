@@ -59,6 +59,7 @@ from tubetext.words import BEING_UPDATED, answer, files, videos, when
 _log = logging.getLogger("tubetext.commands")
 MOST_RESULTS = 200
 PROGRESS_SECONDS = 3.0
+BESIDE = {"clean", "pair", "pack"}  # these write next to the files that the user names
 ServicesFactory = Callable[[Settings], Services]
 
 
@@ -90,7 +91,8 @@ def main(argv: Sequence[str], make_services: ServicesFactory) -> int:
     demo = services.demo_enabled()
     options = services.saved_options(settings, demo)
     if demo:
-        complain(f"DEMO MODE: made-up videos, nothing is downloaded. Files go to {options.folder}")
+        where = "" if argv[0] in BESIDE else f" Files go to {options.folder}"
+        complain(f"DEMO MODE: made-up videos, nothing is downloaded.{where}")
     session = Session(settings, options, services.state_folder(demo), make_services)
     try:
         return run(arguments, session)

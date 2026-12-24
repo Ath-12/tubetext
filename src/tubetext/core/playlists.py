@@ -21,6 +21,7 @@ from tubetext.core.formatters import playlist_of
 from tubetext.core.history import History
 from tubetext.core.models import ListedVideo, Playlist, PlaylistPlace, VideoJob
 from tubetext.core.pipeline import BatchOptions, is_complete
+from tubetext.core.reader import folders_in
 from tubetext.core.text import single_line
 
 MAX_FOLDER_NAME = 60
@@ -154,19 +155,22 @@ def first_jobs(links: Links, plans: Iterable[Plan], limit: int) -> tuple[tuple[V
 class PlaylistFolders:
     """Finds the folder of every playlist inside ``root``. The files are read only once.
 
+    Folders inside these folders count too: an AI program can save a playlist into a course.
+
     The folder is found again after the playlist is renamed on YouTube, because the
     saved files say which playlist they came from. Another playlist with the same
     name gets a numbered folder.
     """
 
     def __init__(self, root: Path) -> None:
-        """Look at the folders directly inside ``root``."""
+        """Look at the folders inside ``root``, two levels deep."""
         self._root = root
         self._taken: list[Path] = []
         try:
             folders = sorted(path for path in root.iterdir() if path.is_dir())
         except OSError:
             folders = []
+        folders += [inner for folder in folders_in(root) for inner in folders_in(folder)]
         self._found = {folder: _playlists_in(folder) for folder in folders}
 
     def folder(self, playlist: Playlist) -> Path:

@@ -441,3 +441,70 @@ def test_a_recording_id_never_becomes_a_link() -> None:
     with pytest.raises(LinkError):
         canonical_url(source_id)
     assert parse_links(source_id).video_ids == ()
+
+
+# ---- S2, S4: who may use the network, and who may move or delete files
+
+NETWORK_MODULES = {
+    "requests", "urllib3", "http", "httpx", "aiohttp", "socket", "ssl", "ftplib", "smtplib",
+    "websockets", "asyncio", "webbrowser", "yt_dlp", "youtube_transcript_api",
+}  # fmt: skip
+NETWORK_USERS = {
+    "doctor.py", "engines.py", "google.py", "metadata.py", "network.py", "speech_models.py",
+    "ytdlp.py",
+}  # fmt: skip
+FILE_CHANGES = {"unlink", "rmdir", "rename", "write_text", "write_bytes", "rmtree", "removedirs"}
+FILE_CHANGERS = {
+    "config.py", "doctor.py", "files.py", "jobs.py", "library.py", "speech_models.py",
+}  # fmt: skip
+
+
+def _trees() -> list[tuple[str, ast.Module]]:
+    return [(path.name, ast.parse(path.read_text("utf-8"))) for path in _sources()]
+
+
+def test_only_these_files_use_the_network() -> None:
+    users = set()
+    for name, tree in _trees():
+        for node in ast.walk(tree):
+            modules = []
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                modules = [node.module or ""]
+                if node.module == "urllib":
+                    modules = [f"urllib.{alias.name}" for alias in node.names]
+            if any(
+                module.split(".")[0] in NETWORK_MODULES or module.startswith("urllib.request")
+                for module in modules
+            ):
+                users.add(name)
+            # Always through a session of ours, which is locked to its hosts.
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "requests"
+            ):
+                pytest.fail(f"{name}:{node.lineno}: an open request")
+    assert users == NETWORK_USERS
+
+
+def test_only_these_files_move_or_delete_files() -> None:
+    changers = set()
+    for name, tree in _trees():
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Attribute):
+                continue
+            if node.attr in FILE_CHANGES:
+                changers.add(name)
+            if isinstance(node.value, ast.Name) and node.value.id in {"os", "shutil"}:
+                forbidden = {"remove", "unlink", "replace", "rename", "renames", "move", "truncate"}
+                assert node.attr not in forbidden, f"{name}:{node.lineno}"
+    assert changers == FILE_CHANGERS
+
+
+def test_a_sound_file_cannot_open_an_address() -> None:
+    text = (SOURCE / "core" / "speech.py").read_text("utf-8")
+    assert re.findall(r'"protocol_whitelist": *([^,}]+)', text) == ['"file"']
+    assert text.count("av.open(") == 1

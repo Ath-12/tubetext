@@ -18,7 +18,13 @@ from pathlib import Path
 
 from tubetext.core.config import read_patiently, write_json
 from tubetext.core.errors import ENGLISH_REFUSED_MESSAGE, ErrorKind, FetchError, explain
-from tubetext.core.files import FileSafetyError, check_below, ensure_folder, sanitize_title
+from tubetext.core.files import (
+    FileSafetyError,
+    check_below,
+    check_writable,
+    ensure_folder,
+    sanitize_title,
+)
 from tubetext.core.history import History
 from tubetext.core.inbox import Inbox, InboxError, plan_text, sync
 from tubetext.core.ledger import Ledger
@@ -207,7 +213,11 @@ class Jobs:
                 if not missing and not job.playlist_ids:
                     return self._write(replace(job, status=DONE), must=True)
             self._check_limits(job)
-            ensure_folder(setup.options.folder)  # before anything is fetched
+            check_writable(root)  # before anything is fetched
+            if setup.options.folder.is_file():
+                raise FileSafetyError(
+                    "There is a file with the name of this subfolder. Choose another."
+                )
             job = self._write(job, must=True)
             self._stop.clear()
             self._halt = ""
@@ -223,6 +233,11 @@ class Jobs:
         try:
             with fetch_lock(self._state):
                 ledger = self._ledger()
+                if not ledger.can_be_kept():
+                    raise JobError(
+                        "TubeText can't write its own files just now, so it can't count what is "
+                        "asked for, and nothing is fetched. The user can run: tubetext doctor"
+                    )
         except BusyError as error:
             raise JobError(f"{error} Nothing was started.") from error
         if until := ledger.blocked_until():
@@ -324,6 +339,7 @@ class Jobs:
             else:
                 self._end(FAILED if failed else DONE)
             return
+        ensure_folder(options.folder)  # only now, so that no empty folders are left behind
         batch, left = self._run_jobs(jobs, setup, services, pause_first=bool(job.playlist_ids))
         self._finish(batch, left, try_again=try_lists_again)
 
@@ -669,6 +685,6 @@ def _read(path: Path) -> Job | None:
         return Job(**known)
     except FileNotFoundError:
         return None
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         _log.warning("a job can't be read", exc_info=True)
         return None

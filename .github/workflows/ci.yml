@@ -50,4 +50,7 @@ jobs:
         run: pytest -m "not network" --cov=tubetext.core --cov-fail-under=85
 
       - name: Known vulnerabilities in dependencies
-        run: pip-audit --skip-editable
+        run: |
+          # The optional parts are checked too. They come last, so the tests run without them.
+          python -m pip install -e ".[dev,speech]"
+          pip-audit --skip-editable

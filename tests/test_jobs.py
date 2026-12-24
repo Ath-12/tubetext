@@ -589,3 +589,29 @@ def test_the_library_folder_changes_while_a_playlist_is_read(world: World) -> No
     assert len(list((before / "Course").rglob("*.md"))) == 3
     assert all(name.startswith("Course/") for one in job.outcomes for name in one.files)
     assert not world.folder.exists()
+
+
+def test_no_empty_folders_are_left_behind(world: World) -> None:
+    world.failing[video_id(1)] = ErrorKind.NO_CAPTIONS
+    world.save(links(1), subfolder="First")
+    for number in range(3):
+        world.save(links(1), subfolder=f"Again {number}")
+    assert not [path for path in world.folder.iterdir() if path.name.startswith("Again")]
+    (world.folder / "Notes").write_text("mine")
+    with pytest.raises(FileSafetyError, match="a file with the name"):
+        world.jobs.save(links(2), subfolder="Notes")
+
+
+def test_nothing_is_fetched_if_it_cannot_be_counted(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Ledger, "can_be_kept", lambda _self: False)
+    with pytest.raises(JobError, match="can't count"):
+        world.jobs.save(links(1))
+    assert world.calls == []
+
+
+def test_an_extremely_nested_job_file_hurts_no_other_job(world: World) -> None:
+    job = world.save(links(1))
+    (world.state / "jobs" / "deadbeef.json").write_text("[" * 200_000)
+    assert [one.job_id for one in world.jobs.recent()] == [job.job_id]

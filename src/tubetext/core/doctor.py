@@ -23,6 +23,7 @@ from tubetext import __version__
 from tubetext.core.config import patiently
 from tubetext.core.errors import BLOCKED_MESSAGE, ErrorKind, FetchError, classify_text, explain
 from tubetext.core.history import Failure, History
+from tubetext.core.ledger import Ledger
 from tubetext.core.library import LibraryError, check_index
 from tubetext.core.locks import file_lock
 from tubetext.core.runner import LOCK_NAME, BusyError, fetch_lock
@@ -146,6 +147,8 @@ def ask_youtube(session: requests.Session, state: Path) -> Check:
         or any(classify_text(part) is ErrorKind.BLOCKED for part in _PLAYABLE.findall(answer.text))
     )
     if blocked:
+        with contextlib.suppress(BusyError), fetch_lock(state):
+            Ledger(state).add_block()  # a sync and AI programs then wait
         return Check(name, State.PROBLEM, BLOCKED_MESSAGE)
     if answer.status_code >= 400:
         _log.warning("YouTube answered with HTTP %d", answer.status_code)

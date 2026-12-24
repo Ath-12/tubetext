@@ -35,7 +35,7 @@ Shared by all of them: `models.py` (data classes), `errors.py` (one error type, 
 Rules that keep it simple:
 
 - **`core/` knows no front-end.** It returns results and calls `on_event`; the window and the command line decide how to show them.
-- **One way to save.** Every transcript goes through `files.write_files`, and everything made from saved files through `files.write_beside`. Both refuse to leave the chosen folder or to replace a file.
+- **One way to save.** Every transcript goes through `files.write_files`, and everything made from saved files through `files.write_beside` or, for packs, `files.write_numbered`. All of them refuse to leave the chosen folder or to replace a file.
 - **One way to fetch.** `pipeline.process_batch` holds the pauses, the 50-video cap and the stop after 3 blocks. Nothing else may loop over videos. Front-ends call it through `runner.run_batch`, which holds the lock.
 - **Programs get less than people.** `jobs.py` asks the ledger before it starts something, and gives a job at most what is left. `agent.py` decides what an AI gets to see; `mcp_server.py` only connects it to the protocol and is the only file that needs the optional extra.
 - **The outside world is passed in** as `Services`, so tests and the demo can replace it.

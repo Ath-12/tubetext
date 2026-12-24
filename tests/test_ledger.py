@@ -112,3 +112,31 @@ def test_a_file_that_is_held_is_not_forgotten(
     again = Ledger(tmp_path)
     assert again.videos_left(NOW) == 50 - 3
     assert again.blocked_until(NOW) is not None
+
+
+def test_a_shorter_pause_and_a_block_found_without_a_video(tmp_path: Path) -> None:
+    Ledger(tmp_path).add_block(NOW)
+    ledger = Ledger(tmp_path)
+    half = timedelta(minutes=30)
+    assert ledger.blocked_until(NOW + MINUTE, half) == NOW + half
+    assert ledger.blocked_until(NOW + half, half) is None
+    assert ledger.videos_left(NOW) == 50
+
+
+def test_what_is_left_of_a_pause(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path)
+    assert ledger.seconds_to_wait(3, NOW) == 0
+    ledger.add_video(NOW)
+    ledger.add_playlist(NOW + timedelta(milliseconds=1500))
+    again = Ledger(tmp_path)
+    assert again.seconds_to_wait(3, NOW + timedelta(seconds=2)) == pytest.approx(2.5)
+    assert again.seconds_to_wait(3, NOW + timedelta(seconds=5)) == 0
+    assert again.seconds_to_wait(3, NOW - MINUTE) == 0  # a wrong clock
+
+
+def test_a_count_that_cannot_be_kept(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path)
+    assert ledger.can_be_kept()
+    (tmp_path / FILE_NAME).unlink()
+    (tmp_path / FILE_NAME).mkdir()  # so that no file can take its place
+    assert not ledger.can_be_kept()

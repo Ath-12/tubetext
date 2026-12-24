@@ -256,7 +256,8 @@ class Agent:
             check_below(entry.path, self._folder())
             saved = read_saved(entry.path)
         except (OSError, FileSafetyError) as error:
-            _log.warning("a transcript can't be read", exc_info=True)
+            # Without the details: they have the path, and so the title.
+            _log.warning("%s can't be read: %s", entry.video_id, type(error).__name__)
             raise AgentError("The file of this transcript can't be read right now.") from error
         found = pages(saved) if saved is not None else []
         if not found:
@@ -311,13 +312,16 @@ class Agent:
             raise AgentError(self._without_paths(str(error))) from error
 
     def _without_paths(self, text: str) -> str:
-        """Leave out folder names, which can have the user's name in them."""
+        """Leave out folder names, which can have the user's name in them.
+
+        What follows the folder goes too: it can be the name of a playlist, so a stranger's words.
+        """
         places = [(config.state_folder(), "TubeText's own folder")]
         with suppress(SettingsError):  # then the message is about them
             places.append((Path(self._settings().default_folder), "the library folder"))
         for path, name in places:
             for spelling in {str(path), str(path.resolve())}:
-                text = text.replace(spelling, name)
+                text = re.sub(rf"{re.escape(spelling)}(?:[\\/][^\n]*)?", name, text)
         with suppress(RuntimeError):  # Windows doesn't know the user's folder
             text = text.replace(str(Path.home()), "~")
         return _FOLDER.sub("(a folder)", text)  # one that was the library earlier, for example

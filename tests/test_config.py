@@ -77,7 +77,8 @@ def test_unknown_keys_and_missing_keys_are_fine(tmp_path: Path) -> None:
 def test_damaged_settings_are_kept_and_replaced(tmp_path: Path, content: str) -> None:
     path = tmp_path / "config.json"
     path.write_text(content)
-    assert load_settings(path) == (Settings(), NOTICE)
+    # Whether the user had turned Google off is not known any more, so it is off.
+    assert load_settings(path) == (Settings(use_google_translate=False), NOTICE)
     assert (tmp_path / "config.json.bak").read_text() == content
     assert not path.exists()
 
@@ -147,7 +148,7 @@ def test_settings_held_by_another_program_are_not_thrown_away(
     assert load_settings(path) == (Settings(format="txt"), None)
     busy = 10_000
     settings, notice = load_settings(path)
-    assert settings == Settings()
+    assert settings == Settings(use_google_translate=False)
     assert notice is not None and "can't be read right now" in notice
     with pytest.raises(SettingsError):
         read_settings(path)
@@ -182,3 +183,28 @@ def test_reading_for_a_command_leaves_a_damaged_file_alone(tmp_path: Path) -> No
         read_settings(path)
     save_settings(Settings(), path)
     assert read_settings(path) == Settings()
+
+
+def test_the_log_does_not_name_the_files_of_errors(
+    clean_logger: logging.Logger, tmp_path: Path
+) -> None:
+    logger, path = clean_logger, tmp_path / "log" / "tubetext.log"
+    config.start_logging(path)
+    secret, target = tmp_path / "It's a private title [abc].md", tmp_path / "other title"
+    try:
+        try:
+            secret.read_text()
+        except OSError as error:
+            raise ValueError("later") from error
+    except ValueError:
+        logger.warning("a file can't be read", exc_info=True)
+    try:
+        secret.rename(target)
+    except OSError:
+        logger.exception("not moved")
+    text = path.read_text("utf-8")
+    assert "FileNotFoundError" in text
+    assert "ValueError: later" in text
+    assert "(a file)" in text
+    assert "private title" not in text
+    assert "other title" not in text

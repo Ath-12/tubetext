@@ -17,6 +17,7 @@ from pathlib import Path
 from tubetext.core.config import read_patiently, write_json
 from tubetext.core.errors import ErrorKind
 from tubetext.core.files import ensure_folder
+from tubetext.core.ledger import Ledger
 from tubetext.core.locks import file_lock
 from tubetext.core.models import (
     BatchResult,
@@ -380,7 +381,10 @@ def sync(
     """
     stop = stop or threading.Event()
     ensure_folder(options.folder)  # before YouTube is asked for something that can't be saved
-    pause = None if retry or after_block else inbox.paused_until(services.now())
+    now = services.now()
+    # The block may have been found by a sync, or by any other run on this computer.
+    pauses = (inbox.paused_until(now), Ledger(state).blocked_until(now, BLOCK_PAUSE))
+    pause = None if retry or after_block else max(filter(None, pauses), default=None)
     if pause is not None:
         message = (
             "YouTube blocked this connection a short while ago. "

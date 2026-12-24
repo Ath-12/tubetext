@@ -44,6 +44,14 @@ EDGE = 16_000  # characters; what is known about a transcript is well within it
 _EXTENSIONS = {"md", "txt", "srt", "vtt", "json"}
 
 
+def reason(error: BaseException | None) -> str:
+    """Say in the log what went wrong with a file, without its folder and its name."""
+    if isinstance(error, OSError):
+        code = getattr(error, "winerror", None) or error.errno
+        return f"{type(error).__name__} {code}"
+    return type(error).__name__ if error is not None else "refused"
+
+
 class FileSafetyError(Exception):
     """A file can't be written safely. The message is safe to show to the user."""
 

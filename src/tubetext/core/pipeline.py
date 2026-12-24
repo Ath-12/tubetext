@@ -29,6 +29,7 @@ from tubetext.core.files import (
     file_language,
     find_saved,
     read_edge,
+    reason,
     write_files,
 )
 from tubetext.core.google import GoogleTranslator
@@ -225,7 +226,8 @@ def process_video(video: str | VideoJob, options: BatchOptions, services: Servic
             video_id, Status.FAILED, message=error.message, blocked=blocked, error=error.kind
         )
     except FileSafetyError as error:
-        _log.warning("%s: %s", video_id, error, exc_info=True)
+        # Without the message: the folder in it can be the name of a playlist.
+        _log.warning("%s: can't be saved: %s", video_id, reason(error.__cause__))
         result = Result(video_id, Status.FAILED, message=str(error))
     except Exception:
         _log.exception("%s: unexpected error", video_id)

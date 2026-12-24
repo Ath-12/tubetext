@@ -434,3 +434,32 @@ def test_settings() -> None:
 def test_a_folder_that_is_too_long(recording: Path, tmp_path: Path) -> None:
     with pytest.raises(FileSafetyError):
         recordings.write_files(tmp_path / ("x" * 230), "T", "rec-0123456789ab", ["hi"], "md", list)
+
+
+def test_a_transcript_moved_to_a_subfolder_is_not_made_again(
+    recording: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    (path,) = run(recording, out).files
+    (out / "Interviews" / "2026").mkdir(parents=True)
+    moved = path.rename(out / "Interviews" / "2026" / path.name)
+    recognizer = FakeRecognizer()
+    result = run(recording, out, recognizer=recognizer)
+    assert (result.status, result.files) == (Status.SKIPPED, (moved,))
+    assert recognizer.calls == []
+    assert run(recording, out, "txt").status is Status.SAVED  # another format is another file
+
+
+def test_the_folder_of_a_recording_is_not_logged(
+    recording: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def locked(path: Path, *_args: object) -> str:
+        raise PermissionError(13, "in use", str(path))
+
+    monkeypatch.setattr(recordings, "recording_id", locked)
+    assert run(recording, tmp_path / "out").message == recordings.CANNOT_READ
+    assert "PermissionError 13" in caplog.text
+    assert "Private folder" not in caplog.text

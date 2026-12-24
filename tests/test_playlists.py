@@ -20,6 +20,7 @@ from tubetext.core import runner, ytdlp
 from tubetext.core.errors import ErrorKind, FetchError
 from tubetext.core.formatters import FORMATS, playlist_of
 from tubetext.core.history import History
+from tubetext.core.ledger import Ledger
 from tubetext.core.metadata import read_playlist
 from tubetext.core.models import (
     BatchStopped,
@@ -761,3 +762,59 @@ def test_playlists_must_be_set_up(tmp_path: Path) -> None:
 def test_lock_file_name_is_fixed(tmp_path: Path) -> None:
     with fetch_lock(tmp_path):
         assert [path.name for path in tmp_path.iterdir()] == [runner.LOCK_NAME]
+
+
+# ---- runs one after another
+
+
+def test_short_runs_keep_their_distance(tmp_path: Path) -> None:
+    waits: list[float] = []
+    engine = FakeEngine([make_track("en", "English")])
+    services = Services(
+        make_meta,
+        (engine,),
+        lambda: NOW,
+        wait=lambda _stop, seconds: waits.append(seconds),
+        playlist=lambda playlist_id: Playlist(playlist_id, "T", ()),
+    )
+    options = BatchOptions(tmp_path / "out", delay_seconds=(50, 60))
+    state = tmp_path / "state"
+
+    def run(*videos: str) -> None:
+        run_batch(videos, options, services, lambda _event: None, state)
+
+    run(video_id(1))
+    assert waits == []  # nothing was asked for before
+    run(video_id(2))
+    assert len(waits) == 1
+    assert 40 < waits[0] <= 60
+    run(video_id(1), video_id(2))  # all there: nothing is asked for, so nobody waits
+    assert len(waits) == 1
+    list_playlists([LIST], services, options.delay_seconds, state)
+    assert len(waits) == 2
+
+
+def test_a_look_up_that_crashes_counts(tmp_path: Path) -> None:
+    def crash(_playlist_id: str) -> Playlist:
+        raise TypeError("yt-dlp stumbled")
+
+    services = Services(make_meta, (), lambda: NOW, wait=lambda *_: None, playlist=crash)
+    for left in (39, 38):
+        playlists, errors = list_playlists([LIST], services, (0, 0), tmp_path)
+        assert playlists == []
+        assert "yt-dlp" not in str(errors[0])
+        assert Ledger(tmp_path).playlists_left() == left
+
+
+def test_a_playlist_inside_a_course_is_found_again(tmp_path: Path) -> None:
+    services = Services(make_meta, (FakeEngine([make_track("en", "English")]),), lambda: NOW)
+    video = ListedVideo(video_id(1), "One", 1)
+    playlist = Playlist(LIST, "Lectures", (video,))
+    course = tmp_path / "Course"
+    folder = playlist_folder(course, playlist)
+    assert folder == course / "Lectures"
+    place = PlaylistPlace(LIST, "Lectures", 1)
+    process_video(VideoJob(video.video_id, folder, place), BatchOptions(tmp_path), services)
+    assert playlist_folder(tmp_path, playlist) == folder
+    plan = make_plan(playlist, BatchOptions(tmp_path), History(tmp_path / "state"))
+    assert plan.jobs == ()

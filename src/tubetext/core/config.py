@@ -22,7 +22,8 @@ MAX_BATCH = 50  # SECURITY S6: can be lowered in the settings, never raised
 MIN_DELAY = 2.0
 MAX_DELAY = 60.0
 UNREADABLE = (
-    "The default settings are used, and your choices are not remembered this time. "
+    "The default settings are used, without Google Translate, and your choices are not "
+    "remembered this time. "
     "Close TubeText and open it again."
 )
 _Answer = TypeVar("_Answer")
@@ -31,7 +32,10 @@ DAMAGED = (
     "Your settings file was damaged. Open the TubeText window, check the folder and the options, "
     "and save or sync something once. Then new settings are stored."
 )
-NOTICE = "Your settings file was damaged, so the default settings are used. A copy was kept."
+NOTICE = (
+    "Your settings file was damaged, so the default settings are used, without Google Translate. "
+    "A copy was kept."
+)
 
 
 def default_folder() -> Path:
@@ -128,15 +132,22 @@ def read_settings(path: Path) -> Settings:
 
 
 def load_settings(path: Path) -> tuple[Settings, str | None]:
-    """Return the settings, and a notice for the user if the defaults are used instead."""
+    """Return the settings, and a notice for the user if the defaults are used instead.
+
+    Then Google Translate is off, because nobody knows whether the user had turned it off.
+    """
     try:
         return read_settings(path), None
     except _DamagedError:
         _log.warning("settings are not valid", exc_info=True)
-        return Settings(), _reset(path)
+        return _careful(), _reset(path)
     except SettingsError as error:
         _log.warning("settings can't be read", exc_info=True)
-        return Settings(), f"{error} {UNREADABLE}"
+        return _careful(), f"{error} {UNREADABLE}"
+
+
+def _careful() -> Settings:
+    return Settings(use_google_translate=False)
 
 
 def save_settings(settings: Settings, path: Path) -> bool:
@@ -187,8 +198,36 @@ def start_logging(path: Path) -> None:
     with contextlib.suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.setFormatter(_WithoutPaths("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     logger.addHandler(handler)
+
+
+class _WithoutPaths(logging.Formatter):
+    """Leaves the files that errors name out of the log: their names are the titles of videos."""
+
+    def formatException(self, ei: Any) -> str:  # noqa: ANN401, N802 - as in the library
+        """Return the details of an error without its files."""
+        text = super().formatException(ei)
+        for file in sorted(_files_of(ei[1]), key=len, reverse=True):
+            for spelling in (repr(file), file):
+                text = text.replace(spelling, "(a file)")
+        return text
+
+
+def _files_of(error: BaseException | None) -> set[str]:
+    """Return the files that an error and the ones before it name."""
+    found: set[str] = set()
+    seen: list[BaseException] = []
+    waiting = [error]
+    while waiting:
+        one = waiting.pop()
+        if one is None or one in seen:
+            continue
+        seen.append(one)
+        if isinstance(one, OSError):
+            found |= {str(name) for name in (one.filename, one.filename2) if name}
+        waiting += [one.__cause__, one.__context__]
+    return found
 
 
 def _parse(data: Any) -> Settings:  # noqa: ANN401 - untrusted input

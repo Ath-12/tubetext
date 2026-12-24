@@ -1747,3 +1747,30 @@ def test_the_list_stays_where_the_user_scrolled(make_app: Callable[..., App]) ->
     app.panel.progressed("0", "Listening", 0.5)
     assert seen == []
     assert rows(app)[0] == ("0", "Listening")
+
+
+def test_the_demo_does_not_touch_the_real_settings(
+    make_app: Callable[..., App], tmp_path: Path
+) -> None:
+    stored = tmp_path / "config.json"
+    save_settings(Settings(default_folder=str(tmp_path / "out"), format="txt"), stored)
+    before = stored.read_bytes()
+    app = make_app(demo=True, format="txt")
+    app.file_format.set("srt")
+    app.use_google.set(False)
+    press(app, "Clean text")
+    assert app.choices.message.get() == settings_page.DEMO_ONLY
+    assert app.options().style == "clean"  # it counts in this window
+    assert app.set_default_folder(tmp_path / "other") == settings_page.DEMO_ONLY
+    assert stored.read_bytes() == before
+
+
+def test_a_sync_tells_about_a_damaged_settings_file(inbox_app: App, tmp_path: Path) -> None:
+    app = inbox_app
+    add_to_inbox(app)
+    (tmp_path / "config.json").write_text("{", "utf-8")
+    app.timestamps.set(False)
+    app.inbox.start()
+    wait_until(app, sync_done(app))
+    assert settings_page.REPLACED in app.inbox.panel.message.get()
+    assert app._notice == ""

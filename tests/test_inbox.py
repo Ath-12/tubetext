@@ -23,6 +23,7 @@ from tubetext.core.inbox import (
     sync,
 )
 from tubetext.core.languages import Translator
+from tubetext.core.ledger import Ledger
 from tubetext.core.locks import file_lock
 from tubetext.core.models import (
     Event,
@@ -553,3 +554,16 @@ def test_every_failure_is_given_up_or_retried_with_growing_pauses(kind: ErrorKin
 def test_status_after_sync(world: World) -> None:
     world.sync()
     assert {result.status for result in world.report.batch.results} == {Status.SAVED}
+
+
+def test_a_block_found_by_another_run_counts_too(world: World) -> None:
+    Ledger(world.state).add_video(world.now, blocked=True)
+    world.now += timedelta(minutes=10)
+    assert world.sync() == []
+    assert world.listed == []
+    (error,) = world.report.errors
+    assert "Sync again after" in error
+    assert world.sync(after_block=True) == ids(1, 2, 3)
+    world.now += timedelta(minutes=21)
+    world.lists[LIST].append(4)
+    assert world.sync() == ids(4)
