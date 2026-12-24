@@ -39,7 +39,7 @@ Enforce it this way:
 - Temp files for engine B live in `tempfile.TemporaryDirectory()` and are deleted automatically.
 - Never delete or modify any other file in the user's folders. The search index lies outside them; TubeText may delete and rebuild it.
 - Recordings are opened for reading only. The decoder accepts only a fixed list of sound and video formats and can't open other files or addresses that a file names.
-- Speech models are written only below the folder for models. Nothing there is deleted except a download of our own that is wrong.
+- Speech models are written only below the folder for models. Nothing there is replaced, and nothing deleted except an unfinished or wrong download of our own (`*.tubetext-part`).
 - Search words never become part of an SQL command. In the full-text query they stand in quotes and consist only of letters and digits.
 
 ### S5. Output content safety
@@ -69,7 +69,7 @@ Enforce it this way:
 - Logs contain no transcript text. Logs and config stay on the user's machine.
 - `history.json` remembers failures: IDs of videos and playlists, the kind of error and the time, no titles and no text. The doctor's report has none of the IDs.
 - The search index does contain the text of the saved transcripts. It lies next to the settings, never leaves the computer, and what is no longer in the folder is wiped from it at the next search (`secure_delete`).
-- Recordings never leave the computer. The speech library gets a local model folder and is told to stay offline. Of the recording, only the file name is saved, never its folder, and an ID made from its content.
+- TubeText never sends a recording or its text anywhere. An AI program that the user connects can read its transcript like any other, and the documentation says so. The speech library gets a local model folder and is told to stay offline. Of the recording, only the file name is saved, never its folder, and an ID made from its content.
 - The repo must not contain any transcripts, personal paths, or the user's config.
 
 ### S9. Legal hygiene

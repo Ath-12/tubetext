@@ -20,13 +20,14 @@ from urllib.parse import urlsplit
 import requests
 
 from tubetext.core.errors import FetchError
-from tubetext.core.files import FileSafetyError, check_inside, ensure_folder
+from tubetext.core.files import FileSafetyError, check_inside, ensure_folder, move_new
 from tubetext.core.locks import file_lock
 from tubetext.core.network import LockedSession
 
 _log = logging.getLogger("tubetext.speech")
 HOST = "huggingface.co"
 FILE_HOSTS = (".hf.co", ".huggingface.co")  # their servers for big files differ by region
+CHECKED = "checked-by-tubetext.txt"  # holds the revision; written when all files are right
 _BLOCK = 1 << 20
 _SPARE = 200_000_000  # bytes that stay free on the drive
 
@@ -166,11 +167,13 @@ def model_folder(root: Path, model: SpeechModel) -> Path:
 
 
 def is_there(root: Path, model: SpeechModel) -> bool:
-    """Tell whether a model was downloaded completely. A file gets its name when it was checked."""
+    """Tell whether all files of a model are there and were checked."""
     folder = model_folder(root, model)
     try:
+        if (folder / CHECKED).read_text("utf-8") != model.revision:
+            return False
         return all((folder / file.name).stat().st_size == file.size for file in model.files)
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 
@@ -187,7 +190,7 @@ def download(
     """
     try:
         folder = ensure_folder(model_folder(root, model))
-        missing = [file for file in model.files if not _has(folder / file.name, file.size)]
+        missing = [file for file in model.files if not _has(folder / file.name, file, stop)]
         needed = sum(file.size - _size(_part(folder, file)) for file in missing)
         if shutil.disk_usage(folder).free < needed + _SPARE:
             raise SpeechError(
@@ -201,6 +204,8 @@ def download(
             for file in missing:
                 _get(folder, model, file, session, partial(_tell, progress, done, model.size), stop)
                 done += file.size
+            check_inside(folder / CHECKED, folder)
+            (folder / CHECKED).write_text(model.revision, "utf-8")
     except FileSafetyError as error:
         raise SpeechError(str(error)) from error
     except OSError as error:  # requests' errors are OSErrors too
@@ -250,17 +255,18 @@ def _get(
                     progress(output.tell())
     if _size(part) != file.size:
         raise OSError(f"{file.name}: {_size(part)} of {file.size} bytes")
-    if _checksum(part, file) != file.checksum:
+    if _checksum(part, file, stop) != file.checksum:
         part.unlink()
         raise SpeechError(
             f"The downloaded file {file.name} is not the expected one, so it was deleted. "
             "Try again. If it happens again, please report it."
         )
-    part.replace(target)
+    move_new(part, target)
+    part.unlink(missing_ok=True)
 
 
 def _part(folder: Path, file: ModelFile) -> Path:
-    return folder / f"{file.name}.part"
+    return folder / f"{file.name}.tubetext-part"
 
 
 def _size(path: Path) -> int:
@@ -269,17 +275,28 @@ def _size(path: Path) -> int:
     return 0
 
 
-def _has(path: Path, size: int) -> bool:
-    return _size(path) == size
+def _has(path: Path, file: ModelFile, stop: threading.Event) -> bool:
+    """Tell whether a file is there and is the right one. Another file is never replaced."""
+    if not path.exists():
+        return False
+    if _size(path) != file.size or _checksum(path, file, stop) != file.checksum:
+        raise SpeechError(
+            f"The folder {path.parent} has another file with the name {path.name}. It was left "
+            "as it is. Choose another place for the models, or delete that folder if you don't "
+            "need it."
+        )
+    return True
 
 
-def _checksum(path: Path, file: ModelFile) -> str:
+def _checksum(path: Path, file: ModelFile, stop: threading.Event) -> str:
     if len(file.checksum) == 64:
         digest = hashlib.sha256()
     else:  # what Git calls a "blob"; small text files only
         digest = hashlib.sha1(f"blob {file.size}\0".encode(), usedforsecurity=False)
     with path.open("rb") as stream:
         while block := stream.read(_BLOCK):
+            if stop.is_set():
+                raise StoppedError
             digest.update(block)
     return digest.hexdigest()
 

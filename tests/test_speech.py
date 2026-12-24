@@ -4,9 +4,11 @@ Without the optional part, the tests that need it are skipped.
 """
 
 import math
+import re
 import struct
 import threading
 import wave
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,7 +16,7 @@ from typing import Any
 import pytest
 
 from tubetext.core import speech
-from tubetext.core.speech import LANGUAGES, RATE, Whisper, language_code, read_sound
+from tubetext.core.speech import LANGUAGES, RATE, Part, Whisper, language_code, read_sound
 from tubetext.core.speech_models import SpeechError, StoppedError
 
 
@@ -33,9 +35,33 @@ def write_wav(path: Path, seconds: float, *, rate: int = 8000, quiet: bool = Fal
     return path
 
 
-def sound(path: Path) -> list[Any]:
+def sound(path: Path, notes: list[str] | None = None) -> list[Part]:
     with path.open("rb") as file:
-        return list(read_sound(file, threading.Event()))
+        return list(read_sound(file, threading.Event(), [] if notes is None else notes))
+
+
+def encode(path: Path, file_format: str, codec: str, *tracks: list[tuple[int, int]]) -> Path:
+    """Write tracks with a tone from one second to another, each with silence of its own around."""
+    av, numpy = pytest.importorskip("av"), pytest.importorskip("numpy")
+    with av.open(str(path), "w", format=file_format) as container:
+        streams = [container.add_stream(codec, rate=48000, layout="mono") for _ in tracks]
+        for stream, spans in zip(streams, tracks, strict=True):
+            for start, end in spans:
+                tone = 9000 * numpy.sin(numpy.arange((end - start) * 48000) / 20)
+                frame = av.AudioFrame.from_ndarray(
+                    tone.astype("int16").reshape(1, -1), format="s16", layout="mono"
+                )
+                frame.rate, frame.pts = 48000, start * 48000
+                frame.time_base = Fraction(1, 48000)
+                for piece in av.AudioResampler(
+                    format=stream.codec_context.format,
+                    layout="mono",
+                    rate=48000,
+                    frame_size=stream.codec_context.frame_size,
+                ).resample(frame):
+                    container.mux(stream.encode(piece))
+            container.mux(stream.encode(None))
+    return path
 
 
 class FakeModel:
@@ -76,7 +102,8 @@ def test_languages() -> None:
 
 def test_a_sound_file_becomes_numbers(tmp_path: Path) -> None:
     pytest.importorskip("av")
-    ((heard, whole),) = sound(write_wav(tmp_path / "a.wav", 2))
+    (part,) = sound(write_wav(tmp_path / "a.wav", 2))
+    heard, whole = part.sound, part.whole
     assert len(heard) == pytest.approx(2 * RATE, abs=400)
     assert whole == pytest.approx(2, abs=0.05)
     assert 0.2 < float(abs(heard).max()) < 0.4  # from 16 bits to numbers up to 1
@@ -86,19 +113,53 @@ def test_a_sound_file_becomes_numbers(tmp_path: Path) -> None:
     ("file_format", "codec"), [("ipod", "aac"), ("mp4", "aac"), ("mp3", "mp3"), ("webm", "libopus")]
 )
 def test_usual_formats(tmp_path: Path, file_format: str, codec: str) -> None:
-    av, numpy = pytest.importorskip("av"), pytest.importorskip("numpy")
-    path = tmp_path / "recording"
-    tone = (9000 * numpy.sin(numpy.arange(2 * 48000) / 20)).astype("int16").reshape(1, -1)
-    frame = av.AudioFrame.from_ndarray(tone, format="s16", layout="mono")
-    frame.rate = 48000
-    with av.open(str(path), "w", format=file_format) as container:
-        stream = container.add_stream(codec, rate=48000, layout="mono")
-        for packet in [*stream.encode(frame), *stream.encode(None)]:
-            container.mux(packet)
-    ((heard, whole),) = sound(path)
-    assert len(heard) / RATE == pytest.approx(2, abs=0.1)
-    assert whole == pytest.approx(2, abs=0.1)
-    assert heard.max() > 0.1
+    (part,) = sound(encode(tmp_path / "recording", file_format, codec, [(0, 2)]))
+    assert len(part.sound) / RATE == pytest.approx(2, abs=0.1)
+    assert part.whole == pytest.approx(2, abs=0.1)
+    assert part.sound.max() > 0.1
+
+
+@pytest.mark.parametrize(
+    ("file_format", "codec"), [("mp3", "mp3"), ("ipod", "aac"), ("adts", "aac")]
+)
+def test_the_rest_after_a_damaged_place_is_read(
+    tmp_path: Path, file_format: str, codec: str
+) -> None:
+    path = encode(tmp_path / "recording", file_format, codec, [(0, 60)])
+    content = bytearray(path.read_bytes())
+    content[len(content) // 4 : len(content) // 4 + 300] = b"\x55\xaa\x13" * 100
+    path.write_bytes(content)
+    parts = sound(path)
+    assert parts[-1].start + len(parts[-1].sound) / RATE == pytest.approx(60, abs=1.5)
+
+
+@pytest.mark.parametrize(("file_format", "codec"), [("mp3", "mp3"), ("matroska", "aac")])
+def test_a_file_that_ends_too_early_is_told(tmp_path: Path, file_format: str, codec: str) -> None:
+    path = encode(tmp_path / "recording", file_format, codec, [(0, 60)])
+    path.write_bytes(path.read_bytes()[: path.stat().st_size // 2])
+    notes: list[str] = []
+    (part,) = sound(path, notes)
+    assert 25 < len(part.sound) / RATE < 35
+    assert re.fullmatch(r"Sound could be read up to 00:\d\d, but .* last 01:00\..*", notes[0])
+
+
+def test_gaps_keep_the_times_right(tmp_path: Path) -> None:
+    path = encode(tmp_path / "a.mkv", "matroska", "aac", [(0, 3), (13, 15), (115, 118)])
+    first, second = sound(path)
+    assert (first.start, len(first.sound) / RATE) == (0, pytest.approx(15, abs=0.2))
+    assert abs(first.sound[4 * RATE : 12 * RATE]).max() < 0.01  # a short gap is silence
+    assert abs(first.sound[13 * RATE + 4000 : 14 * RATE]).max() > 0.1
+    assert (second.start, len(second.sound) / RATE) == (
+        pytest.approx(115, abs=0.2),
+        pytest.approx(3, abs=0.2),
+    )
+
+
+def test_more_than_one_track_is_told(tmp_path: Path) -> None:
+    notes: list[str] = []
+    path = encode(tmp_path / "a.mkv", "matroska", "aac", [(0, 2)], [(0, 2)])
+    assert len(sound(path, notes)) == 1
+    assert notes == ["This file has 2 sound tracks; only the first one was used."]
 
 
 def test_a_long_recording_is_cut_where_it_is_quiet(
@@ -113,7 +174,7 @@ def test_a_long_recording_is_cut_where_it_is_quiet(
     with wave.open(str(path), "wb") as file:
         file.setparams((2, 2, 8000, 0, "NONE", ""))
         file.writeframes(loud + bytes(8000 * 4 // 2) + loud + loud)  # quiet from 3.0 to 3.5
-    parts = [heard for heard, _whole in sound(path)]
+    parts = [part.sound for part in sound(path)]
     assert 3.0 < len(parts[0]) / RATE < 3.5
     assert sum(map(len, parts)) == pytest.approx(9.5 * RATE, abs=400)
     assert all(len(part) <= 4.1 * RATE for part in parts)
@@ -145,15 +206,15 @@ def test_a_damaged_file_gives_what_can_be_read(tmp_path: Path) -> None:
     pytest.importorskip("av")
     path = write_wav(tmp_path / "a.wav", 2)
     path.write_bytes(path.read_bytes()[: 44 + 8000 * 4])
-    assert sum(len(part) for part, _ in sound(path)) == pytest.approx(RATE, abs=400)
+    assert sum(len(part.sound) for part in sound(path)) == pytest.approx(RATE, abs=400)
 
 
 def test_times_go_on_in_the_next_part(
     whisper: tuple[Whisper, FakeModel], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     recognizer, model = whisper
-    parts = [([0] * RATE * 10, 25.0), ([0] * RATE * 15, 25.0)]
-    monkeypatch.setattr(speech, "read_sound", lambda _file, _stop: iter(parts))
+    parts = [Part([0] * RATE * 10, 0, 25.0), Part([0] * RATE * 15, 10, 25.0)]
+    monkeypatch.setattr(speech, "read_sound", lambda _file, _stop, _notes: iter(parts))
     path = tmp_path / "a.mp3"
     path.write_bytes(b"x")
     seen: list[tuple[float, float | None]] = []
@@ -175,8 +236,8 @@ def test_a_part_without_speech_decides_nothing(
 ) -> None:
     recognizer, model = whisper
     monkeypatch.setattr(Whisper, "_has_speech", lambda _self, heard: len(heard) > RATE)
-    parts = [([0] * RATE, 3.0), ([0] * RATE * 2, 3.0)]
-    monkeypatch.setattr(speech, "read_sound", lambda _file, _stop: iter(parts))
+    parts = [Part([0] * RATE, 0, 3.0), Part([0] * RATE * 2, 1, 3.0)]
+    monkeypatch.setattr(speech, "read_sound", lambda _file, _stop, _notes: iter(parts))
     (tmp_path / "a").write_bytes(b"x")
     said = recognizer.recognize(tmp_path / "a", "ta", lambda *_: None, threading.Event())
     assert model.asked == ["ta"]

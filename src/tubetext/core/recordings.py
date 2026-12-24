@@ -12,7 +12,13 @@ from datetime import datetime
 from pathlib import Path
 
 from tubetext.core import formatters
-from tubetext.core.files import FileSafetyError, find_saved, write_files
+from tubetext.core.files import (
+    FileSafetyError,
+    build_path,
+    ensure_folder,
+    find_saved,
+    write_files,
+)
 from tubetext.core.models import Result, Source, Status, Transcript, VideoMeta
 from tubetext.core.pipeline import BatchOptions
 from tubetext.core.speech import LANGUAGES, Progress, Recognizer
@@ -62,12 +68,17 @@ def transcribe(
         files = tuple(path for code, path in saved.items() if language in {None, code})
         if files:
             return Result(source_id, Status.SKIPPED, files, SAVED_BEFORE, used_network=False)
+        # Before hours of work: can it be saved at all? The longest name counts.
+        root = ensure_folder(options.folder)
+        title = single_line(path.stem) or source_id
+        build_path(root, title, source_id, "haw", options.file_format)
         speech = recognizer.recognize(path, language, on_progress, stop)
         if not speech.segments:
-            return Result(source_id, Status.FAILED, message=NO_SPEECH, used_network=False)
+            message = " ".join((NO_SPEECH, *speech.notes))
+            return Result(source_id, Status.FAILED, message=message, used_network=False)
         meta = VideoMeta(
             source_id,
-            single_line(path.stem) or source_id,
+            title,
             duration=round(speech.duration),
             recording=path.name,
         )
@@ -92,7 +103,7 @@ def transcribe(
             options.folder, meta.title, source_id, [speech.language], options.file_format, render
         )
         _log.info("%s: saved", source_id)
-        return Result(source_id, Status.SAVED, written, used_network=False)
+        return Result(source_id, Status.SAVED, written, " ".join(speech.notes), used_network=False)
     except (SpeechError, FileSafetyError) as error:
         message = str(error)
     except StoppedError:

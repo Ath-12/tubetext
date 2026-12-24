@@ -132,14 +132,14 @@ def test_a_file_that_is_not_the_expected_one(tmp_path: Path, server: Server, nam
         get(tmp_path, server)
     folder = model_folder(tmp_path, MODEL)
     assert not (folder / name).exists()
-    assert not (folder / f"{name}.part").exists()
+    assert not (folder / f"{name}.tubetext-part").exists()
 
 
 def test_a_file_that_is_too_long(tmp_path: Path, server: Server) -> None:
     server.files["model.bin"] = BIG * 50
     with pytest.raises(SpeechError):
         get(tmp_path, server)
-    assert (model_folder(tmp_path, MODEL) / "model.bin.part").stat().st_size < 2 * len(BIG)
+    assert (model_folder(tmp_path, MODEL) / "model.bin.tubetext-part").stat().st_size < 2 * len(BIG)
     server.files["model.bin"] = BIG
     get(tmp_path, server)  # what was too long doesn't stand in the way
     assert is_there(tmp_path, MODEL)
@@ -154,7 +154,7 @@ def test_stopping_keeps_what_is_there(tmp_path: Path, server: Server) -> None:
 
     with pytest.raises(StoppedError):
         download(tmp_path, MODEL, server, after_a_while, stop)  # type: ignore[arg-type]
-    assert (model_folder(tmp_path, MODEL) / "model.bin.part").stat().st_size >= 2000
+    assert (model_folder(tmp_path, MODEL) / "model.bin.tubetext-part").stat().st_size >= 2000
 
 
 def test_problems_are_told_plainly(
@@ -221,3 +221,29 @@ def test_the_list_of_models() -> None:
         "1.5 GB",
         "1.6 GB",
     ]
+
+
+@pytest.mark.parametrize("name", ["config.json", "model.bin"])
+def test_files_of_the_user_are_never_replaced(tmp_path: Path, server: Server, name: str) -> None:
+    folder = model_folder(tmp_path, MODEL)
+    folder.mkdir()
+    for number, content in enumerate((b"mine", bytes(len(server.files[name])))):
+        (folder / name).write_bytes(content)
+        (folder / f"{name}.part").write_bytes(b"also mine")
+        with pytest.raises(SpeechError, match="another file with the name"):
+            get(tmp_path, server)
+        assert (folder / name).read_bytes() == content, number
+        assert (folder / f"{name}.part").read_bytes() == b"also mine"
+        assert not is_there(tmp_path, MODEL)
+    assert server.asked == []
+
+
+def test_a_model_that_was_copied_is_checked_first(tmp_path: Path, server: Server) -> None:
+    folder = model_folder(tmp_path, MODEL)
+    folder.mkdir()
+    for name, content in server.files.items():
+        (folder / name).write_bytes(content)
+    assert not is_there(tmp_path, MODEL)
+    get(tmp_path, server)
+    assert is_there(tmp_path, MODEL)
+    assert server.asked == []  # only checked

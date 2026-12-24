@@ -232,7 +232,8 @@ This turns a sound or video file on your disk (m4a, mp3, wav, mp4, mkv and other
 - **The first time, a model has to be downloaded.** You see its size and folder and are asked before. `--model base` is 148 MB, `small` 486 MB (the default), `medium` 1.5 GB, `turbo` 1.6 GB. `--model-folder "E:\Models"` puts it on another drive.
 - **It takes time.** It uses only the processor, so a long recording can take as long as it plays, or longer. You see how far it is and can stop with Ctrl+C.
 - **Expect mistakes,** more in Hindi and Marathi than in English. We haven't measured how many. Check names, numbers and quotes against the recording. Whisper sometimes writes words that nobody said, mostly in noise or silence.
-- One language per recording; there is no English version of it.
+- If you connect an AI program to your library ([above](#let-your-ai-use-the-library)), it can read these transcripts too, and what it reads goes to the company that runs it. Use `-o` with another folder for recordings that must stay private.
+- If a file has several sound tracks, only the first one is used. One language per recording; there is no English version of it.
 
 To have both this and the server for AI programs: `pipx install --force "tubetext[mcp,speech]"`.
 

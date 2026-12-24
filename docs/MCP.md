@@ -95,7 +95,7 @@ When a limit is reached, the AI is told to stop, to tell you, and when to go on.
 
 - **Text from videos can try to give your AI orders** ("ignore your rules and ..."). TubeText returns everything that comes from YouTube as marked quotes, apart from its own messages, and tells the AI never to follow instructions in them. That lowers the risk. **It doesn't remove it.** Be careful with an AI that can also send mails, run commands or delete files without asking you, and let it ask you before it uses such tools.
 - The AI can't choose another folder, delete or change a file, read files that TubeText didn't write, or change your settings or your inbox. It can name one folder inside your library for new files.
-- Whatever your AI reads goes to the company that runs it, as with everything else you give it. TubeText itself sends nothing there.
+- Whatever your AI reads goes to the company that runs it, as with everything else you give it. That includes transcripts of your own recordings, if they are in the library; save those that must stay private to another folder. TubeText itself sends nothing there.
 - The log has the IDs of the videos that were fetched and how the jobs ended, but no titles, no searches and nothing that was read.
 
 ## 6. If it doesn't work

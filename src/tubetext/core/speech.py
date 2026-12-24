@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Protocol
 
+from tubetext.core.formatters import timestamp
 from tubetext.core.models import Segment
 from tubetext.core.speech_models import SpeechError, StoppedError
 
@@ -36,6 +37,13 @@ NOT_INSTALLED = (
 )
 NOT_READABLE = "This is not a sound or video file that TubeText can read."
 NO_SOUND = "This file has no sound."
+MORE_TRACKS = "This file has {} sound tracks; only the first one was used."
+CUT_SHORT = (
+    "Sound could be read up to {}, but the file seems to last {}. It may be damaged, and the end "
+    "may be missing."
+)
+_GAP, _LONG_GAP = 0.3, 30  # seconds without sound, as the times in the file say
+_MISSING_SECONDS, _MISSING_SHARE = 5, 0.05
 
 _LANGUAGES = """
 af Afrikaans|am Amharic|ar Arabic|as Assamese|az Azerbaijani|ba Bashkir|be Belarusian|bg Bulgarian
@@ -69,6 +77,7 @@ class Speech:
     language: str
     segments: tuple[Segment, ...]
     duration: float
+    notes: tuple[str, ...] = ()  # what the user should know, in plain words
 
 
 class Recognizer(Protocol):
@@ -108,9 +117,11 @@ class Whisper:
     ) -> Speech:
         """Return the words of a recording. The language counts for all of it."""
         found: list[Segment] = []
-        start = 0.0
+        notes: list[str] = []
+        end = 0.0
         with path.open("rb") as file:
-            for sound, whole in read_sound(file, stop):
+            for part in read_sound(file, stop, notes):
+                sound, start, whole = part.sound, part.start, part.whole
                 length = len(sound) / RATE
                 if self._has_speech(sound):
                     lines, info = self._load().transcribe(
@@ -124,9 +135,9 @@ class Whisper:
                             time = line.end - line.start
                             found.append(Segment(start + line.start, text, time))
                         progress(start + min(line.end, length), whole)
-                start += length
-                progress(start, whole)
-        return Speech(language or "", tuple(found), start)
+                end = start + length
+                progress(end, whole)
+        return Speech(language or "", tuple(found), end, tuple(notes))
 
     def _has_speech(self, sound: Any) -> bool:  # noqa: ANN401
         vad = _library("faster_whisper.vad")
@@ -160,55 +171,113 @@ def _library(name: str) -> Any:  # noqa: ANN401
         raise SpeechError(NOT_INSTALLED) from error
 
 
-def read_sound(file: BinaryIO, stop: threading.Event) -> Iterator[tuple[Any, float | None]]:
-    """Yield the sound in parts, as numbers for Whisper, and the length of the whole file."""
+@dataclass(frozen=True)
+class Part:
+    """A part of the sound, as numbers for Whisper. ``start`` and ``whole`` are in seconds."""
+
+    sound: Any
+    start: float
+    whole: float | None
+
+
+def read_sound(file: BinaryIO, stop: threading.Event, notes: list[str]) -> Iterator[Part]:
+    """Yield the first sound track in parts. ``notes`` gets what the user should know about it."""
     av, numpy = _library("av"), _library("numpy")
     if not file.seek(0, os.SEEK_END):
         raise SpeechError(NOT_READABLE)
     file.seek(0)
-    most, waiting = PART_SECONDS * RATE, _CUT_WITHIN * RATE
-    parts: list[Any] = []
-    size = 0
     try:
         with av.open(
             file,
             mode="r",
             options={"format_whitelist": _FORMATS, "protocol_whitelist": "file"},
         ) as container:
-            if not container.streams.audio:
+            tracks = container.streams.audio
+            if not tracks:
                 raise SpeechError(NO_SOUND)
-            whole = container.duration / av.time_base if container.duration else None
-            for piece in _samples(av, container):
-                if stop.is_set():
-                    raise StoppedError
-                parts.append(piece)
-                size += len(piece)
-                if size >= most:
-                    sound = numpy.concatenate(parts)
-                    cut = _quiet_place(numpy, sound, most - waiting)
-                    yield _numbers(numpy, sound[:cut]), whole
-                    parts, size = [sound[cut:]], len(sound) - cut
-            if size:
-                yield _numbers(numpy, numpy.concatenate(parts)), whole
+            if len(tracks) > 1:
+                notes.append(MORE_TRACKS.format(len(tracks)))
+            whole = _length(av, container)
+            end = 0.0
+            for part in _parts(numpy, _pieces(av, container, stop), whole):
+                end = part.start + len(part.sound) / RATE
+                yield part
+            if whole and whole - end > max(_MISSING_SECONDS, whole * _MISSING_SHARE):
+                times = (timestamp(int(seconds), whole >= 3600) for seconds in (end, whole))
+                notes.append(CUT_SHORT.format(*times))
     except av.error.FFmpegError as error:
         _log.warning("a recording can't be read", exc_info=True)
         raise SpeechError(NOT_READABLE) from error
 
 
-def _samples(av: Any, container: Any) -> Iterator[Any]:  # noqa: ANN401
-    """Yield the first sound track, as one channel. A damaged place is left out."""
+def _length(av: Any, container: Any) -> float | None:  # noqa: ANN401
+    """Return the length in seconds that the file states. It can be an estimate."""
+    track = container.streams.audio[0]
+    if track.duration and track.time_base:
+        return float(track.duration * track.time_base)
+    return container.duration / av.time_base if container.duration else None
+
+
+def _parts(
+    numpy: Any,  # noqa: ANN401
+    pieces: Iterator[tuple[float | None, Any]],
+    whole: float | None,
+) -> Iterator[Part]:
+    """Put pieces of sound together to parts of about ten minutes.
+
+    A piece can say when it is played. Short gaps are filled with silence, so that the times
+    stay right; after a long one, a new part begins.
+    """
+    most, waiting = PART_SECONDS * RATE, _CUT_WITHIN * RATE
+    collected: list[Any] = []
+    start, size = 0, 0  # in samples
+    for time, sound in pieces:
+        gap = round(time * RATE) - start - size if time is not None else 0
+        if gap > _LONG_GAP * RATE:
+            if size:
+                yield Part(_numbers(numpy, numpy.concatenate(collected)), start / RATE, whole)
+            start, size, collected = start + size + gap, 0, []
+        elif gap > _GAP * RATE:
+            collected.append(numpy.zeros(gap, numpy.int16))
+            size += gap
+        collected.append(sound)
+        size += len(sound)
+        if size >= most:
+            joined = numpy.concatenate(collected)
+            cut = _quiet_place(numpy, joined, most - waiting)
+            yield Part(_numbers(numpy, joined[:cut]), start / RATE, whole)
+            start, size, collected = start + cut, size - cut, [joined[cut:]]
+    if size:
+        yield Part(_numbers(numpy, numpy.concatenate(collected)), start / RATE, whole)
+
+
+def _pieces(
+    av: Any,  # noqa: ANN401
+    container: Any,  # noqa: ANN401
+    stop: threading.Event,
+) -> Iterator[tuple[float | None, Any]]:
+    """Yield the first sound track as one channel, with its times. Damaged places are left out."""
     resampler = av.AudioResampler(format="s16", layout="mono", rate=RATE)
-    frames = container.decode(audio=0)
+    track = container.streams.audio[0]
+    begin = container.start_time / av.time_base if container.start_time else 0.0
+    packets = container.demux(track)
     while True:
+        if stop.is_set():
+            raise StoppedError
         try:
-            frame = next(frames, None)
+            packet = next(packets, None)
+            frames = packet.decode() if packet is not None else []
         except av.error.InvalidDataError:
             continue
-        if frame is not None:
-            frame.pts = None  # times with gaps would be an error
-        for piece in resampler.resample(frame):
-            yield piece.to_ndarray().reshape(-1)
-        if frame is None:
+        for frame in frames:
+            time = None if frame.time is None else frame.time - begin
+            frame.pts = None  # the resampler would not accept gaps
+            for piece in resampler.resample(frame):
+                yield time, piece.to_ndarray().reshape(-1)
+                time = None
+        if packet is None:
+            for piece in resampler.resample(None):
+                yield None, piece.to_ndarray().reshape(-1)
             return
 
 

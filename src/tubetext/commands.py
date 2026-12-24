@@ -40,7 +40,7 @@ from tubetext.core.pack import (
 )
 from tubetext.core.pairs import make_pairs
 from tubetext.core.pipeline import BatchOptions, Services
-from tubetext.core.recordings import CONSENT, transcribe
+from tubetext.core.recordings import CANNOT_READ, CONSENT, transcribe
 from tubetext.core.runner import BusyError
 from tubetext.core.speech import NOT_INSTALLED, Progress, is_installed, language_code
 from tubetext.core.speech_models import (
@@ -527,11 +527,13 @@ def _transcribe(arguments: argparse.Namespace, session: Session) -> int:
             else session.settings.speech_model_folder
         ),
     )
+    if not any(path.is_file() for path in arguments.paths):  # before a big download
+        for path in arguments.paths:
+            complain(f"{path.name}: {CANNOT_READ}")
+        return EXIT_SOME_FAILED
     try:
         if not services.demo_enabled():
             _prepare_model(settings, sure=arguments.download_model)
-            if settings != session.settings:
-                config.save_settings(settings, config.config_path())
     except SpeechError as error:
         return _refuse(error, EXIT_BAD_INPUT)
     print(CONSENT)
@@ -568,6 +570,7 @@ def _prepare_model(settings: Settings, *, sure: bool) -> None:
         raise SpeechError(NOT_INSTALLED)
     model, root = MODELS[settings.speech_model], config.speech_model_folder(settings)
     if is_there(root, model):
+        _remember_model(settings)
         return
     print(
         f"The speech model '{model.name}' ({model.about}) is needed once.\n"
@@ -578,6 +581,7 @@ def _prepare_model(settings: Settings, *, sure: bool) -> None:
     )
     if not sure and not _says_yes("Download it now? [y/N] "):
         raise SpeechError("Nothing was downloaded. To agree beforehand, use --download-model.")
+    _remember_model(settings)  # also if the download is cut off: it goes on in the same place
     last = time.monotonic()
 
     def report(done: int, whole: int) -> None:
@@ -589,6 +593,21 @@ def _prepare_model(settings: Settings, *, sure: bool) -> None:
     with ModelSession() as network:
         download(root, model, network, report, threading.Event())
     print("The speech model is ready.")
+
+
+def _remember_model(settings: Settings) -> None:
+    """Store the model and its folder, and leave everything else as it is by now."""
+    path = config.config_path()
+    try:
+        now = config.read_settings(path)
+    except SettingsError:
+        _log.warning("the model can't be remembered", exc_info=True)
+        return
+    new = replace(
+        now, speech_model=settings.speech_model, speech_model_folder=settings.speech_model_folder
+    )
+    if new != now:
+        config.save_settings(new, path)
 
 
 def _says_yes(question: str) -> bool:

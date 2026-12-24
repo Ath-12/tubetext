@@ -294,13 +294,13 @@ def write_new(path: Path, content: bytes) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        _move_new(temporary, path)
+        move_new(temporary, path)
     finally:
         with contextlib.suppress(OSError):
             temporary.unlink(missing_ok=True)
 
 
-def _move_new(source: Path, target: Path) -> None:
+def move_new(source: Path, target: Path) -> None:
     """Move a file, failing if the target exists."""
     if os.name == "nt":
         source.rename(target)  # on Windows this refuses to overwrite

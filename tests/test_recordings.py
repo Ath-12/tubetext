@@ -2,6 +2,7 @@
 
 import re
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,7 @@ class FakeRecognizer:
         self.said, self.language = said or SAID, language
         self.calls: list[str | None] = []
         self.error: Exception | None = None
+        self.notes: tuple[str, ...] = ()
 
     def recognize(
         self, path: Path, language: str | None, progress: Progress, stop: threading.Event
@@ -47,7 +49,7 @@ class FakeRecognizer:
         if self.error:
             raise self.error
         progress(3703.0, 3703.0)
-        return Speech(language or self.language, self.said, 3703.4)
+        return Speech(language or self.language, self.said, 3703.4, self.notes)
 
 
 @pytest.fixture
@@ -173,9 +175,26 @@ def test_when_nothing_can_be_saved(recording: Path, tmp_path: Path) -> None:
         run(recording, out, recognizer=recognizer)
     recognizer.error, recognizer.said = None, ()
     assert run(recording, out, recognizer=recognizer).message == NO_SPEECH
-    assert not out.exists()
-    out.write_text("a file")
-    assert "can't be used" in run(recording, out).message
+    assert list(out.iterdir()) == []
+
+
+def test_the_folder_is_checked_before_the_work(recording: Path, tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("x")
+    recognizer = FakeRecognizer()
+    result = run(recording, tmp_path / "file", recognizer=recognizer)
+    assert "can't be used" in result.message
+    assert run(recording, tmp_path / ("x" * 230), recognizer=recognizer).status is Status.FAILED
+    assert recognizer.calls == []
+
+
+def test_what_the_user_should_know(recording: Path, tmp_path: Path) -> None:
+    recognizer = FakeRecognizer()
+    recognizer.notes = ("Two tracks.",)
+    result = run(recording, tmp_path / "out", recognizer=recognizer)
+    assert (result.status, result.message) == (Status.SAVED, "Two tracks.")
+    recognizer.said = ()
+    result = run(recording, tmp_path / "other", recognizer=recognizer)
+    assert result.message == f"{NO_SPEECH} Two tracks."
 
 
 def test_stopping_while_the_file_is_read(recording: Path) -> None:
@@ -291,6 +310,32 @@ def test_a_yes_and_another_drive(
     text = capsys.readouterr().out
     assert recordings.CONSENT in text
     assert f"Saved: {tmp_path / 'library'}" in text
+
+
+def test_a_wrong_name_is_told_before_the_download(
+    ready: FakeRecognizer,
+    downloads: list[tuple[Path, str]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert command(str(tmp_path / "typo.wav"), "--download-model") == 1
+    assert (downloads, ready.calls) == ([], [])
+    assert "typo.wav: This file can't be read." in capsys.readouterr().err
+
+
+def test_only_the_model_is_remembered(
+    ready: FakeRecognizer, recording: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The user can change something else in the window while the model is downloaded."""
+
+    def slow(*_: object) -> None:
+        now = config.read_settings(config.config_path())
+        config.save_settings(replace(now, use_google_translate=False), config.config_path())
+
+    monkeypatch.setattr(commands, "download", slow)
+    assert command(str(recording), "--download-model", "--model", "base") == 0
+    saved = config.read_settings(config.config_path())
+    assert (saved.speech_model, saved.use_google_translate) == ("base", False)
 
 
 def test_a_yes_beforehand_and_several_files(
